@@ -208,6 +208,56 @@ test('ClamAV: malware is refused on every path, clean files pass, an outage foll
     const f = (await findings()).find((x) => x.id === 'virus-scan-unavailable');
     assert.ok(f, 'the posture audit reports the outage');
     assert.match(f.detail, /stored without a scan/);
+
+    // Stored that way, it waits for a scan: a signed link (anyone but its owner) gets 423.
+    const row = async (name: string) =>
+      (
+        await s.ctx.db.query(
+          `SELECT scan_status, scan_note FROM storage.objects WHERE bucket_id = 'files' AND name = $1`,
+          [name],
+        )
+      ).rows[0];
+    assert.equal((await row('down.txt')).scan_status, 'pending');
+    const signed = async (name: string) => {
+      const r = await s.app.inject({
+        method: 'POST',
+        url: `/storage/v1/object/sign/files/${name}`,
+        headers: { apikey: service },
+        payload: { expiresIn: 60 },
+      });
+      return s.app.inject({ method: 'GET', url: r.json().signedURL });
+    };
+    const waiting = await signed('down.txt');
+    assert.equal(waiting.statusCode, 423, waiting.body);
+    assert.equal(waiting.json().error, 'scan_pending');
+    // The service key still reads it.
+    const own = await s.app.inject({
+      method: 'GET',
+      url: '/storage/v1/object/authenticated/files/down.txt',
+      headers: { apikey: service },
+    });
+    assert.equal(own.statusCode, 200, own.body);
+    // A file with malware stored during the outage too.
+    assert.equal((await up('files/later-bad.txt', EICAR, 'text/plain')).statusCode, 200);
+    assert.equal((await row('later-bad.txt')).scan_status, 'pending');
+
+    // ClamAV is back: the rescan clears the clean file and withholds the infected one.
+    const back = await fakeClamd();
+    u.clamav = back.address;
+    try {
+      const done = await s.storage.rescanPending(10);
+      assert.deepEqual(done, { checked: 2, clean: 1, infected: 1 });
+      assert.equal((await row('down.txt')).scan_status, null);
+      assert.equal((await signed('down.txt')).statusCode, 200);
+      assert.equal((await row('later-bad.txt')).scan_status, 'infected');
+      const infected = await signed('later-bad.txt');
+      assert.equal(infected.statusCode, 423);
+      assert.equal(infected.json().error, 'malware_detected');
+      // Nothing left to rescan.
+      assert.deepEqual(await s.storage.rescanPending(10), { checked: 0, clean: 0, infected: 0 });
+    } finally {
+      await back.close();
+    }
   } finally {
     await clam.close().catch(() => {});
     u.clamav = '';
@@ -325,4 +375,59 @@ test('TRUST_PROXY with a range list or a hop count: the client address comes fro
   // One hop: the address the nearest proxy added, not what the client put before it.
   assert.equal(await seen('1', '10.2.3.4', '1.2.3.4, 198.51.100.22'), '198.51.100.22');
   process.env.TRUST_PROXY = '';
+});
+
+test('TRUST_PROXY_SECRET: forwarded addresses count only from the proxy that sends the secret', async () => {
+  const secret = 'proxy-secret-for-the-test-0123456789';
+  const t = await freshServer(`${DB}_proxy_secret`, {
+    TRUST_PROXY: 'true',
+    TRUST_PROXY_SECRET: secret,
+    SENTINEL_STORE: 'memory',
+  });
+  const seen = async (headers: Record<string, string>) => {
+    await t.app.inject({ method: 'GET', url: '/wp-login.php', headers, remoteAddress: '172.30.0.9' });
+    await t.ctx.sentinel.flush();
+    const { rows } = await t.ctx.db.query(`SELECT ip FROM sentinel.events ORDER BY id DESC LIMIT 1`);
+    return rows[0].ip as string;
+  };
+  try {
+    // Caddy, with the secret: the client address it reports is used.
+    assert.equal(await seen({ 'x-forwarded-for': '198.51.100.30', 'x-bauta-proxy-secret': secret }), '198.51.100.30');
+    // Another container on the same network, without it (or with a wrong one), can't pick an address.
+    assert.equal(await seen({ 'x-forwarded-for': '198.51.100.31' }), '172.30.0.9');
+    assert.equal(await seen({ 'x-forwarded-for': '198.51.100.32', 'x-bauta-proxy-secret': 'wrong' }), '172.30.0.9');
+  } finally {
+    await t.close();
+    process.env.TRUST_PROXY = '';
+    process.env.TRUST_PROXY_SECRET = '';
+  }
+});
+
+test('a Studio sign-in with the service key is audited, raised, and a posture finding; so are legacy keys', async () => {
+  const before = await findings();
+  assert.ok(
+    before.some((x) => x.id === 'legacy-keys-enabled'),
+    'the legacy JWT keys are on by default',
+  );
+  assert.ok(!before.some((x) => x.id === 'studio-service-key-sign-in'));
+  const r = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/me/sign-in',
+    headers: { apikey: service },
+    payload: {},
+  });
+  assert.equal(r.statusCode, 200, r.body);
+  const row = (
+    await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'studio.sign_in' ORDER BY id DESC LIMIT 1`)
+  ).rows[0];
+  assert.equal(row.detail.credential, 'service_key');
+  const f = (await findings()).find((x) => x.id === 'studio-service-key-sign-in');
+  assert.ok(f, 'flagged');
+  assert.match(f!.detail, /1 sign-in/);
+  // Without a valid key nothing is recorded.
+  assert.equal(
+    (await s.app.inject({ method: 'POST', url: '/admin/v1/me/sign-in', headers: { apikey: 'nope' }, payload: {} }))
+      .statusCode,
+    401,
+  );
 });

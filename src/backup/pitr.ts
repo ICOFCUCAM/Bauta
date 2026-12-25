@@ -27,6 +27,7 @@ import type { Database } from '../db/index.js';
 import { nextRun, parseCron } from '../functions/cron.js';
 import { ApiError } from '../rest/query.js';
 import { decryptStream, deriveKey, encryptStream, KDF } from './crypto.js';
+import { PitrOffsite } from './pitr-offsite.js';
 import { digest, pgEnvFromUrl, run, writeJsonAtomic, type BackupService } from './service.js';
 
 /**
@@ -61,6 +62,8 @@ export interface BaseBackup {
 export interface Recovery {
   id: string;
   kind: 'prepare' | 'drill' | 'restore';
+  /** drill: started by PITR_DRILL_SCHEDULE rather than by someone (M2.2). */
+  scheduled?: boolean;
   /** restore: where the recovered data went (gap batch 9). */
   mode?: 'new_database' | 'in_place';
   database?: string;
@@ -160,6 +163,8 @@ export class PitrService {
     receivedLsn: null as string | null,
     completedBases: 0,
     lastDrill: null as Recovery['state'] | null,
+    /** When the newest drill that proved recovery exact started (0: never). */
+    lastPassedDrillAt: 0,
     notStreamingSince: 0,
   };
   private leaderClient?: pg.Client;
@@ -174,6 +179,9 @@ export class PitrService {
   private stopped = false;
   private sweeping = false;
   private ticking = false;
+  private offsiteSync: Promise<unknown> | null = null;
+  private scheduledBaseRun: Promise<unknown> | null = null;
+  private offsiteClient?: { target: object; client: PitrOffsite };
   private nextBase?: Date;
   private key?: Buffer | null;
 
@@ -202,6 +210,42 @@ export class PitrService {
   private get recoveriesDir() {
     return path.join(this.root, 'recoveries');
   }
+
+  /** Off-site copies of the archive (M2.1), in the off-site backup bucket when one is configured. */
+  get offsite(): PitrOffsite | null {
+    const t = this.cfg.backups.s3;
+    if (!t) return null;
+    if (this.offsiteClient?.target !== t)
+      this.offsiteClient = {
+        target: t,
+        client: new PitrOffsite(t, { root: this.root, wal: this.walDir, base: this.baseDir }),
+      };
+    return this.offsiteClient.client;
+  }
+
+  /**
+   * Upload what isn't off-site yet. One at a time: a call while a sync runs waits for it, then runs
+   * its own (so what it returns covers everything archived before it was called).
+   */
+  async syncOffsite() {
+    const off = this.offsite;
+    if (!off) return null;
+    const run = (this.offsiteSync ?? Promise.resolve())
+      .catch(() => {})
+      .then(async () => {
+        const completed = (await this.bases()).filter((b) => b.state === 'completed').map((b) => b.id);
+        return off.sync(completed);
+      });
+    this.offsiteSync = run;
+    try {
+      return await run;
+    } finally {
+      if (this.offsiteSync === run) this.offsiteSync = null;
+    }
+  }
+
+  /** What a recovery fetched from off-site before it started (shown in its details). */
+  private lastFetch: { wal: number; bases: string[]; key: boolean } | null = null;
 
   private bin(name: string) {
     return this.cfg.backups.pgBinDir ? path.join(this.cfg.backups.pgBinDir, name) : name;
@@ -278,10 +322,25 @@ export class PitrService {
         if (!this.child && Date.now() >= this.nextStartAt) await this.startReceiver();
         await this.sweep();
         await this.writeStreamState();
+        // Off-site copies in the background, so a large base backup upload doesn't hold up the WAL sweep.
+        if (this.offsite && !this.offsiteSync)
+          void this.syncOffsite().catch((e) =>
+            this.log.warn({ err: e }, 'point-in-time recovery: off-site copy failed'),
+          );
       }
       if (this.ticks++ % 12 === 0) {
         await this.refreshStats();
-        await this.scheduledBase();
+        // In the background too: a base backup of a large database takes a long time, and the WAL
+        // sweep and off-site copies must keep running meanwhile.
+        if (!this.scheduledBaseRun) {
+          const run = this.scheduledBase()
+            .catch((e) => this.log.error({ err: e }, 'point-in-time recovery: scheduled base backup failed'))
+            .finally(() => {
+              if (this.scheduledBaseRun === run) this.scheduledBaseRun = null;
+            });
+          this.scheduledBaseRun = run;
+        }
+        if (this.leaderClient) await this.scheduledDrill();
         if (this.leaderClient) await this.prune();
       }
     } catch (e) {
@@ -477,6 +536,51 @@ export class PitrService {
     };
   }
 
+  /**
+   * Recovery objectives as measured here (M2.4), never targets:
+   * - RPO local: how far the WAL receiver is behind the database right now (flush_lag of its
+   *   replication connection; 0 when it has caught up, null while the stream is down).
+   * - RPO off-site: how long ago the last off-site copy finished: what losing this host loses.
+   * - RTO: how long the last completed drills took (base backup to a running recovered server).
+   */
+  async objectives() {
+    let local: number | null = null;
+    let lagBytes: number | null = null;
+    if ((await this.slot()).active) {
+      const r = await this.db.query(
+        `SELECT extract(epoch FROM coalesce(flush_lag, interval '0'))::float8 AS lag,
+                pg_wal_lsn_diff(pg_current_wal_lsn(), coalesce(flush_lsn, write_lsn, sent_lsn))::float8 AS bytes
+           FROM pg_stat_replication WHERE application_name = 'bauta-pitr' ORDER BY backend_start DESC LIMIT 1`,
+      );
+      if (r.rowCount) {
+        local = Math.round(Number(r.rows[0].lag) * 1000) / 1000;
+        lagBytes = r.rows[0].bytes === null ? null : Math.max(0, Number(r.rows[0].bytes));
+      }
+    }
+    const off = this.offsite?.state;
+    const drills = (await this.recoveries())
+      .filter((r) => r.kind === 'drill' && r.state === 'completed' && typeof r.duration_ms === 'number')
+      .slice(0, 10);
+    const ms = drills.map((d) => d.duration_ms!).sort((a, b) => a - b);
+    return {
+      rpo: {
+        local_seconds: local,
+        local_bytes: lagBytes,
+        offsite_seconds: off?.at && !off.error ? Math.round((Date.now() - Date.parse(off.at)) / 1000) : null,
+      },
+      rto: drills.length
+        ? {
+            drills: drills.length,
+            last_ms: drills[0].duration_ms!,
+            last_at: drills[0].started_at,
+            median_ms: ms[Math.floor((ms.length - 1) / 2)],
+            max_ms: ms[ms.length - 1],
+            wal_segments: drills[0].wal_segments ?? null,
+          }
+        : null,
+    };
+  }
+
   async refreshStats() {
     try {
       const slot = await this.slot();
@@ -492,6 +596,10 @@ export class PitrService {
         receivedLsn: slot.restart_lsn,
         completedBases: bases.filter((b) => b.state === 'completed').length,
         lastDrill: drills[0]?.state ?? null,
+        lastPassedDrillAt: (() => {
+          const ok = drills.find((d) => d.state === 'completed');
+          return ok ? Date.parse(ok.started_at) : 0;
+        })(),
         notStreamingSince: streaming ? 0 : this.stats.notStreamingSince || Date.now(),
       };
     } catch (e) {
@@ -704,6 +812,35 @@ export class PitrService {
     return this.nextBase;
   }
 
+  /**
+   * When the next scheduled drill is due (M2.2): PITR_DRILL_SCHEDULE after the last drill that ran
+   * on the schedule, or now when none has; null without a schedule or a base backup to drill from.
+   */
+  async nextDrillAt(): Promise<Date | null> {
+    const sched = this.cfg.backups.pitr.drillSchedule;
+    if (!this.enabled || !sched) return null;
+    if (!(await this.bases()).some((b) => b.state === 'completed')) return null;
+    const last = (await this.recoveries()).find((r) => r.kind === 'drill' && r.scheduled);
+    return last ? nextRun(parseCron(sched), new Date(last.started_at)) : new Date();
+  }
+
+  private async scheduledDrill() {
+    const due = await this.nextDrillAt();
+    if (!due || Date.now() < due.getTime() || this.current) return;
+    if (!(await this.slot()).active) return;
+    const { done } = await this.startDrill(newId(), { scheduled: true }).catch((e) => {
+      if ((e as ApiError).code !== 'pitr_busy') this.log.error({ err: e }, 'scheduled recovery drill could not start');
+      return { done: null };
+    });
+    if (!done) return;
+    void done
+      .then((d) => {
+        if (d.state !== 'completed')
+          this.log.warn({ id: d.id, state: d.state, error: d.error }, 'scheduled recovery drill did not pass');
+      })
+      .catch(() => {});
+  }
+
   private async scheduledBase() {
     const due = await this.nextBaseAt();
     if (!due || Date.now() < due.getTime() || this.current) return;
@@ -737,6 +874,7 @@ export class PitrService {
       removed.push(b.id);
     }
     let wal = 0;
+    const walRemoved: string[] = [];
     const kept = completed.filter((b) => keep.has(b.id));
     if (kept.length) {
       const size = kept[0].wal_segment_size;
@@ -751,10 +889,16 @@ export class PitrService {
         const name = f.replace(/\.gz(\.enc)?$/, '');
         if (SEGMENT_RE.test(name) && segmentNumber(name, size) < min) {
           await rm(path.join(this.walDir, f), { force: true });
+          walRemoved.push(f);
           wal++;
         }
       }
     }
+    // Off-site follows local retention; it is never emptied for any other reason.
+    if (this.offsite && (removed.length || walRemoved.length))
+      await this.offsite
+        .removed(removed, walRemoved)
+        .catch((e) => this.log.warn({ err: e }, 'point-in-time recovery: off-site retention failed'));
     return { bases: removed, wal };
   }
 
@@ -878,6 +1022,15 @@ export class PitrService {
 
   /** The newest base backup that finished before `target`. */
   private async baseFor(target: Date): Promise<BaseBackup> {
+    // A base backup or WAL that is only off-site (the local archive was lost) is fetched back first.
+    this.lastFetch = null;
+    if (this.offsite) {
+      const got = await this.offsite.fetchMissing();
+      if (got.wal || got.bases.length || got.key) {
+        this.lastFetch = got;
+        this.log.warn(got, 'point-in-time recovery: fetched missing archive files from off-site');
+      }
+    }
     const ready = (await this.bases()).filter((b) => b.state === 'completed' && b.consistent_at);
     const base = ready.find((b) => Date.parse(b.consistent_at!) < target.getTime());
     if (!base) {
@@ -899,6 +1052,10 @@ export class PitrService {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await chmod(directory, 0o700);
 
+    if (this.lastFetch)
+      rec.details.push(
+        `Fetched from off-site first: ${this.lastFetch.bases.length} base backup(s), ${this.lastFetch.wal} WAL file(s)${this.lastFetch.key ? ', the key salt' : ''}`,
+      );
     // 1. The base backup.
     const file = path.join(this.baseDir, base.id, base.file!.name);
     const d = digest();
@@ -991,7 +1148,7 @@ export class PitrService {
     return (await this.startDrill(id)).done;
   }
 
-  async startDrill(id = newId()): Promise<{ id: string; done: Promise<Recovery> }> {
+  async startDrill(id = newId(), opts: { scheduled?: boolean } = {}): Promise<{ id: string; done: Promise<Recovery> }> {
     this.requireEnabled();
     await this.requireStreaming();
     const target0 = new Date();
@@ -999,6 +1156,7 @@ export class PitrService {
     const rec: Recovery = {
       id,
       kind: 'drill',
+      ...(opts.scheduled && { scheduled: true }),
       state: 'running',
       target_time: target0.toISOString(),
       base: base.id,

@@ -348,6 +348,17 @@ export async function ssoPage() {
           value: p ? JSON.stringify(p.saml.attribute_mapping ?? {}, null, 2) : '',
           placeholder: '{"keys": {"name": {"name": "displayName"}}}',
         },
+        ...(data.sp.encryption
+          ? [
+              {
+                name: 'want_encrypted_assertions',
+                label: 'Require encrypted assertions',
+                type: 'checkbox',
+                value: p?.saml.want_encrypted_assertions ?? false,
+                hint: 'Responses whose assertion isn’t encrypted to Bauta’s certificate are refused.',
+              },
+            ]
+          : []),
       ],
       p ? 'Save' : 'Add provider',
       {
@@ -374,6 +385,7 @@ export async function ssoPage() {
         .filter(Boolean),
       ...(r.metadata_xml ? { metadata_xml: r.metadata_xml } : r.metadata_url ? { metadata_url: r.metadata_url } : {}),
       ...(r.attribute_mapping && { attribute_mapping: JSON.parse(r.attribute_mapping) }),
+      ...(data.sp.encryption && { want_encrypted_assertions: Boolean(r.want_encrypted_assertions) }),
     };
     await act(
       () =>
@@ -487,8 +499,16 @@ export async function ssoPage() {
         { class: 'kv' },
         copyRow('Entity ID / metadata URL', data.sp.metadata_url),
         copyRow('ACS (reply) URL', data.sp.acs_url),
+        copyRow('Single Logout URL (HTTP-Redirect)', data.sp.slo_url),
       ),
-      h('p', { class: 'fine' }, 'NameID format: email address. Assertions must be signed.'),
+      h(
+        'p',
+        { class: 'fine' },
+        'NameID format: email address. Assertions must be signed. ',
+        data.sp.encryption
+          ? 'They can be encrypted: the metadata carries Bauta’s certificate.'
+          : 'To receive encrypted assertions, give Bauta its own key (AUTH_SAML_SP_PRIVATE_KEY and AUTH_SAML_SP_CERTIFICATE).',
+      ),
     ),
     h('div', { class: 'card' }, h('h2', null, 'Identity providers'), table),
   );

@@ -111,6 +111,11 @@ test(
     assert.ok(d.main_changes.some((c: { object: string }) => /items_name_idx/.test(c.object)));
     assert.deepEqual(d.conflicts, []);
     assert.match(d.migration.up, /ADD COLUMN "price" numeric/);
+    // What the merge does to API clients (M6.1): only additions.
+    assert.deepEqual(
+      d.api_impact.changes.map((c: { level: string; object: string }) => `${c.level} ${c.object}`),
+      ['addition items.price', 'addition tags'],
+    );
 
     // Now main also changes items.price: a conflict, and the merge is refused.
     await s.ctx.db.query(`ALTER TABLE public.items ADD COLUMN price int`);

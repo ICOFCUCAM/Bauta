@@ -1,6 +1,6 @@
 // @ts-check
 import { api, ApiError } from './api.js';
-import { append, formDialog, h, icon, replace, toast } from './dom.js';
+import { append, bytes, formDialog, h, icon, replace, toast, when } from './dom.js';
 import { openPalette, installPalette } from './cmdk.js';
 import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
 import { overviewPage } from './pages/overview.js';
@@ -16,7 +16,8 @@ import { authAdminPage } from './pages/auth-security.js';
 import { riskPage } from './pages/auth-risk.js';
 import { storagePage, bucketPage } from './pages/storage.js';
 import { storageAdminPage } from './pages/storage-admin.js';
-import { observabilityPage } from './pages/observability.js';
+import { observabilityPage, usagePage } from './pages/observability.js';
+import { cliPage, systemHealthPage } from './pages/system.js';
 import { databasePage } from './pages/database.js';
 import { connectPage } from './pages/connect.js';
 import { assistantPage } from './pages/assistant.js';
@@ -24,7 +25,7 @@ import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { realtimePage } from './pages/realtime.js';
 import { realtimeInspectorPage } from './pages/realtime-inspector.js';
 import { realtimePoliciesPage } from './pages/scoped-policies.js';
-import { branchPage, branchesPage, mergeRequestsPage } from './pages/branches.js';
+import { branchPage, branchesPage, maskingPage, mergeRequestsPage } from './pages/branches.js';
 import { notebookPage, notebooksPage } from './pages/notebooks.js';
 import { integrationsPage, pipelinePage, pipelinesPage, wrapperPage, wrappersPage } from './pages/integrations.js';
 import { stripeSyncPage } from './pages/stripe-sync.js';
@@ -33,6 +34,7 @@ import { securityOpsPage } from './pages/security-ops.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
 import { apiPage } from './pages/api.js';
+import { librariesPage } from './pages/libraries.js';
 import { functionsPage, functionPage } from './pages/functions.js';
 import { backupsPage } from './pages/backups.js';
 import { licencePage } from './pages/licence.js';
@@ -53,6 +55,8 @@ import {
 } from './pages/signin.js';
 import { mcpConsentPage } from './pages/account.js';
 import { loadProjectSwitcher, projectsPage } from './pages/projects.js';
+import { deploymentsPage } from './pages/deployments.js';
+import { AREAS, MODULES, areaOf, itemFor, moduleFor, visible } from './nav.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
 
@@ -60,7 +64,13 @@ import { loadProjectSwitcher, projectsPage } from './pages/projects.js';
 const ROUTES = [
   { pattern: /^overview$/, nav: 'overview', render: overviewPage },
   { pattern: /^topology$/, nav: 'topology', render: topologyPage },
+  { pattern: /^deployments$/, nav: 'deployments', render: deploymentsPage },
   { pattern: /^capacity$/, nav: 'capacity', render: capacityPage },
+  { pattern: /^health$/, nav: 'health', render: systemHealthPage },
+  { pattern: /^cli$/, nav: 'cli', render: cliPage },
+  { pattern: /^usage$/, nav: 'usage', render: () => usagePage() },
+  // Migrations: the Database page's tab, also reachable from Operations.
+  { pattern: /^migrations$/, nav: 'migrations', render: () => databasePage(['migrations']) },
   { pattern: /^projects$/, nav: 'projects', render: projectsPage },
   { pattern: /^tables(?:\/([^/]+))?$/, nav: 'tables', render: tablesPage },
   { pattern: /^sql$/, nav: 'sql', render: sqlPage },
@@ -95,6 +105,7 @@ const ROUTES = [
   { pattern: /^integrations\/wrappers\/([^/]+)$/, nav: 'integrations', render: wrapperPage },
   { pattern: /^branches$/, nav: 'branches', render: branchesPage },
   { pattern: /^branches\/merge-requests$/, nav: 'branches', render: mergeRequestsPage },
+  { pattern: /^branches\/masking$/, nav: 'branches', render: maskingPage },
   { pattern: /^branches\/([^/?]+)$/, nav: 'branches', render: branchPage },
   { pattern: /^notebooks$/, nav: 'notebooks', render: notebooksPage },
   { pattern: /^notebooks\/([^/?]+)$/, nav: 'notebooks', render: notebookPage },
@@ -111,12 +122,14 @@ const ROUTES = [
   { pattern: /^issues\/(.+)$/, nav: 'issues', render: issuePage },
   { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
+  { pattern: /^api\/~libraries$/, nav: 'libraries', render: librariesPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
   { pattern: /^api\/~([a-z]+)$/, nav: 'api', render: apiPage },
   { pattern: /^api\/~(webhooks)\/([0-9a-f-]{36})$/, nav: 'api', render: apiPage },
   { pattern: /^mcp-consent$/, nav: 'account', render: mcpConsentPage },
   { pattern: /^cli-login$/, nav: 'account', render: cliLoginPage },
   { pattern: /^connect$/, nav: 'connect', render: connectPage },
+  { pattern: /^mcp$/, nav: 'mcp', render: connectPage },
   { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
   { pattern: /^assistant\/chat\/([0-9a-f-]{36})$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
@@ -133,79 +146,25 @@ const ROUTES = [
   { pattern: /^account\/~(tokens|activity|shortcuts)$/, nav: 'account', render: accountPage },
 ];
 
-/** Page id, label, icon, and the permission needed to see it. @typedef {[string, string, Parameters<typeof icon>[0], string]} NavItem */
-
-/** The sidebar, in groups. @type {{ id: string; label: string; items: NavItem[] }[]} */
-export const NAV_GROUPS = [
-  // Transformation plan, phase F1: what is happening (Command), what you make (Build), what Bauta
-  // sees and advises (Intelligence), and how the project is run (Operations). Page ids and routes
-  // are unchanged; only the grouping is new.
-  {
-    id: 'command',
-    label: 'Command',
-    items: [
-      ['overview', 'Overview', 'home', 'project:read'],
-      ['topology', 'Topology', 'topology', 'metrics:read'],
-      ['capacity', 'Capacity', 'gauge', 'metrics:read'],
-      ['issues', 'Issues', 'inspect', 'security:read'],
-      ['connect', 'Connect', 'plug', 'project:read'],
-      ['projects', 'Projects', 'columns', 'project:read'],
-    ],
-  },
-  {
-    id: 'build',
-    label: 'Build',
-    items: [
-      // The table editor reads the schema (project:read) as well as the rows (data:read).
-      ['tables', 'Table editor', 'table', 'data:read&project:read'],
-      ['sql', 'SQL editor', 'code', 'sql:read'],
-      ['notebooks', 'Notebooks', 'notebook', 'sql:read'],
-      ['database', 'Database', 'database', 'project:read'],
-      ['auth', 'Authentication', 'users', 'users:read'],
-      ['storage', 'Storage', 'folder', 'storage:read'],
-      ['functions', 'Edge Functions', 'bolt', 'functions:read'],
-      ['workflows', 'Workflows', 'refresh', 'functions:read'],
-      ['realtime', 'Realtime', 'radio', 'logs:read'],
-      ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
-      ['api', 'API', 'key', 'project:read'],
-      ['integrations', 'Integrations', 'link', 'sql:read'],
-    ],
-  },
-  {
-    id: 'intelligence',
-    label: 'Intelligence',
-    items: [
-      ['advisors', 'Advisors', 'check', 'metrics:read'],
-      ['assistant', 'Assistant', 'spark', 'sql:read'],
-      ['observability', 'Observability', 'chart', 'metrics:read'],
-      ['security', 'Sentinel security', 'shield', 'security:read'],
-      ['baselines', 'Baselines', 'gauge', 'security:read'],
-      ['decisions', 'Security decisions', 'check', 'security:read'],
-      ['opalava', 'OPALAVA', 'link', 'security:read'],
-    ],
-  },
-  {
-    id: 'operations',
-    label: 'Operations',
-    items: [
-      ['branches', 'Branches', 'branch', 'project:read'],
-      ['backups', 'Backup & recovery', 'archive', 'backups:read'],
-      ['logs', 'Audit log', 'list', 'audit:read'],
-      ['settings', 'Project settings', 'sliders', 'security:read'],
-      ['access', 'Access', 'lock', 'access:manage'],
-      ['privileged', 'Privileged access', 'key', 'project:read'],
-      ['organisation', 'Organisation', 'users', 'project:read'],
-      ['licence', 'Licence', 'shield', 'project:read'],
-      // Owners and admins: the only roles with licence:manage.
-      ['compliance', 'Compliance', 'check', 'licence:manage&security:write'],
-    ],
-  },
-];
-const NAV = NAV_GROUPS.flatMap((g) => g.items);
-/** @param {string} id */
-export const navLabel = (id) => NAV.find(([n]) => n === id)?.[1] ?? (id === 'account' ? 'Your account' : id);
-/** @param {string} id */
-const navGroup = (id) => NAV_GROUPS.find((g) => g.items.some(([n]) => n === id));
+/** May the signed-in key see a module or entry? Shared by the rail, the sidebar and the command menu. */
+const canSeeNav = (/** @type {string} */ p) => canSee(p);
+/** The modules the signed-in key may see, with the entries it may open. */
+export function visibleModules() {
+  /** @type {{ m: import('./nav.js').NavModule; v: { href: string; sections: import('./nav.js').NavSection[] } }[]} */
+  const out = [];
+  for (const m of MODULES) {
+    const v = visible(m, canSeeNav);
+    if (v) out.push({ m, v });
+  }
+  return out;
+}
+/** A page's name for the breadcrumb and the browser tab. @param {string} id */
+export const navLabel = (id) =>
+  MODULES.find((m) => m.id === id)?.label ??
+  MODULES.flatMap((m) => m.sections ?? [])
+    .flatMap((s) => s.items)
+    .find((i) => i.nav === id)?.label ??
+  (id === 'account' ? 'Your account' : id);
 
 /** Load who is signed in; the first page they may see. */
 export async function loadMe() {
@@ -223,7 +182,7 @@ export async function loadMe() {
         }
       })
       .catch(() => {});
-  return NAV.find(([, , , p]) => canSee(p))?.[0] ?? 'overview';
+  return visibleModules()[0]?.v?.href.replace(/^#\//, '') ?? 'overview';
 }
 
 /**
@@ -240,7 +199,7 @@ let renderSeq = 0;
 // ---------------------------------------------------------------------------- preferences
 
 const PREFS = 'bauta.studio.prefs';
-/** @returns {{ theme?: 'light' | 'dark'; collapsed?: boolean; closedGroups?: string[] }} */
+/** @returns {{ theme?: 'light' | 'dark'; collapsed?: boolean; railExpanded?: boolean; closedGroups?: string[] }} */
 function prefs() {
   try {
     return JSON.parse(localStorage.getItem(PREFS) ?? '{}');
@@ -256,17 +215,15 @@ function savePrefs(patch) {
     /* private mode: preferences just don't persist */
   }
 }
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+/** Write the theme shown to data-theme: the saved choice, or the system's. The CSS has one dark block. */
 function applyTheme() {
-  const t = prefs().theme;
-  if (t) document.documentElement.dataset.theme = t;
-  else delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = themePreference() ?? (systemDark.matches ? 'dark' : 'light');
 }
 applyTheme();
+systemDark.addEventListener('change', applyTheme);
 function currentTheme() {
-  return (
-    document.documentElement.dataset.theme ??
-    (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-  );
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 /** The chosen theme: 'light', 'dark', or null to follow the system. */
 export function themePreference() {
@@ -305,10 +262,10 @@ async function signedIn() {
 
 export async function signOut() {
   // Forgotten here first (so nothing can reuse it), then ended on the server too.
-  const member = api.me?.kind === 'member' ? api.key : null;
+  const member = api.me?.kind === 'member' ? api.authHeaders() : null;
   api.clear();
-  if (member)
-    await api.request('DELETE', '/admin/v1/session', { anonymous: true, headers: { apikey: member } }).catch(() => {});
+  // With the cookie session, this also tells the browser to forget the cookie.
+  if (member) await api.request('DELETE', '/admin/v1/session', { anonymous: true, headers: member }).catch(() => {});
   // SQL drafts and history may contain sensitive queries: don't leave them behind.
   try {
     for (const k of SQL_STORAGE_KEYS) localStorage.removeItem(k);
@@ -359,61 +316,118 @@ function identity() {
 
 function shell() {
   const p = prefs();
-  const closed = new Set(p.closedGroups ?? []);
   const content = h('main', { class: 'content', id: 'content', tabindex: '-1' });
   const who = identity();
+  // Pages draw (and redraw) their own tab bars after the route; check each one as it appears.
+  let foldQueued = false;
+  new MutationObserver(() => {
+    if (foldQueued) return;
+    foldQueued = true;
+    requestAnimationFrame(() => {
+      foldQueued = false;
+      foldTabs();
+    });
+  }).observe(content, { childList: true, subtree: true });
 
-  const groups = NAV_GROUPS.map((g) => {
-    const items = g.items.filter(([, , , perm]) => canSee(perm));
-    if (!items.length) return null;
-    const box = h('div', { class: ['side-group', closed.has(g.id) && 'collapsed'] });
-    const toggle = h(
-      'button',
-      {
-        type: 'button',
-        'aria-expanded': String(!closed.has(g.id)),
-        onclick: () => {
-          const now = box.classList.toggle('collapsed');
-          toggle.setAttribute('aria-expanded', String(!now));
-          const set = new Set(prefs().closedGroups ?? []);
-          if (now) set.add(g.id);
-          else set.delete(g.id);
-          savePrefs({ closedGroups: [...set] });
-        },
-      },
-      g.label,
-      icon('chevron'),
-    );
-    append(box, [
-      toggle,
-      h(
-        'ul',
-        null,
-        items.map(([id, label, ic]) =>
-          h(
-            'li',
-            null,
+  // ---------------------------------------------------------------- module rail (global)
+  const rail = h(
+    'nav',
+    { class: 'rail', 'aria-label': 'Modules' },
+    AREAS.map((a) => {
+      const mods = a.modules.map((m) => ({ m, v: visible(m, canSeeNav) })).filter((x) => x.v);
+      if (!mods.length) return null;
+      return h(
+        'div',
+        { class: 'rail-group', 'data-area': a.id },
+        h('div', { class: 'rail-area' }, a.label),
+        h(
+          'ul',
+          null,
+          mods.map(({ m, v }) =>
             h(
-              'a',
-              { class: 'nav-link', href: `#/${id}`, 'data-nav': id, title: label },
-              icon(ic),
-              h('span', null, label),
+              'li',
+              null,
+              h(
+                'a',
+                { class: 'rail-link', href: v?.href, 'data-nav': m.id, 'data-module': m.id, title: m.label },
+                icon(m.icon),
+                h('span', { class: 'rail-label' }, m.label),
+              ),
             ),
           ),
         ),
-      ),
-    ]);
-    return box;
-  });
+      );
+    }),
+  );
+  const railToggle = h(
+    'button',
+    {
+      type: 'button',
+      class: 'ghost icon-only small rail-toggle',
+      'aria-pressed': String(!!p.railExpanded),
+      title: 'Show module names',
+      'aria-label': 'Show module names',
+      onclick: () => {
+        const on = !layout.classList.contains('rail-wide');
+        layout.classList.toggle('rail-wide', on);
+        railToggle.setAttribute('aria-pressed', String(on));
+        savePrefs({ railExpanded: on });
+      },
+    },
+    icon('sidebar'),
+  );
 
+  // ---------------------------------------------------------------- contextual sidebar
+  const context = h('nav', { class: 'context', id: 'context', 'aria-label': 'Module sections' });
+  const contextToggle = h(
+    'button',
+    {
+      type: 'button',
+      class: 'ghost icon-only small context-toggle',
+      title: 'Hide the module menu',
+      'aria-label': 'Hide the module menu',
+      onclick: () => {
+        const hide = !layout.classList.contains('context-hidden');
+        layout.classList.toggle('context-hidden', hide);
+        savePrefs({ collapsed: hide });
+      },
+    },
+    icon('chevron'),
+  );
+
+  const nav = h(
+    'div',
+    { class: 'sidebar', id: 'sidebar' },
+    h('div', { class: 'rail-col' }, rail, h('div', { class: 'rail-foot' }, railToggle)),
+    context,
+  );
+
+  // ---------------------------------------------------------------- header: context switchers
   const project = h(
     'div',
-    { class: 'side-project', title: 'This Bauta server' },
+    { class: 'hdr-project', title: 'This Bauta project' },
     h('strong', { 'data-project-name': '' }, location.host),
-    h('span', { 'data-project-meta': '' }, h('span', { class: 'env-dot' }), 'Bauta'),
   );
   // The other projects on this server, to switch to (their Studio, where you sign in there).
   if (canSee('project:read')) void loadProjectSwitcher(project).catch(() => {});
+  const env = h(
+    'span',
+    { class: 'env-chip', 'data-project-meta': '', title: 'Environment' },
+    h('span', { class: 'env-dot' }),
+    '…',
+  );
+  // The organisation, when this project belongs to one the key can read (never a made-up name).
+  const org = h('a', { class: 'hdr-org', href: '#/organisation', hidden: true });
+  if (canSee('project:read'))
+    void api
+      .get('/admin/v1/org/projects')
+      .then((/** @type {{ issuer?: string }} */ r) => {
+        if (!r?.issuer) return;
+        org.textContent = new URL(r.issuer).host;
+        org.title = 'Organisation';
+        org.hidden = false;
+      })
+      .catch(() => {});
 
   // The branch switcher: the SQL editor, the table editor and the Database pages work on the
   // chosen branch's database; everything else stays on main.
@@ -433,14 +447,9 @@ function shell() {
   const branchBox = canSee('project:read')
     ? h(
         'div',
-        { class: 'side-branch', title: 'The database the SQL editor, Table editor and Database pages work on' },
+        { class: 'hdr-branch', title: 'The database the SQL editor, Table editor and Database pages work on' },
         icon('branch'),
         branchSelect,
-        h(
-          'a',
-          { href: '#/branches', class: 'small', title: 'Manage branches', 'aria-label': 'Manage branches' },
-          'Manage',
-        ),
       )
     : null;
   const loadBranches = () =>
@@ -461,9 +470,115 @@ function shell() {
       })
       .catch(() => {});
 
+  // ---------------------------------------------------------------- header: status and notifications
+  const status = h(
+    'span',
+    { class: 'conn', role: 'status', 'aria-live': 'polite', title: 'Connection to the server' },
+    h('span', { class: 'conn-dot' }),
+    h('span', { class: 'conn-text' }, 'Connecting'),
+  );
+  /** @param {'up' | 'slow' | 'down'} s @param {string} text */
+  const setStatus = (s, text) => {
+    status.dataset.state = s;
+    /** @type {HTMLElement} */ (status.querySelector('.conn-text')).textContent = text;
+  };
+  const ping = async () => {
+    if (document.hidden) return;
+    const t0 = performance.now();
+    try {
+      const r = await fetch('/health', { cache: 'no-store' });
+      // Read the body: the request is not finished until it is, and it says what the server reports.
+      const body = await r.json().catch(() => null);
+      const ms = Math.round(performance.now() - t0);
+      if (!r.ok || body?.status !== 'ok') setStatus('down', `Server answered ${r.status}`);
+      else if (ms > 1500) setStatus('slow', `Slow (${ms} ms)`);
+      else setStatus('up', 'Connected');
+    } catch {
+      setStatus('down', 'No connection');
+    }
+  };
+  void ping();
+  if (pingTimer) clearInterval(pingTimer);
+  pingTimer = setInterval(() => void ping(), 30_000);
+
+  const bellCount = h('span', { class: 'bell-count', hidden: true });
+  const bellPanel = h('div', { class: 'menu bell-panel', role: 'dialog', 'aria-label': 'Notifications', hidden: true });
+  const bell = canSee('security:read')
+    ? h(
+        'button',
+        {
+          type: 'button',
+          class: 'ghost icon-only bell-btn',
+          title: 'Notifications',
+          'aria-label': 'Notifications',
+          'aria-haspopup': 'dialog',
+          'aria-expanded': 'false',
+          onclick: () => setBell(bellPanel.hidden),
+        },
+        icon('bell'),
+        bellCount,
+      )
+    : null;
+  const SEV = { critical: 0, high: 1, medium: 2, low: 3 };
+  // Open issues (advisor findings, firing alerts, Sentinel audits and incidents): nothing stored here.
+  const loadBell = () =>
+    api
+      .get('/admin/v1/issues')
+      .then((/** @type {any[]} */ list) => {
+        const open = list.filter((i) => !i.resolved_at).sort((a, b) => (SEV[a.severity] ?? 9) - (SEV[b.severity] ?? 9));
+        const urgent = open.filter((i) => i.severity === 'critical' || i.severity === 'high').length;
+        bellCount.hidden = !urgent;
+        bellCount.textContent = String(urgent);
+        bell?.setAttribute('aria-label', urgent ? `Notifications: ${urgent} need attention` : 'Notifications');
+        replace(bellPanel, [
+          h('div', { class: 'menu-note' }, open.length ? `${open.length} open issues` : 'Nothing needs attention.'),
+          ...open
+            .slice(0, 8)
+            .map((i) =>
+              h(
+                'a',
+                { href: i.link || `#/issues/${encodeURIComponent(i.id)}`, class: 'bell-item' },
+                h(
+                  'span',
+                  { class: ['badge', i.severity === 'critical' || i.severity === 'high' ? 'bad' : 'warn'] },
+                  i.severity,
+                ),
+                h('span', null, i.title),
+              ),
+            ),
+          h('div', { class: 'menu-sep' }),
+          h('a', { href: '#/issues' }, 'All issues'),
+        ]);
+      })
+      .catch(() => {});
+  /** @param {boolean} open */
+  function setBell(open) {
+    bellPanel.hidden = !open;
+    bell?.setAttribute('aria-expanded', String(open));
+    if (open) {
+      void loadBell();
+      /** @type {HTMLElement | null} */ (bellPanel.querySelector('a'))?.focus();
+    }
+  }
+  bellPanel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      setBell(false);
+      bell?.focus();
+    }
+  });
+  bellPanel.addEventListener('click', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).closest('a')) setBell(false);
+  });
+  if (bell) {
+    void loadBell();
+    if (bellTimer) clearInterval(bellTimer);
+    bellTimer = setInterval(() => !document.hidden && void loadBell(), 60_000);
+  }
+
+  // ---------------------------------------------------------------- header: account
   const menu = h(
     'div',
-    { class: 'menu', role: 'menu', hidden: true },
+    { class: 'menu account-menu', role: 'menu', hidden: true },
     who.note
       ? h(
           'div',
@@ -504,14 +619,13 @@ function shell() {
     account.setAttribute('aria-expanded', String(open));
     if (open) /** @type {HTMLElement | null} */ (menu.querySelector('a,button'))?.focus();
   }
-  document.addEventListener('click', (e) => {
-    if (
-      !menu.hidden &&
-      !menu.contains(/** @type {Node} */ (e.target)) &&
-      !account.contains(/** @type {Node} */ (e.target))
-    )
-      setMenu(false);
-  });
+  if (onDocClick) document.removeEventListener('click', onDocClick);
+  onDocClick = (/** @type {MouseEvent} */ e) => {
+    const t = /** @type {Node} */ (e.target);
+    if (!menu.hidden && !menu.contains(t) && !account.contains(t)) setMenu(false);
+    if (!bellPanel.hidden && !bellPanel.contains(t) && !bell?.contains(t)) setBell(false);
+  };
+  document.addEventListener('click', onDocClick);
   menu.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       setMenu(false);
@@ -519,59 +633,9 @@ function shell() {
     }
   });
 
-  const layout = h('div', { class: ['layout', p.collapsed && 'nav-collapsed'] });
-  const nav = h(
-    'nav',
-    { class: 'sidebar', 'aria-label': 'Main', id: 'sidebar' },
-    h(
-      'div',
-      { class: 'side-head' },
-      h(
-        'a',
-        { class: 'brand brand-link', href: '#/overview' },
-        h('span', { class: 'logo' }, icon('shield')),
-        h('span', null, 'Bauta'),
-        h('span', { class: 'brand-tag' }, 'Studio'),
-      ),
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'ghost icon-only small collapse-btn',
-          title: 'Collapse the sidebar',
-          'aria-label': 'Collapse the sidebar',
-          onclick: () => {
-            layout.classList.add('nav-collapsed');
-            savePrefs({ collapsed: true });
-          },
-        },
-        icon('sidebar'),
-      ),
-    ),
-    project,
-    branchBox,
-    h('div', { class: 'side-scroll' }, groups),
-    h(
-      'div',
-      { class: 'side-foot' },
-      menu,
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'ghost icon-only small expand-btn',
-          title: 'Expand the sidebar',
-          'aria-label': 'Expand the sidebar',
-          onclick: () => {
-            layout.classList.remove('nav-collapsed');
-            savePrefs({ collapsed: false });
-          },
-        },
-        icon('sidebar'),
-      ),
-      account,
-    ),
-  );
+  const layout = h('div', {
+    class: ['layout', p.collapsed && 'context-hidden', p.railExpanded && 'rail-wide'],
+  });
   const crumbs = h('nav', { class: 'crumbs-bar', 'aria-label': 'Breadcrumb', id: 'crumbs' });
   // The drawer on narrow screens: out of the tab order (inert) while closed; opening it moves focus
   // into it, and Escape, the backdrop or choosing a page closes it.
@@ -604,17 +668,45 @@ function shell() {
   layout.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && layout.classList.contains('nav-open') && narrow.matches) setNav(false, true);
   });
-  const topbar = h(
+  const header = h(
     'header',
-    { class: 'topbar' },
+    { class: 'app-header topbar' },
     menuBtn,
-    crumbs,
+    h(
+      'a',
+      { class: 'brand brand-link', href: '#/overview', 'aria-label': 'Bauta Studio: Overview' },
+      h('span', { class: 'logo' }, icon('shield')),
+      h('span', { class: 'brand-name' }, 'Bauta'),
+    ),
+    h(
+      'div',
+      { class: 'hdr-context' },
+      org,
+      h('span', { class: 'hdr-sep', 'aria-hidden': 'true' }, '/'),
+      project,
+      env,
+      branchBox,
+    ),
     h(
       'button',
       { type: 'button', class: 'secondary search-btn', onclick: () => openPalette(), 'aria-label': 'Search Studio' },
       icon('search'),
       h('span', { class: 'search-label' }, 'Search tables, pages, actions'),
       shortcutLabel('palette') === 'Off' ? null : h('kbd', null, shortcutLabel('palette')),
+    ),
+    status,
+    bell ? h('div', { class: 'hdr-pop' }, bell, bellPanel) : null,
+    h(
+      'a',
+      {
+        class: 'button ghost icon-only docs-link',
+        href: 'https://github.com/ICOFCUCAM/Bauta/tree/main/docs',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        title: 'Documentation',
+        'aria-label': 'Documentation',
+      },
+      icon('help'),
     ),
     h(
       'button',
@@ -627,18 +719,7 @@ function shell() {
       },
       icon('moon'),
     ),
-    h(
-      'a',
-      {
-        class: 'button ghost icon-only docs-link',
-        href: 'https://github.com/ICOFCUCAM/Bauta/tree/main/docs',
-        target: '_blank',
-        rel: 'noopener noreferrer',
-        title: 'Documentation',
-        'aria-label': 'Documentation',
-      },
-      icon('book'),
-    ),
+    h('div', { class: 'hdr-pop' }, account, menu),
   );
   layout.addEventListener('click', (e) => {
     if (e.target === layout) setNav(false, true);
@@ -646,21 +727,28 @@ function shell() {
   nav.addEventListener('click', (e) => {
     if (/** @type {HTMLElement} */ (e.target).closest('a')) setNav(false);
   });
-  append(layout, [nav, h('div', { class: 'main-col' }, topbar, content)]);
+  const mainCol = h('div', { class: 'main-col' }, h('div', { class: 'subbar' }, crumbs, contextToggle), content);
+  append(layout, [header, nav, mainCol]);
   syncNav();
   replace(root, layout);
+  shownModule = undefined;
 
-  // The server's environment and version, for the project block (best effort).
+  // The server's environment and version, for the header (best effort).
   const loadProject = () =>
     api
       .get('/admin/v1/overview')
       .then((o) => {
-        const meta = nav.querySelector('[data-project-meta]');
-        if (meta) replace(meta, h('span', { class: ['env-dot', o.env] }), `${o.env} · v${o.version}`);
+        overview = o;
+        overviewAt = Date.now();
+        const facts = document.querySelector('[data-facts]');
+        if (facts) replace(facts, moduleFacts(facts.getAttribute('data-facts') ?? ''));
+        replace(env, h('span', { class: ['env-dot', o.env] }), o.env);
+        env.title = `Environment ${o.env} · Bauta v${o.version}`;
+        if (canSee('project:read')) void loadEnvironments(env, o.env).catch(() => {});
         // Maintenance mode: a strip above every page, so nobody forgets the project is paused.
-        topbar.parentElement?.querySelector('[data-part="paused"]')?.remove();
+        mainCol.querySelector('[data-part="paused"]')?.remove();
         if (o.paused)
-          topbar.before(
+          mainCol.prepend(
             h(
               'div',
               { class: 'callout warn app-strip', 'data-part': 'paused' },
@@ -669,7 +757,7 @@ function shell() {
             ),
           );
         // Settings → General → Project name, when set.
-        const name = nav.querySelector('[data-project-name]');
+        const name = project.querySelector('[data-project-name]');
         if (!name) return;
         projectName = o.project_name || null;
         name.textContent = projectName ?? location.host;
@@ -680,9 +768,9 @@ function shell() {
       .catch(() => {});
   // On a branch: a strip above every page saying which pages follow it.
   const showBranch = () => {
-    topbar.parentElement?.querySelector('[data-part="branch"]')?.remove();
+    mainCol.querySelector('[data-part="branch"]')?.remove();
     if (!api.branch) return;
-    topbar.before(
+    mainCol.prepend(
       h(
         'div',
         { class: 'callout info app-strip', 'data-part': 'branch' },
@@ -697,6 +785,8 @@ function shell() {
   if (onBranchChanged) document.removeEventListener('bauta:branch-changed', onBranchChanged);
   onBranchChanged = () => {
     showBranch();
+    const facts = document.querySelector('[data-facts]');
+    if (facts) replace(facts, moduleFacts(facts.getAttribute('data-facts') ?? ''));
     branchSelect.value = api.branch ?? 'main';
     if (branchBox) void loadBranches();
     route();
@@ -704,6 +794,7 @@ function shell() {
   document.addEventListener('bauta:branch-changed', onBranchChanged);
   if (branchBox) void loadBranches();
   if (canSee('project:read')) {
+    reloadOverview = loadProject;
     loadProject();
     // A saved project name shows in the sidebar and the browser tab without a reload.
     if (onSettingsSaved) document.removeEventListener('bauta:settings-saved', onSettingsSaved);
@@ -720,23 +811,237 @@ let onSettingsSaved = null;
 /** Redraws the page after the branch switcher changes (one listener per signed-in shell). @type {(() => void) | null} */
 let onBranchChanged = null;
 
-/** @param {string} path @param {RegExpExecArray | null} m @param {string} nav */
-function renderCrumbs(path, m, nav) {
+/** The module whose sidebar is drawn (undefined: none yet), so moving inside a module keeps it as it is. @type {string | null | undefined} */
+let shownModule;
+/** Header timers and the document click handler, one set per signed-in shell. */
+/** @type {ReturnType<typeof setInterval> | null} */
+let pingTimer = null;
+/** @type {ReturnType<typeof setInterval> | null} */
+let bellTimer = null;
+/** @type {((e: MouseEvent) => void) | null} */
+let onDocClick = null;
+
+/** The last /admin/v1/overview answer, for the module headers. @type {any} */
+let overview = null;
+let overviewAt = 0;
+/** Fetch the overview again (set by the shell). @type {(() => void) | null} */
+let reloadOverview = null;
+
+/**
+ * What a module manages, in a line or two under its name: real figures from the overview (never
+ * placeholders). Modules without such figures show none. On a branch, the database figures are
+ * main's, so the Database line says which branch the editors work on instead.
+ * @param {string} id @returns {(string | HTMLElement)[]}
+ */
+function moduleFacts(id) {
+  const o = overview;
+  if (!o) return [];
+  /** @param {string} t @param {string} [tone] */
+  const fact = (t, tone) => h('span', { class: ['fact', tone] }, t);
+  const n = (/** @type {number} */ v, /** @type {string} */ one, /** @type {string} */ many) =>
+    `${v.toLocaleString()} ${v === 1 ? one : many}`;
+  switch (id) {
+    case 'tables':
+    case 'database':
+    case 'sql':
+      if (api.branch) return [fact(`Branch ${api.branch}`, 'info')];
+      return [
+        fact(`PostgreSQL ${String(o.database?.version ?? '').split(' ')[0]}`),
+        fact(bytes(Number(o.database?.size ?? 0))),
+        fact(n(o.counts?.tables ?? 0, 'table', 'tables')),
+      ];
+    case 'auth':
+      return [
+        fact(n(o.counts?.users ?? 0, 'user', 'users')),
+        fact(`${(o.counts?.users_7d ?? 0).toLocaleString()} new this week`),
+        fact(n(o.counts?.sessions ?? 0, 'active session', 'active sessions')),
+      ];
+    case 'storage':
+      return [
+        fact(n(o.counts?.buckets ?? 0, 'bucket', 'buckets')),
+        fact(n(o.counts?.objects ?? 0, 'object', 'objects')),
+        fact(bytes(Number(o.counts?.storage_bytes ?? 0))),
+      ];
+    case 'webhooks':
+      return [
+        fact(n(o.webhooks?.hooks ?? 0, 'webhook', 'webhooks')),
+        o.webhooks?.dead_deliveries
+          ? fact(n(o.webhooks.dead_deliveries, 'failed delivery', 'failed deliveries'), 'bad')
+          : fact('No failed deliveries'),
+      ];
+    case 'security': {
+      const f = o.security?.findings ?? {};
+      const urgent = (f.critical ?? 0) + (f.high ?? 0);
+      return [
+        urgent
+          ? fact(n(urgent, 'critical or high finding', 'critical or high findings'), 'bad')
+          : fact('No critical findings'),
+        fact(n(o.security?.active_blocks ?? 0, 'blocked address', 'blocked addresses')),
+      ];
+    }
+    case 'backups':
+      return [
+        o.backups?.schedule ? fact(`Schedule ${o.backups.schedule}`) : fact('Scheduled backups are off', 'warn'),
+        o.backups?.last_success_at ? fact(`Last ${when(o.backups.last_success_at)}`) : fact('No backup yet'),
+      ];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Draw the contextual sidebar for a module: its name, then its sections, each collapsible.
+ * Redrawn only when the module changes; inside a module only the active entry moves.
+ * @param {import('./nav.js').NavModule | null} mod
+ */
+function renderContext(mod) {
+  const el = document.getElementById('context');
+  const layout = el?.closest('.layout');
+  if (!el || !layout) return;
+  const v = mod ? visible(mod, canSeeNav) : null;
+  const sections = v?.sections ?? [];
+  layout.classList.toggle('no-context', !sections.length);
+  if (!mod || !sections.length) {
+    replace(el, []);
+    el.setAttribute('aria-label', 'Module sections');
+    return;
+  }
+  const closed = new Set(prefs().closedGroups ?? []);
+  el.setAttribute('aria-label', `${mod.label} sections`);
+  const area = areaOf(mod);
+  replace(el, [
+    h(
+      'div',
+      { class: 'context-head' },
+      area ? h('span', { class: 'context-area' }, area.label) : null,
+      h('h2', null, mod.label),
+      h('div', { class: 'context-facts', 'data-facts': mod.id }, moduleFacts(mod.id)),
+    ),
+    h(
+      'div',
+      { class: 'context-scroll' },
+      sections.map((s) => {
+        const key = `${mod.id}:${s.label}`;
+        const box = h('div', { class: ['side-group', closed.has(key) && 'collapsed'] });
+        const toggle = h(
+          'button',
+          {
+            type: 'button',
+            'aria-expanded': String(!closed.has(key)),
+            onclick: () => {
+              const now = box.classList.toggle('collapsed');
+              toggle.setAttribute('aria-expanded', String(!now));
+              const set = new Set(prefs().closedGroups ?? []);
+              if (now) set.add(key);
+              else set.delete(key);
+              savePrefs({ closedGroups: [...set] });
+            },
+          },
+          s.label,
+          icon('chevron'),
+        );
+        append(box, [
+          sections.length > 1 || s.label !== mod.label ? toggle : null,
+          h(
+            'ul',
+            null,
+            s.items.map((it) =>
+              h(
+                'li',
+                null,
+                h('a', { class: 'ctx-link', href: it.href, ...(it.nav ? { 'data-nav': it.nav } : {}) }, it.label),
+              ),
+            ),
+          ),
+        ]);
+        return box;
+      }),
+    ),
+  ]);
+}
+
+/**
+ * A page's own tab bar repeats its module's sidebar once every tab is in the sidebar too. Mark
+ * such a bar `.covered` (the styles hide it while the sidebar shows); a bar with even one tab
+ * the sidebar lacks stays, so no section is ever out of reach.
+ */
+function foldTabs() {
+  const ctx = document.getElementById('context');
+  const content = document.getElementById('content');
+  if (!ctx || !content) return;
+  const path = (/** @type {string} */ href) => href.replace(/\?.*$/, '');
+  const inSidebar = new Set([...ctx.querySelectorAll('a.ctx-link')].map((a) => path(a.getAttribute('href') ?? '')));
+  const here = moduleFor(location.hash)?.id;
+  // A tab is in reach if the sidebar has it, or it belongs to another module (on the rail): a page
+  // a module borrows (Authentication's Auth report) keeps its old home's tabs, which lead elsewhere.
+  const reachable = (/** @type {string} */ href) => inSidebar.has(path(href)) || moduleFor(href)?.id !== here;
+  for (const bar of content.querySelectorAll('nav.tabs')) {
+    const links = [...bar.querySelectorAll('a[href^="#/"]')];
+    // The first tab is usually the page's own address too (#/advisors is #/advisors/~security).
+    const first = path(links[0]?.getAttribute('href') ?? '').replace(/\/~[^/]*$/, '');
+    const covered =
+      links.length > 0 &&
+      links.every((a, i) => reachable(a.getAttribute('href') ?? '') || (i === 0 && inSidebar.has(first)));
+    bar.classList.toggle('covered', covered);
+  }
+}
+
+/** Mark the active module in the rail and the active entry in its sidebar. @param {string} routeNav */
+function markActive(routeNav) {
+  const mod = moduleFor(location.hash);
+  if ((mod?.id ?? null) !== shownModule) {
+    renderContext(mod);
+    shownModule = mod?.id ?? null;
+    // Figures in the module header are at most 15 seconds old when you open a module.
+    if (overview && Date.now() - overviewAt > 15_000) reloadOverview?.();
+  }
+  const item = mod ? itemFor(mod, location.hash) : null;
+  for (const a of document.querySelectorAll('.rail-link')) {
+    const on = a.getAttribute('data-module') === mod?.id;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'true');
+    else a.removeAttribute('aria-current');
+  }
+  for (const a of document.querySelectorAll('#context .ctx-link')) {
+    const on = !!item && a.getAttribute('href') === item.href;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  for (const a of document.querySelectorAll('.account-menu [data-nav]'))
+    a.classList.toggle('active', routeNav === 'account');
+  return { mod, item };
+}
+
+/**
+ * The breadcrumb: project › area › module › page › item, from the navigation definition.
+ * @param {RegExpExecArray | null} m @param {string} routeNav
+ * @param {import('./nav.js').NavModule | null} mod @param {import('./nav.js').NavItem | null} item
+ */
+function renderCrumbs(m, routeNav, mod, item) {
   const el = document.getElementById('crumbs');
   if (!el) return;
-  const group = navGroup(nav);
-  const parts = [h('a', { href: '#/overview' }, location.host)];
-  if (group) parts.push(h('span', null, group.label));
-  const label = navLabel(nav);
-  const param = m?.[1] ? decodeURIComponent(m[1]).replace(/^~/, '') : '';
-  if (param) parts.push(h('a', { href: `#/${nav}` }, label), h('span', { 'aria-current': 'page' }, param));
-  else parts.push(h('span', { 'aria-current': 'page' }, label));
+  const parts = [h('a', { href: '#/overview' }, projectName ?? location.host)];
+  const area = mod ? areaOf(mod) : null;
+  if (area) parts.push(h('span', null, area.label));
+  const label = mod?.label ?? navLabel(routeNav);
+  const page = item && item.label !== label ? item.label : null;
+  const raw = m?.[1] ? decodeURIComponent(m[1]) : '';
+  // A ~tab is the page itself (already named by its entry); anything else is an object (a user, a bucket).
+  const param = raw.startsWith('~') ? (page ? '' : raw.slice(1)) : raw;
+  const trail = [label, page, param].filter(Boolean);
+  trail.forEach((t, i) => {
+    const last = i === trail.length - 1;
+    if (last) parts.push(h('span', { 'aria-current': 'page' }, t));
+    else if (i === 0 && mod) parts.push(h('a', { href: visible(mod, canSeeNav)?.href ?? mod.href }, t));
+    else if (t === page && item) parts.push(h('a', { href: item.href }, t));
+    else parts.push(h('span', null, t));
+  });
   replace(
     el,
     parts.flatMap((p, i) => (i ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '/'), p] : [p])),
   );
-  document.title = `${param || label} · ${projectName ?? 'Bauta Studio'}`;
-  void path;
+  document.title = `${trail.at(-1) ?? label} · ${projectName ?? 'Bauta Studio'}`;
 }
 
 async function route() {
@@ -745,13 +1050,8 @@ async function route() {
   // Pages read their own ?query from the hash; routes match the path part only.
   const path = location.hash.replace(/^#\/?/, '').split('?')[0] || 'overview';
   const match = ROUTES.map((r) => ({ r, m: r.pattern.exec(path) })).find((x) => x.m);
-  for (const a of document.querySelectorAll('[data-nav]')) {
-    const on = a.getAttribute('data-nav') === match?.r.nav;
-    a.classList.toggle('active', on);
-    if (on) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
-  }
-  renderCrumbs(path, match?.m ?? null, match?.r.nav ?? '');
+  const { mod, item } = markActive(match?.r.nav ?? '');
+  renderCrumbs(match?.m ?? null, match?.r.nav ?? '', mod, item);
   // Wide workspaces (the table editor) manage their own padding.
   content.classList.toggle('flush', match?.r.nav === 'tables');
   // Sentinel has its own dark workspace.
@@ -975,4 +1275,33 @@ function renderActingBanner() {
     ),
   );
   col.prepend(banner);
+}
+
+/**
+ * The environment selector (M4.6): when the owner has labelled linked projects with the
+ * environment they serve, the chip becomes a list of them. Choosing one opens that project's
+ * Studio, where you sign in there; nothing is shared between them. Branches keep their own switcher.
+ * @param {HTMLElement} chip @param {string} current
+ */
+async function loadEnvironments(chip, current) {
+  const r = await api.get('/admin/v1/environments');
+  const others = (r.environments ?? []).filter((/** @type {any} */ e) => e.kind === 'project' && !e.current);
+  if (!others.length) return;
+  const select = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      {
+        class: 'env-select',
+        'aria-label': 'Environment',
+        onchange: () => {
+          const to = others.find((/** @type {any} */ e) => e.url === select.value);
+          if (to) location.href = new URL('/studio/', to.url).href;
+        },
+      },
+      h('option', { value: '', selected: true }, current),
+      others.map((/** @type {any} */ e) => h('option', { value: e.url }, `${e.name} · ${e.project}`)),
+    )
+  );
+  replace(chip, h('span', { class: ['env-dot', current] }), select);
+  chip.classList.add('has-select');
 }

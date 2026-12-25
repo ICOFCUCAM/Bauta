@@ -72,6 +72,19 @@ const row = (r: Record<string, unknown>): ApiKey => ({
   replaced_by: (r.replaced_by as string | null) ?? null,
 });
 
+/**
+ * The keys a server gives its own Edge Functions, derived from the JWT secret. The deploy CLI, which
+ * has the secret too, uses the secret one when legacy JWT keys are turned off.
+ */
+export function internalApiKeys(jwtSecret: string) {
+  const derive = (label: string) =>
+    createHmac('sha256', jwtSecret).update(`bauta-api-key:${label}`).digest('base64url');
+  return {
+    publishable: PUBLISHABLE_PREFIX + derive('internal-publishable'),
+    secret: SECRET_PREFIX + derive('internal-secret'),
+  };
+}
+
 export class ApiKeyStore {
   /** Active keys by hash. */
   private active = new Map<string, { id: string; kind: ApiKeyKind }>();
@@ -85,12 +98,7 @@ export class ApiKeyStore {
     private db: Database,
     jwtSecret: string,
   ) {
-    const derive = (label: string) =>
-      createHmac('sha256', jwtSecret).update(`bauta-api-key:${label}`).digest('base64url');
-    this.internal = {
-      publishable: PUBLISHABLE_PREFIX + derive('internal-publishable'),
-      secret: SECRET_PREFIX + derive('internal-secret'),
-    };
+    this.internal = internalApiKeys(jwtSecret);
   }
 
   /** Load the active keys; a new project gets a default publishable key. */

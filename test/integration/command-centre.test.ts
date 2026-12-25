@@ -77,6 +77,48 @@ test('the topology map shows each part with its measured status and the traffic 
   assert.ok(['ok', 'warn', 'fail', 'idle'].includes(t.status));
 });
 
+test('the topology map adds jobs, external services and client applications only where they exist', async () => {
+  const nodes = async () =>
+    (await get('/admin/v1/topology')).json() as { nodes: Node[]; edges: { from: string; to: string }[] };
+  const before = await nodes();
+  for (const id of ['schedules', 'workflows', 'oauth-apps', 'access-tokens', 'github', 'stripe', 'pipelines'])
+    assert.equal(
+      before.nodes.find((n) => n.id === id),
+      undefined,
+      `${id} is not shown when there is none`,
+    );
+  // Mail goes to the log in tests: shown as off, with what it is set to instead.
+  const smtp = before.nodes.find((n) => n.id === 'smtp')!;
+  assert.equal(smtp.status, 'off');
+  assert.equal(smtp.layer, 'external');
+
+  await s.ctx.db.query(`
+    INSERT INTO bauta.cron_jobs (name, schedule, command, last_status, last_run_at)
+      VALUES ('topo-nightly', '0 3 * * *', 'SELECT 1', 'failed', now());
+    INSERT INTO bauta.workflows (name, trigger, steps) VALUES ('topo-flow', '{"type":"manual"}', '[]');
+    INSERT INTO bauta.workflow_runs (workflow_id, trigger, status)
+      SELECT id, 'manual', 'failed' FROM bauta.workflows WHERE name = 'topo-flow';
+    INSERT INTO auth.oauth_clients (client_id, client_type, name, redirect_uris)
+      VALUES ('topo-app', 'public', 'Topology app', ARRAY['https://app.example.com/cb']);
+    INSERT INTO bauta.access_tokens (name, prefix, token_hash, scopes, created_by, expires_at, last_used_at)
+      VALUES ('topo-ci', 'stp_pat_abcd', 'topo-hash', ARRAY['project:read'], 'test', now() + interval '1 day', now());
+  `);
+  const after = await nodes();
+  const node = (id: string) => after.nodes.find((n) => n.id === id)!;
+  assert.equal(node('schedules').status, 'warn');
+  assert.equal(node('schedules').layer, 'jobs');
+  assert.match(node('schedules').detail, /1 failed/);
+  assert.equal(node('workflows').status, 'warn');
+  assert.ok(node('workflows').metrics.find((m) => m.label === 'Failed (24 h)' && m.value === 1));
+  assert.equal(node('oauth-apps').status, 'idle', 'registered but nobody signed in through it');
+  assert.equal(node('oauth-apps').layer, 'clients');
+  assert.equal(node('access-tokens').status, 'ok');
+  // Client applications feed the gateway.
+  assert.ok(after.edges.some((e) => e.from === 'access-tokens' && e.to === 'gateway'));
+  // Nothing secret is in the map: no token hash, no SMTP credentials.
+  assert.doesNotMatch(JSON.stringify(after), /topo-hash/);
+});
+
 test('capacity forecasts fit the stored history and say when a limit is reached', async () => {
   // 48 hours of disk samples: 10 GB free now, losing 1 GB a day: about 10 days left.
   const node = 'forecast-node';

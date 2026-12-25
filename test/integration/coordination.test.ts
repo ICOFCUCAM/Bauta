@@ -217,3 +217,41 @@ test('an unreachable REDIS_URL stops the server from starting, with a clear erro
     delete process.env.REDIS_URL;
   }
 });
+
+test('a schema change reaches every server: at once through Bauta, within the check interval otherwise', async () => {
+  const a = await freshServer('bauta_test_coord_schema', { SCHEMA_CHECK_INTERVAL: '1' });
+  const b = await createServer(loadConfig(), { logger: false });
+  try {
+    const service = await a.ctx.jwt.serviceKey;
+    const headers = { apikey: service, authorization: `Bearer ${service}` };
+    await a.ctx.db.query(`CREATE TABLE public.notes (id int PRIMARY KEY); INSERT INTO public.notes VALUES (1)`);
+    await until('both servers know the table', async () => {
+      const r = await Promise.all([a, b].map((s) => s.app.inject({ method: 'GET', url: '/rest/v1/notes', headers })));
+      return r.every((x) => x.statusCode === 200);
+    });
+    const column = async (s: Server, name: string) =>
+      (await s.app.inject({ method: 'GET', url: `/rest/v1/notes?select=id,${name}`, headers })).statusCode === 200;
+
+    // Through server a's SQL editor: b hears about it at once, with its own checks stopped.
+    b.ctx.schema.stopWatching();
+    const sql = await a.app.inject({
+      method: 'POST',
+      url: '/admin/v1/sql',
+      headers,
+      payload: { query: `ALTER TABLE public.notes ADD COLUMN title text` },
+    });
+    assert.equal(sql.statusCode, 200, sql.body);
+    await until('server b sees the column from the message', () => column(b, 'title'), 2000);
+
+    // Outside Bauta (psql, a migration tool): each server's check finds it.
+    b.ctx.schema.watch(1000, () => {});
+    a.ctx.schema.onChange = undefined; // no message this time
+    await a.ctx.db.query(`ALTER TABLE public.notes ADD COLUMN body text`);
+    await until('server a sees the column', () => column(a, 'body'), 4000);
+    await until('server b sees the column', () => column(b, 'body'), 4000);
+  } finally {
+    await b.close();
+    await a.close();
+    delete process.env.SCHEMA_CHECK_INTERVAL;
+  }
+});

@@ -4,7 +4,7 @@ import { SecretBox } from '../auth/mfa.js';
 import { audit, requireService, type Ctx } from '../context.js';
 import type { Claims } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
-import { normalizeMime, validateCacheControl, type ObjectRow, type StorageEngine } from './engine.js';
+import { assertScanned, normalizeMime, validateCacheControl, type ObjectRow, type StorageEngine } from './engine.js';
 import { bucketId, objectName, parseRange, probeInsert } from './routes.js';
 import { encodeKey, xmlDecode, xmlEscape, xmlValue } from './s3.js';
 import { decodeChunked, verifyPlain, type ChunkSigning } from './s3-chunked.js';
@@ -262,6 +262,7 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
                 );
               }
               if (q.has('uploads')) return listUploads(reply, caller, b);
+              if (q.has('versions')) return listVersions(reply, caller, b, q);
               return listObjects(reply, caller, b, q);
           }
           throw new S3ApiError(501, 'NotImplemented', 'This bucket operation is not supported');
@@ -270,8 +271,28 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
         switch (req.method) {
           case 'GET':
             if (q.has('uploadId')) return listParts(reply, caller, q.get('uploadId')!);
+            if (q.has('versionId'))
+              return getObject(
+                req,
+                reply,
+                caller,
+                b,
+                name,
+                false,
+                await versionOf(caller, b, name, q.get('versionId')!),
+              );
             return getObject(req, reply, caller, b, name, false);
           case 'HEAD':
+            if (q.has('versionId'))
+              return getObject(
+                req,
+                reply,
+                caller,
+                b,
+                name,
+                true,
+                await versionOf(caller, b, name, q.get('versionId')!),
+              );
             return getObject(req, reply, caller, b, name, true);
           case 'PUT':
             if (q.has('uploadId')) return uploadPart(req, reply, caller, q, b, name);
@@ -279,6 +300,7 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
             return putObject(req, reply, caller, b, name);
           case 'DELETE':
             if (q.has('uploadId')) return abortUpload(reply, caller, q.get('uploadId')!);
+            if (q.has('versionId')) return deleteVersionS3(req, reply, caller, b, name, q.get('versionId')!);
             return deleteObject(req, reply, caller, b, name);
           case 'POST':
             if (q.has('uploads')) return createUpload(req, reply, caller, b, name);
@@ -528,8 +550,14 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
     b: string,
     name: string,
     head: boolean,
+    found?: ObjectRow,
   ) {
-    const r = await findObject(caller, b, name);
+    const r = found ?? (await findObject(caller, b, name));
+    try {
+      assertScanned(r, caller.claims);
+    } catch (e) {
+      throw new S3ApiError(403, 'AccessDenied', (e as Error).message);
+    }
     const size = Number(r.size);
     const etag = `"${r.md5 ?? r.sha256.slice(0, 32)}"`;
     const inm = req.headers['if-none-match'];
@@ -544,6 +572,8 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
     )
       throw new S3ApiError(412, 'PreconditionFailed', 'At least one of the preconditions did not hold');
     objectHeaders(reply, r);
+    // In a versioned bucket every answer names the version it is (M6.9).
+    if ((await engine.bucket(b)).versioning) reply.header('x-amz-version-id', r.id);
     if (
       typeof inm === 'string' &&
       (inm === '*' ||
@@ -599,6 +629,7 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
       maxBytes: ctx.cfg.storage.maxResumableBytes,
       inspect: { ip: req.ip },
     });
+    if ((await engine.bucket(b)).versioning) reply.header('x-amz-version-id', row.id);
     return reply.code(200).header('ETag', `"${row.md5}"`).send();
   }
 
@@ -626,6 +657,142 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
       bypassGovernance: req.headers['x-amz-bypass-governance-retention'] === 'true',
     });
     return reply.code(204).send();
+  }
+
+  // ------------------------------------------------------------------ versions (M6.9)
+
+  const VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  function needsKey(caller: Caller) {
+    // Previous versions are readable by the service role only, as in the REST API.
+    if (caller.claims.role !== 'service_role')
+      throw new S3ApiError(403, 'AccessDenied', 'Previous versions need an access key');
+  }
+
+  /** The object row for ?versionId=: the current one (as the caller may see it) or a previous one. */
+  async function versionOf(caller: Caller, b: string, name: string, versionId: string): Promise<ObjectRow> {
+    if (!VERSION_ID.test(versionId)) throw new S3ApiError(400, 'InvalidArgument', 'Invalid version id');
+    const current = await findObject(caller, b, name).catch(() => null);
+    if (current?.id === versionId) return current;
+    needsKey(caller);
+    const v = (
+      await db.query<ObjectRow>(
+        `SELECT *, created_at AS updated_at FROM storage.object_versions WHERE id = $1 AND bucket_id = $2 AND name = $3`,
+        [versionId, b, name],
+      )
+    ).rows[0];
+    if (!v) {
+      await visibleBucket(caller, b);
+      throw new S3ApiError(404, 'NoSuchVersion', 'The specified version does not exist.');
+    }
+    return v;
+  }
+
+  /**
+   * DeleteObject with versionId: that version is deleted for good. For the current version, the
+   * object is deleted and its archived copy too. Locks follow versions, so a locked one is refused.
+   */
+  async function deleteVersionS3(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    caller: Caller,
+    b: string,
+    name: string,
+    versionId: string,
+  ) {
+    needsKey(caller);
+    if (!VERSION_ID.test(versionId)) throw new S3ApiError(400, 'InvalidArgument', 'Invalid version id');
+    await visibleBucket(caller, b);
+    const bypassGovernance = req.headers['x-amz-bypass-governance-retention'] === 'true';
+    const current = (
+      await db.query<{ id: string; legal_hold: boolean; retain_until: Date | null; mode: string | null }>(
+        `SELECT o.id, o.legal_hold, o.retain_until, b.retention_mode AS mode
+           FROM storage.objects o JOIN storage.buckets b ON b.id = o.bucket_id
+          WHERE o.bucket_id = $1 AND o.name = $2`,
+        [b, name],
+      )
+    ).rows[0];
+    if (current?.id === versionId) {
+      // Its lock is checked before anything changes: deleting it for good must not leave it
+      // half-done (the object gone, its locked copy kept).
+      if (current.legal_hold) throw new S3ApiError(403, 'AccessDenied', `Object ${name} is under a legal hold`);
+      const locked = current.retain_until && new Date(current.retain_until).getTime() > Date.now();
+      if (locked && !(current.mode === 'governance' && bypassGovernance))
+        throw new S3ApiError(
+          403,
+          'AccessDenied',
+          `Object ${name} is retained until ${new Date(current.retain_until!).toISOString()}`,
+        );
+      await engine.remove(caller.claims, b, [name], { bypassGovernance });
+    } else {
+      const v = (
+        await db.query(`SELECT 1 FROM storage.object_versions WHERE id = $1 AND bucket_id = $2 AND name = $3`, [
+          versionId,
+          b,
+          name,
+        ])
+      ).rowCount;
+      // S3 answers 204 for a version that is not there.
+      if (!v) return reply.code(204).header('x-amz-version-id', versionId).send();
+    }
+    await engine.deleteVersion(versionId, { bypassGovernance });
+    await auditS3(caller, 'object.delete_version', `${b}/${name}`);
+    return reply.code(204).header('x-amz-version-id', versionId).send();
+  }
+
+  /** ListObjectVersions: current and previous versions, by key, newest first within a key. */
+  async function listVersions(reply: FastifyReply, caller: Caller, b: string, q: URLSearchParams) {
+    needsKey(caller);
+    const prefix = q.get('prefix') ?? '';
+    const keyMarker = q.get('key-marker') ?? '';
+    const versionMarker = q.get('version-id-marker') ?? '';
+    const max = Math.min(Math.max(Number(q.get('max-keys') ?? 1000) || 0, 0), 1000);
+    const urlEncode = q.get('encoding-type') === 'url';
+    const enc = (x: string) => xmlEscape(urlEncode ? encodeKey(x) : x);
+    const rows = (
+      await db.query<{
+        name: string;
+        id: string;
+        ts: Date;
+        size: string;
+        md5: string | null;
+        sha256: string;
+        latest: boolean;
+      }>(
+        `WITH v AS (
+           SELECT name, id, updated_at AS ts, size, md5, sha256, true AS latest
+             FROM storage.objects WHERE bucket_id = $1 AND starts_with(name, $2)
+           UNION ALL
+           SELECT name, id, created_at, size, md5, sha256, false
+             FROM storage.object_versions WHERE bucket_id = $1 AND starts_with(name, $2)
+         ), r AS (
+           SELECT *, row_number() OVER (PARTITION BY name ORDER BY latest DESC, ts DESC, id) AS n FROM v
+         )
+         SELECT name, id, ts, size, md5, sha256, latest FROM r
+          WHERE name COLLATE "C" > $3
+             OR ($4 <> '' AND name = $3
+                 AND n > coalesce((SELECT r2.n FROM r r2 WHERE r2.name = $3 AND r2.id::text = $4), 2147483647))
+          ORDER BY name COLLATE "C", n
+          LIMIT $5`,
+        [b, prefix, keyMarker, versionMarker, max + 1],
+      )
+    ).rows;
+    const truncated = rows.length > max;
+    const shown = rows.slice(0, max);
+    const last = shown[shown.length - 1];
+    return sendXml(
+      reply,
+      `<ListVersionsResult ${NS}><Name>${b}</Name><Prefix>${enc(prefix)}</Prefix><KeyMarker>${enc(keyMarker)}</KeyMarker><VersionIdMarker>${xmlEscape(versionMarker)}</VersionIdMarker><MaxKeys>${max}</MaxKeys><IsTruncated>${truncated}</IsTruncated>${
+        truncated && last
+          ? `<NextKeyMarker>${enc(last.name)}</NextKeyMarker><NextVersionIdMarker>${last.id}</NextVersionIdMarker>`
+          : ''
+      }${shown
+        .map(
+          (r) =>
+            `<Version><Key>${enc(r.name)}</Key><VersionId>${r.id}</VersionId><IsLatest>${r.latest}</IsLatest><LastModified>${iso(r.ts)}</LastModified><ETag>&quot;${r.md5 ?? r.sha256.slice(0, 32)}&quot;</ETag><Size>${r.size}</Size><StorageClass>STANDARD</StorageClass><Owner><ID>bauta</ID><DisplayName>bauta</DisplayName></Owner></Version>`,
+        )
+        .join('')}${urlEncode ? '<EncodingType>url</EncodingType>' : ''}</ListVersionsResult>`,
+    );
   }
 
   async function deleteObjects(req: FastifyRequest, reply: FastifyReply, caller: Caller, b: string) {

@@ -111,7 +111,8 @@ Daily backups take you back to the moment of a backup. Point-in-time recovery (P
 2. **WAL archive.** Completed WAL segments are compressed into `BACKUP_DIR/pitr/wal`, and encrypted with `BACKUP_ENCRYPTION_KEY` when it is set.
 3. **Base backups.** `pg_basebackup` copies the whole PostgreSQL server (every database on it) on `PITR_BASE_SCHEDULE`, weekly by default. The first one is taken as soon as WAL streams. Recovery starts from a base backup and replays WAL from there.
 4. **Recovery.** Bauta prepares a complete PostgreSQL data directory: it extracts the newest base backup taken before your target, copies every WAL segment needed (checking there are no gaps), and configures it to replay to the target time, stop, and open. **Nothing running is touched:** you start PostgreSQL on that directory, check the data, then switch over.
-5. **Drills.** A recovery drill writes two marker rows 50 ms apart, recovers to the moment between them into a temporary directory, starts PostgreSQL on it, and checks that the first marker is there and the second is not. That proves recovery is exact, and measures how long it takes.
+5. **Off-site.** With an [off-site bucket](#off-site-copies) set, the WAL archive, the base backups and the key salt (`key.json`, never the key) are copied to `<BACKUP_S3_PREFIX>pitr/` as they are written. See [Point-in-time recovery off-site](#point-in-time-recovery-off-site).
+6. **Drills.** A recovery drill writes two marker rows 50 ms apart, recovers to the moment between them into a temporary directory, starts PostgreSQL on it, and checks that the first marker is there and the second is not. That proves recovery is exact, and measures how long it takes.
 
 ### Turn it on
 
@@ -134,6 +135,7 @@ The database server needs three things:
 | `PITR_REPLICATION_URL` | `DATABASE_URL` | Connection for `pg_receivewal` and `pg_basebackup`                           |
 | `PITR_SLOT`            | `bauta_pitr`   | Replication slot name (one per Bauta project on the same server)             |
 | `PITR_BASE_SCHEDULE`   | `@weekly`      | Cron (UTC) for base backups. More often means faster recovery and more disk. |
+| `PITR_DRILL_SCHEDULE`  | `@weekly`      | Cron (UTC) for recovery drills. `off`: only when someone starts one.         |
 | `PITR_RETENTION_DAYS`  | `7`            | How far back recovery must be possible                                       |
 
 Point-in-time recovery uses `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY` and `PG_BIN_DIR` from the backup settings. **Disk:** plan for two or three base backups (each roughly the size of the whole PostgreSQL server, compressed) plus all WAL written in `PITR_RETENTION_DAYS`.
@@ -179,12 +181,15 @@ Stored files are not part of point-in-time recovery: keep the current `STORAGE_D
 
 ### Drills
 
-Run **Run recovery drill** regularly, or `POST /admin/v1/backups/pitr/drill`. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Bauta host (`postgres` and `pg_ctl`, in `PG_BIN_DIR`, `/usr/lib/postgresql/<version>/bin` or on `PATH`), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports **skipped** with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.
+The whole recovery plan (levels of protection, scenarios, rehearsals, and the measured RPO and RTO in Studio) is in [Disaster recovery](operations/disaster-recovery.md).
+
+Drills run on `PITR_DRILL_SCHEDULE` (weekly by default), on the server that streams WAL, once a base backup exists and while WAL is streaming; a scheduled drill is marked `scheduled: true`, and the next one is due a schedule step after it (`next_drill_at` in the PITR status). Start one any time with **Run recovery drill**, or `POST /admin/v1/backups/pitr/drill`. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Bauta host (`postgres` and `pg_ctl`, in `PG_BIN_DIR`, `/usr/lib/postgresql/<version>/bin` or on `PATH`), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports **skipped** with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.
 
 ### Monitoring PITR
 
 - Studio shows whether WAL is streaming, the recoverable window, the last WAL received and how much WAL the database server is keeping for the slot.
 - The posture audit flags WAL streaming stopped for 5 minutes, no base backup, a failed drill, and a leftover slot after PITR is turned off (it makes the database server keep WAL until its disk fills up; drop it from Studio or with `DELETE /admin/v1/backups/pitr/slot`).
+- Alert rules (Observability → Alerts) for `pitr_streaming`, `wal_slot_retained_bytes`, `replica_lag_bytes` and `drill_age_days` page someone when the stream stops, WAL piles up on the database server, a replica falls behind, or no drill has passed for too long. See [Alerts](observability.md).
 - Prometheus: `bauta_pitr_streaming`, `bauta_pitr_last_wal_timestamp_seconds` and `bauta_pitr_slot_retained_bytes`. Alert on `bauta_pitr_streaming == 0` for 5 minutes.
 
 ### API
@@ -219,5 +224,24 @@ Set an S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, a self
 - Retention applies off-site too: deleting or pruning a backup deletes its copy.
 - **Set `BACKUP_ENCRYPTION_KEY`**: then copies are encrypted before they leave the server. Diagnostics warn when off-site copies are not encrypted.
 - **After losing the server's disk**: `GET /admin/v1/backups/offsite` lists the copies; `POST /admin/v1/backups/{id}/fetch` downloads one to `BACKUP_DIR` and checks every file against its manifest; then verify or restore it as usual.
+
+### Checking off-site copies
+
+A copy that was complete when it was uploaded can still be lost or damaged later: a lifecycle rule, a fault at the provider, or someone with the bucket's keys. So every copy is read back in full and checked on `BACKUP_OFFSITE_VERIFY_SCHEDULE` (cron, UTC; default `@weekly`; `off` to stop), on one server:
+
+- **Daily backups:** each one's `manifest.json` is read back, then every file in it is streamed from the bucket and its SHA-256 and size compared with the manifest.
+- **PITR base backups:** the archive file against the SHA-256 in its `status.json`.
+- **PITR WAL files:** against this server's copy, byte for byte, while it still has one (WAL has no recorded checksum). Files only off-site are counted as present but not checked (`wal_unchecked`).
+
+Each run is recorded with what it checked and every problem (missing, unreadable, or different from what was recorded): `GET /admin/v1/backups/offsite/verifications`, and the newest five in `GET /admin/v1/backups/offsite`. **Check now** is `POST /admin/v1/backups/offsite/verify` (audited as `backup.offsite.verify`). Problems are logged as errors and raise the posture finding _Off-site backup copies failed their check_ (high). A check reads every byte off-site, so it counts towards the bucket's egress.
+
+### Point-in-time recovery off-site
+
+With PITR on, the archive is copied to the same bucket, under `<prefix>pitr/`: `wal/` (each archived segment, a few seconds after it completes), `base/<id>/` (each completed base backup, `status.json` last) and `key.json` (the salt the encryption key is derived with; the passphrase never leaves the server).
+
+- Uploads run in the background on the server that streams the WAL, one at a time. A file already off-site at the same size is skipped, and each upload's size is checked. The status (`GET /admin/v1/backups/pitr` → `offsite`: last copy, WAL files and base backups off-site, or the last error) is retried every few seconds after a failure.
+- Retention applies off-site too: a base backup or WAL segment pruned locally is deleted off-site. Nothing else deletes off-site copies, so a lost local archive never empties the bucket.
+- **After losing the local archive** (or the whole disk), recover as usual: a recovery, drill or restore first fetches every base backup, WAL file and the key salt that is off-site but missing locally, and says so in its details. The same `BACKUP_ENCRYPTION_KEY` is needed to read them.
+- **What off-site can lose.** A WAL segment is copied once it is complete (16 MB of changes, or when PostgreSQL switches segments). The changes in the segment being written are on the server only, in `BACKUP_DIR/pitr/stream`, until it completes. On a quiet database that can be a long time; run `SELECT pg_switch_wal()` on a schedule (for example a [cron job](database.md#policies-settings-cron-and-replication)) to bound it.
 
 Use a bucket, ideally with another provider or region, that the server's own credentials can't delete from entirely (e.g. with object lock or versioning on the bucket), so a compromised server can't erase its backups.

@@ -1,7 +1,7 @@
 import { recordAuthz } from './stats.js';
 import { debugLog, preview } from './debug.js';
 import { deliver } from './pressure.js';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import type { Ctx } from '../context.js';
 import type { Claims } from '../db/index.js';
@@ -18,6 +18,8 @@ export interface ChannelConn {
   bucket: { tokens: number; at: number };
   /** Token bucket for presence updates from this client (created on first use). */
   presenceBucket?: { tokens: number; at: number };
+  /** The trace of the request that opened the connection (M3.4): joins are spans in it. */
+  trace?: { traceId: string; spanId: string; keep: boolean };
 }
 
 interface Join {
@@ -72,6 +74,9 @@ const channelKey = (topic: string, priv: boolean) => `${priv ? 'p' : 'o'}:${topi
  * periodic re-announcement, and entries from instances that stop announcing
  * expire. Private channels are authorized by RLS on realtime.messages.
  */
+/** Messages this size or larger don't fit in NOTIFY (8000 bytes, less some headroom). */
+const LARGE_MESSAGE_BYTES = 7900;
+
 export class Channels {
   readonly instance = randomUUID();
   private members = new Map<string, Set<ChannelConn>>();
@@ -162,7 +167,35 @@ export class Channels {
 
   // ------------------------------------------------------------------ client messages
 
+  /** Join a channel; the join (and its policy check) is a span in the connection's trace. */
   async join(conn: ChannelConn, msg: Record<string, any>): Promise<Record<string, unknown>> {
+    const start = performance.now();
+    let failed: Error | undefined;
+    try {
+      return await this.joinChannel(conn, msg);
+    } catch (e) {
+      failed = e as Error;
+      throw e;
+    } finally {
+      const t = conn.trace;
+      if (t && (t.keep || failed))
+        this.ctx.telemetry?.addDetachedSpan(t.traceId, {
+          span_id: randomBytes(8).toString('hex'),
+          parent_id: t.spanId,
+          name: `realtime join ${String(msg.topic ?? '').slice(0, 100)}`,
+          service: 'realtime',
+          start,
+          duration_ms: performance.now() - start,
+          status: failed ? 'error' : 'ok',
+          attrs: {
+            private: (msg.config as { private?: boolean } | undefined)?.private === true,
+            ...(failed ? { error: failed.message.slice(0, 200) } : {}),
+          },
+        });
+    }
+  }
+
+  private async joinChannel(conn: ChannelConn, msg: Record<string, any>): Promise<Record<string, unknown>> {
     const topic = String(msg.topic ?? '');
     if (!TOPIC_RE.test(topic)) throw new ApiError(400, 'Invalid topic');
     if (conn.joins.size >= this.ctx.cfg.realtime.maxChannelsPerConnection && !conn.joins.has(topic))
@@ -324,8 +357,26 @@ export class Channels {
   // ------------------------------------------------------------------ fan-out
 
   private async publish(w: Wire) {
-    await this.ctx.db.query(`SELECT pg_notify('bauta_broadcast', $1)`, [JSON.stringify(w)]);
+    const text = JSON.stringify(w);
+    // NOTIFY refuses payloads of 8000 bytes or more: a larger message is stored, and its id notified.
+    if (Buffer.byteLength(text) < LARGE_MESSAGE_BYTES) {
+      await this.ctx.db.query(`SELECT pg_notify('bauta_broadcast', $1)`, [text]);
+      return;
+    }
+    await this.ctx.db.query(
+      `WITH m AS (INSERT INTO bauta.realtime_messages (wire) VALUES ($1) RETURNING id)
+       SELECT pg_notify('bauta_broadcast', json_build_object('L', id)::text) FROM m`,
+      [text],
+    );
+    if (Date.now() - this.prunedAt > 60_000) {
+      this.prunedAt = Date.now();
+      await this.ctx.db
+        .query(`DELETE FROM bauta.realtime_messages WHERE created_at < now() - interval '1 minute'`)
+        .catch(() => undefined);
+    }
   }
+
+  private prunedAt = 0;
 
   /** Every instance (including the sender's) receives every message here. */
   onNotify(raw: string) {
@@ -333,6 +384,15 @@ export class Channels {
     try {
       w = JSON.parse(raw);
     } catch {
+      return;
+    }
+    const large = (w as unknown as { L?: unknown }).L;
+    if (typeof large === 'number' || typeof large === 'string') {
+      // A stored large message: read it, then handle it like any other.
+      void this.ctx.db
+        .query<{ wire: string }>(`SELECT wire FROM bauta.realtime_messages WHERE id = $1`, [large])
+        .then((r) => r.rows[0] && this.onNotify(r.rows[0].wire))
+        .catch(() => undefined);
       return;
     }
     if (w.k === 'b' && w.t) {

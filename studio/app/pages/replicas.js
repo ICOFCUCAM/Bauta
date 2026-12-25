@@ -69,7 +69,7 @@ const payload = (v) => {
 
 export async function replicasTab() {
   const list = await api.get('/admin/v1/replicas');
-  const write = api.can('sql:write');
+  const write = api.can('sql:owner');
   const add = async () => {
     const v = await formDialog('Add a read replica', fields(), 'Check and add');
     if (!v) return;

@@ -31,6 +31,7 @@ Files in buckets, with access decided by row level security (RLS) on `storage.ob
 | `public`                                | Anyone can download through `/object/public/…` (and `/render/image/public/…`), without a key |
 | `file_size_limit`, `allowed_mime_types` | Per-file size limit and allowed types (`image/*` works)                                      |
 | `versioning`                            | Keep the previous contents when a file is replaced or deleted                                |
+| `max_versions`                          | Keep at most this many previous versions of each file (the oldest unlocked ones go first)    |
 | `retention_mode`, `retention_days`      | Lock new files against deletion and replacement (`governance` or `compliance`)               |
 | `quota_bytes`, `quota_objects`          | Limits for the whole bucket (previous versions count)                                        |
 | `user_quota_bytes`                      | Space each user (file owner) may use in the bucket                                           |
@@ -106,8 +107,9 @@ With `versioning` on, replacing or deleting a file keeps its previous contents, 
 - `GET /storage/v1/object/version/{id}`: download a version.
 - `POST /storage/v1/object/version/{id}/restore`: make it current again (the current contents become a version).
 - `DELETE /storage/v1/object/version/{id}`: delete a version for good.
+- `PUT /storage/v1/object/version/{id}/retention`: set a version's `retain_until` and `legal_hold`, as for a current file.
 
-Versions count towards the bucket's quota. A lifecycle rule (`expire_versions`) deletes old versions automatically. Studio shows a file's history under **History**.
+Versions count towards the bucket's quota. A lifecycle rule (`expire_versions`) deletes old versions automatically, and a bucket's `max_versions` keeps at most that many previous versions of each file: the oldest beyond it are deleted on the lifecycle worker's next run. Both leave locked versions alone. Studio shows a file's history under **History**.
 
 ## Retention and legal holds
 
@@ -117,6 +119,8 @@ A bucket with `retention_mode` and `retention_days` gives every new file a `reta
 - **governance**: an administrator can override it, by sending `x-bypass-governance-retention: true` with the service role (recorded in the audit log). User requests can never override it.
 
 `PUT /storage/v1/object/retention/{bucket}/{path}` sets a file's `retain_until` and `legal_hold`. A legal hold blocks deletion in any bucket, until it is removed. Locked operations answer `423 Locked`.
+
+**Locks follow versions.** In a bucket with `versioning`, a locked file can be replaced or deleted. Its locked contents are not lost: they become a version that keeps its `retain_until` and legal hold, and that version can't be deleted until the lock allows it, by the API, S3, a lifecycle rule or SQL. The new contents start with the bucket's default retention, if it has one. Renaming or moving a locked file is still refused. A bucket that still holds locked versions can't be deleted. Without `versioning`, a locked file can't be replaced or deleted at all, as before.
 
 Retention is enforced by a trigger in the database, so it also applies to SQL, lifecycle rules and imports. (A database superuser can still remove the trigger: retention protects against mistakes and compromised application credentials, not against the database's owner.)
 
@@ -200,7 +204,7 @@ new S3Client({
 });
 ```
 
-Supported: ListBuckets, CreateBucket, DeleteBucket, HeadBucket, GetBucketLocation, GetBucketVersioning, ListObjects (V1 and V2, with delimiters and paging), GetObject (ranges, conditions), HeadObject, PutObject (`If-None-Match: *` too), CopyObject, DeleteObject, DeleteObjects, multipart uploads (create, upload part, list parts, list uploads, complete, abort), and presigned URLs. Request bodies are verified: signed chunks (`STREAMING-AWS4-HMAC-SHA256-PAYLOAD`), checksum trailers (CRC32, CRC32C, SHA-1, SHA-256), `x-amz-content-sha256` and `Content-MD5`. Not supported: virtual-hosted addresses, object tags and user metadata (`x-amz-meta-*` is ignored), ACLs and bucket policies (RLS and key scopes take their place), UploadPartCopy. Signed requests are accepted for 15 minutes either side of the server's clock.
+Supported: ListBuckets, CreateBucket, DeleteBucket, HeadBucket, GetBucketLocation, GetBucketVersioning, ListObjects (V1 and V2, with delimiters and paging), ListObjectVersions (with paging by key and version), GetObject (ranges, conditions, `versionId`), HeadObject (`versionId` too), PutObject (`If-None-Match: *` too), CopyObject, DeleteObject (`versionId` deletes that version for good, if its lock allows), DeleteObjects, multipart uploads (create, upload part, list parts, list uploads, complete, abort), and presigned URLs. In a versioned bucket, PutObject, GetObject and HeadObject answer with `x-amz-version-id`. Version ids are the ids of the file's contents, the same as in the REST API. Previous versions are for access keys only: user sessions see only the current files. There are no delete markers. A deleted file's last contents are listed as a version that is not the latest. Request bodies are verified: signed chunks (`STREAMING-AWS4-HMAC-SHA256-PAYLOAD`), checksum trailers (CRC32, CRC32C, SHA-1, SHA-256), `x-amz-content-sha256` and `Content-MD5`. Not supported: virtual-hosted addresses, object tags and user metadata (`x-amz-meta-*` is ignored), ACLs and bucket policies (RLS and key scopes take their place), UploadPartCopy. Signed requests are accepted for 15 minutes either side of the server's clock.
 
 ## Signed URL keys
 
@@ -235,7 +239,7 @@ const { data } = await idx.queryVectors({
 });
 ```
 
-**Speed.** When the [pgvector](https://github.com/pgvector/pgvector) extension is installed in the database, each index gets an HNSW index (up to 2,000 dimensions) and queries use it; with a filter, pgvector 0.8 and later keeps scanning until it has `topK` matches. Without pgvector, distances are computed exactly in SQL, which scans the whole index: fine for tens of thousands of vectors. Studio (Storage → Vector buckets) lists buckets and indexes, browses vectors and finds the nearest ones to any of them.
+**Speed.** When the [pgvector](https://github.com/pgvector/pgvector) extension is installed in the database, each index gets an HNSW index (up to 2,000 dimensions) and queries use it once it is built. The build runs in the background with `CREATE INDEX CONCURRENTLY`, so writes carry on while it runs and queries use exact search until it is ready; a build that failed or was cancelled is replaced on the next query, and deleting an index drops its HNSW index concurrently too; with a filter, pgvector 0.8 and later keeps scanning until it has `topK` matches. Without pgvector, distances are computed exactly in SQL, which scans the whole index: fine for tens of thousands of vectors. Studio (Storage → Vector buckets) lists buckets and indexes, browses vectors and finds the nearest ones to any of them.
 
 ## Analytics buckets
 
@@ -296,7 +300,7 @@ Sentinel refuses a file that contains malware (with `SENTINEL_CLAMAV`) or whose 
 - Storage → **Quarantine** lists the files. **Details** shows the metadata; the contents are never served, not even to administrators. **Release** stores the file in its bucket after all (under its name or another), as its uploader's file, without the checks that refused it; the bucket's other rules (size, types, quota, encryption, versioning) still apply. **Delete** removes it for good. Both are logged in the audit log (`storage.quarantine_release`, `storage.quarantine_delete`).
 - API: `GET /admin/v1/storage/quarantine` (filters `bucket`, `kind`), `GET /admin/v1/storage/quarantine/:id`, `POST /admin/v1/storage/quarantine/:id/release` (`{ "name": "…", "upsert": false }`) and `DELETE /admin/v1/storage/quarantine/:id`. They need the `storage:quarantine` permission, which `owner`, `admin` and `security` have.
 
-A scan that could not run (ClamAV down, a timeout, a file over `SENTINEL_CLAMAV_MAX_BYTES`) is not a finding: `SENTINEL_CLAMAV_ON_ERROR` still decides, and nothing is quarantined.
+A scan that could not run (ClamAV down, a timeout, a file over `SENTINEL_CLAMAV_MAX_BYTES`) is not a finding: `SENTINEL_CLAMAV_ON_ERROR` still decides, and nothing is quarantined. A file kept that way waits for a scan: only its owner and the service key can read it until the rescan finds it clean (see [security](security.md)). Files over the scan limit stay waiting, so raise `SENTINEL_CLAMAV_MAX_BYTES` (and clamd's `StreamMaxLength`) to at least your largest upload.
 
 ## Policies
 

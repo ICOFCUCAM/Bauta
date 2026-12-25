@@ -46,12 +46,15 @@ export function aiRoutes(app: FastifyInstance, ctx: Ctx, assistant: Assistant) {
           sql: typeof c.sql === 'string' ? c.sql : undefined,
           table: typeof c.table === 'string' ? c.table : undefined,
         },
-        // The policies mode needs sql:write (checked by the access policy for this route); it may
+        // The policies mode needs sql:owner (checked by the access policy for this route); it may
         // run setup SQL in a transaction that is always rolled back.
         {
           canTestPolicies: mode === 'policies',
-          // Explain Analyze really runs the query: it needs sql:write, as on /admin/v1/database/explain.
-          canAnalyze: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('sql:write'),
+          // Explain Analyze really runs the query as the owner: it needs sql:owner, as on /admin/v1/database/explain.
+          canAnalyze: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('sql:owner'),
+          // Operations data (M3.6), read-only, for those who may read it in Studio.
+          canReadLogs: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('logs:read'),
+          canReadIncidents: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('metrics:read'),
         },
       );
     } catch (e) {
@@ -67,6 +70,8 @@ export function aiRoutes(app: FastifyInstance, ctx: Ctx, assistant: Assistant) {
     // What was asked and done is audited; the conversation itself is not stored.
     await audit(ctx, req, admin, 'ai.chat', mode, {
       tools: r.tools.map((t) => t.name),
+      // Every statement the model ran, so the record shows what it did, not only which tools.
+      sql: r.tools.filter((t) => t.sql).map((t) => ({ tool: t.name, sql: t.sql })),
       proposals: r.proposals.map((p) => p.title),
       model: r.model,
       tokens: r.usage.input_tokens + r.usage.output_tokens,

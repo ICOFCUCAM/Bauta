@@ -45,7 +45,7 @@ Source: `src/rest/routes.ts`, `src/rest/query.ts`, `src/rest/embed.ts`, `src/res
 - `PATCH` / `DELETE`: update or delete rows. **Requests with no filter are refused**, which prevents accidental changes to a whole table.
 - `GET` or `POST /rest/v1/rpc/{function}`: call SQL functions (RPC). Arguments are typed bind parameters. `GET` calls run in a read-only transaction, as in PostgREST, so a function that writes must be called with `POST` (`405` otherwise).
 - `GET /rest/v1/` (service key only): lists exposed tables, columns and functions. It is hidden from public keys so attackers don't get a map of the schema.
-- `GET /rest/v1/_types` (service key): generated TypeScript types for your schema. `npm run gen:types` writes them to a file.
+- `GET /rest/v1/_types` (service key): generated TypeScript types for your schema. `npm run gen:types` writes them to a file. `?lang=python`, `dart`, `swift`, `kotlin` or `csharp` gives types for the other clients (`bauta types --lang`).
 
 ### Query features
 
@@ -53,7 +53,8 @@ Source: `src/rest/routes.ts`, `src/rest/query.ts`, `src/rest/embed.ts`, `src/res
 - **Logic:** nested `or=(…)` and `and=(…)` groups.
 - **Select:** column lists, renaming, JSON paths (`meta->a->>b`) in select, filters and order, plus safe casts from an allow-list (`::text`, …).
 - **Ordering and paging:** `order`, `limit`, `offset`. At most **1,000 rows** per request.
-- **Counts:** `Prefer: count=exact` returns the total in `Content-Range` (for example `0-19/240`).
+- **Counts:** `Prefer: count=exact` returns the total in `Content-Range` (for example `0-19/240`); `count=planned` returns the planner's estimate without scanning, and `count=estimated` counts exactly under 10,000 rows and estimates above.
+- **Round trips:** each request sends `BEGIN` and all its settings (role, claims, timeout, trace, search path) in one message, so a read is three round trips to the database: setup, query, commit.
 - **Single object:** `Accept: application/vnd.pgrst.object+json` returns one object, or `406` if the result isn't exactly one row.
 - **Return rows from writes:** `Prefer: return=representation`, including embedded related rows.
 - **Resource embedding through foreign keys** (`select=*,author(name),comments(*)`): many-to-one, one-to-many and many-to-many. Embeds can be nested, can use `!inner`, can name a foreign key as a hint, and can have their own filters, order and limit. Limits: 4 levels deep and 20 embeds per request. RLS applies inside embeds.
@@ -459,6 +460,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 ### Rate limits and IP blocks
 
 - Per-IP limit: `SENTINEL_RATE_LIMIT_PER_MIN` (default 600). `/auth/*` endpoints get a tenth of it (minimum 10).
+- Limits by caller (off unless set): `RATE_LIMIT_PER_KEY` per publishable or anon key, `RATE_LIMIT_PER_USER` per signed-in user, and `RATE_LIMIT_GROUPS` per route group (for example `rest:600,storage:120`). They count across addresses and servers (the shared counters), answer `429` with `code: rate_limited`, `Retry-After` and the `RateLimit-*` headers of the limit closest to running out, and record an `identity_rate_limited` security event. Server credentials (secret and service keys, admin access tokens) are limited per address only.
 - Standard `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers on every response, and an accurate `Retry-After`.
 - Reputation: matches, permission errors and suspicious behaviour add points to an IP. Reaching 3× the block score within 10 minutes blocks the IP for `SENTINEL_BLOCK_SECONDS` (default 15 minutes).
 - Manual blocks and unblocks (`/sentinel/v1/blocks`). Blocks are stored in Postgres and reach every server within a second (`LISTEN`/`NOTIFY`), with a 30-second resync as a safety net.

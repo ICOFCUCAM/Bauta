@@ -292,7 +292,7 @@ function groupByPath(query: Query): Map<string, Query> {
       path = parts.slice(0, parts.length - tail).join('.');
       name = parts.slice(parts.length - tail).join('.');
     }
-    if (!byPath.has(path)) byPath.set(path, {});
+    if (!byPath.has(path)) byPath.set(path, Object.create(null));
     byPath.get(path)![name] = value;
   }
   return byPath;

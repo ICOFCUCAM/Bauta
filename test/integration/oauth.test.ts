@@ -173,3 +173,112 @@ test('state is single-use, bad codes and unknown providers fail cleanly, redirec
   const google = await s.app.inject({ url: '/auth/v1/authorize?provider=google', remoteAddress: newIp() });
   assert.equal(google.json().error, 'provider_disabled');
 });
+
+test('manual linking: a signed-in user adds GitHub to their account; unlinking keeps one way in', async () => {
+  const cfg = s.ctx.cfg.auth;
+  const as = (token: string) => ({ apikey: anon, authorization: `Bearer ${token}` });
+  const signup = await s.app.inject({
+    method: 'POST',
+    url: '/auth/v1/signup',
+    remoteAddress: newIp(),
+    headers: { apikey: anon },
+    payload: { email: 'linker@example.com', password: 'quiet harbour lantern 7' },
+  });
+  assert.equal(signup.statusCode, 200, signup.body);
+  const token = signup.json().access_token as string;
+  const sub = signup.json().user.id as string;
+  const linkStart = (t: string) =>
+    s.app.inject({
+      url: `/auth/v1/user/identities/authorize?${new URLSearchParams({
+        provider: 'github',
+        redirect_to: 'https://app.example.com/linked',
+        skip_http_redirect: 'true',
+      })}`,
+      remoteAddress: newIp(),
+      headers: as(t),
+    });
+  const finishAt = async (url: string) => {
+    const state = new URL(url).searchParams.get('state')!;
+    const back = await s.app.inject({
+      url: `/auth/v1/callback?${new URLSearchParams({ code: 'good-code', state })}`,
+      remoteAddress: newIp(),
+    });
+    assert.equal(back.statusCode, 303);
+    return new URLSearchParams(new URL(back.headers.location as string).hash.slice(1));
+  };
+
+  // Off by default, as in Supabase.
+  assert.equal((await linkStart(token)).json().error, 'manual_linking_disabled');
+  cfg.manualLinking = true;
+  try {
+    // Without a session: refused.
+    const noUser = await s.app.inject({
+      url: '/auth/v1/user/identities/authorize?provider=github&skip_http_redirect=true',
+      remoteAddress: newIp(),
+      headers: { apikey: anon },
+    });
+    assert.equal(noUser.statusCode, 401);
+
+    // A GitHub account whose email differs from the user's: linked all the same, to this user.
+    profile = { id: 5005, login: 'linker-gh', name: 'Linker', email: 'gh-linker@example.com', verified: true };
+    const start = await linkStart(token);
+    assert.equal(start.statusCode, 200, start.body);
+    const f = await finishAt(start.json().url);
+    assert.ok(f.get('access_token'), String(f));
+    const claims = JSON.parse(Buffer.from(f.get('access_token')!.split('.')[1], 'base64url').toString());
+    assert.equal(claims.sub, sub, 'the same account, not a new one');
+    const me = await s.app.inject({ url: '/auth/v1/user', remoteAddress: newIp(), headers: as(token) });
+    const gh = me.json().identities.find((i: { provider: string }) => i.provider === 'github');
+    assert.ok(gh, 'the GitHub identity is on the account');
+    assert.equal(gh.identity_id, gh.id);
+    assert.equal(gh.user_id, sub);
+    const trail = await s.ctx.db.query(
+      `SELECT payload->>'action' AS action FROM auth.audit_log_entries WHERE payload->>'actor_id' = $1`,
+      [sub],
+    );
+    assert.ok(trail.rows.some((r) => r.action === 'identity_linked'));
+    // Signing in with GitHub now opens this account.
+    const via = new URLSearchParams((await signInWithGitHub()).hash.slice(1));
+    assert.equal(JSON.parse(Buffer.from(via.get('access_token')!.split('.')[1], 'base64url').toString()).sub, sub);
+
+    // An identity that belongs to another account is refused, never moved.
+    profile = { id: 6006, login: 'someone', name: 'Someone', email: 'someone@example.com', verified: true };
+    const other = new URLSearchParams((await signInWithGitHub()).hash.slice(1));
+    const otherSub = JSON.parse(Buffer.from(other.get('access_token')!.split('.')[1], 'base64url').toString()).sub;
+    const taken = await finishAt((await linkStart(token)).json().url);
+    assert.equal(taken.get('error'), 'identity_already_exists');
+    const still = await s.ctx.db.query(`SELECT user_id FROM auth.identities WHERE provider_id = '6006'`);
+    assert.equal(still.rows[0].user_id, otherSub);
+
+    // Unlink: the user still has a password, so GitHub can go.
+    const del = await s.app.inject({
+      method: 'DELETE',
+      url: `/auth/v1/user/identities/${gh.identity_id}`,
+      remoteAddress: newIp(),
+      headers: as(token),
+    });
+    assert.equal(del.statusCode, 204, del.body);
+    const after = await s.app.inject({ url: '/auth/v1/user', remoteAddress: newIp(), headers: as(token) });
+    assert.ok(!after.json().identities.some((i: { provider: string }) => i.provider === 'github'));
+    // Someone else's identity can't be unlinked.
+    const others = await s.ctx.db.query(`SELECT id FROM auth.identities WHERE provider_id = '6006'`);
+    const notMine = await s.app.inject({
+      method: 'DELETE',
+      url: `/auth/v1/user/identities/${others.rows[0].id}`,
+      remoteAddress: newIp(),
+      headers: as(token),
+    });
+    assert.equal(notMine.statusCode, 404);
+    // A GitHub-only account can't remove its only way in.
+    const only = await s.app.inject({
+      method: 'DELETE',
+      url: `/auth/v1/user/identities/${others.rows[0].id}`,
+      remoteAddress: newIp(),
+      headers: as(other.get('access_token')!),
+    });
+    assert.equal(only.statusCode, 422);
+    assert.equal(only.json().error, 'single_identity_not_deletable');
+  } finally {
+    cfg.manualLinking = false;
+  }
+});

@@ -13,6 +13,7 @@ import { ApiError } from '../rest/query.js';
 import { parseTransform } from '../images/service.js';
 import type { Claims, Database } from '../db/index.js';
 import {
+  assertScanned,
   normalizeMime,
   storageError,
   validateCacheControl,
@@ -68,6 +69,11 @@ export function bucketSettings(b: Record<string, unknown>): Record<string, unkno
   if (has('file_size_limit')) out.file_size_limit = posInt('file_size_limit');
   if (has('allowed_mime_types')) out.allowed_mime_types = strings('allowed_mime_types');
   if (has('versioning')) out.versioning = b.versioning === true;
+  if (has('max_versions')) {
+    const n = posInt('max_versions');
+    if (n !== null && n > 10000) throw new ApiError(400, 'max_versions must be at most 10000');
+    out.max_versions = n;
+  }
   if (has('quota_bytes')) out.quota_bytes = posInt('quota_bytes');
   if (has('quota_objects')) out.quota_objects = posInt('quota_objects');
   if (has('user_quota_bytes')) out.user_quota_bytes = posInt('user_quota_bytes');
@@ -325,6 +331,8 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     obj: ObjectRow,
     opts: { cacheable?: boolean; bucket?: BucketRow; via?: DownloadVia; claims?: Claims } = {},
   ) {
+    // Not virus-scanned yet: its owner's only (public and signed links included); infected: nobody's.
+    assertScanned(obj, opts.claims);
     const etag = `"${obj.sha256}"`;
     const size = Number(obj.size);
     const modified = new Date(obj.updated_at);
@@ -696,7 +704,8 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     ).rows[0];
     const old = (
       await db.query(
-        `SELECT id, version, size, mime_type, sha256, created_at, replaced_at, reason FROM storage.object_versions
+        `SELECT id, version, size, mime_type, sha256, created_at, replaced_at, reason, retain_until, legal_hold
+           FROM storage.object_versions
           WHERE bucket_id = $1 AND name = $2 ORDER BY version DESC, replaced_at DESC LIMIT 1000`,
         [bucket, name],
       )
@@ -744,11 +753,60 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
   app.delete('/storage/v1/object/version/:id', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const v = await versionRow((req.params as { id: string }).id);
-    await db.query(`DELETE FROM storage.object_versions WHERE id = $1`, [v.id]);
-    await store.delete(v.bucket_id, v.id);
-    await engine.emit({ bucket: await engine.bucket(v.bucket_id), name: v.name, deleted: v.id });
-    await audit(ctx, req, admin, 'object.delete_version', `${v.bucket_id}/${v.name}`, { version: v.version });
+    const bypass = governanceBypass(req, admin);
+    await engine.deleteVersion(v.id, { bypassGovernance: bypass });
+    await audit(ctx, req, admin, 'object.delete_version', `${v.bucket_id}/${v.name}`, {
+      version: v.version,
+      ...(bypass ? { bypassed_governance: true } : {}),
+    });
     return reply.code(204).send();
+  });
+
+  /** A previous version's retention and legal hold: locks follow versions (M6.9). */
+  app.put('/storage/v1/object/version/:id/retention', async (req) => {
+    const admin = await requireService(ctx, req);
+    const v = await versionRow((req.params as { id: string }).id);
+    const b = (req.body ?? {}) as { retain_until?: unknown; legal_hold?: unknown };
+    const sets: string[] = [];
+    const vals: unknown[] = [v.id];
+    if (b.retain_until !== undefined) {
+      if (b.retain_until !== null && !Number.isFinite(Date.parse(String(b.retain_until))))
+        throw new ApiError(400, 'retain_until must be a date or null');
+      vals.push(b.retain_until);
+      sets.push(`retain_until = $${vals.length}`);
+    }
+    if (b.legal_hold !== undefined) {
+      vals.push(b.legal_hold === true);
+      sets.push(`legal_hold = $${vals.length}`);
+    }
+    if (!sets.length) throw new ApiError(400, 'Nothing to update: send retain_until and/or legal_hold');
+    const bypass = governanceBypass(req, admin);
+    const c = await db.pool.connect();
+    let row: Record<string, unknown> | undefined;
+    try {
+      await c.query('BEGIN');
+      if (bypass) await c.query(`SELECT set_config('storage.bypass_governance', 'on', true)`);
+      row = (
+        await c.query(
+          `UPDATE storage.object_versions SET ${sets.join(', ')} WHERE id = $1
+           RETURNING id, version, retain_until, legal_hold`,
+          vals,
+        )
+      ).rows[0];
+      await c.query('COMMIT');
+    } catch (e) {
+      await c.query('ROLLBACK').catch(() => {});
+      storageError(e);
+    } finally {
+      c.release();
+    }
+    await audit(ctx, req, admin, 'object.version_retention', `${v.bucket_id}/${v.name}`, {
+      version: v.version,
+      retain_until: row?.retain_until ?? null,
+      legal_hold: row?.legal_hold ?? false,
+      ...(bypass ? { bypassed_governance: true } : {}),
+    });
+    return row;
   });
 
   /** Set an object's retention date and legal hold (compliance: only later dates). */

@@ -148,6 +148,7 @@
             <ol>
               <li><a href="#team-members">Team members</a></li>
               <li><a href="#access-tokens">Access tokens</a></li>
+              <li><a href="#provisioning-scim">Provisioning (SCIM)</a></li>
               <li><a href="#privileged-access">Privileged access</a></li>
               <li><a href="#organisation">Organisation</a></li>
               <li><a href="#create-a-token">Create a token</a></li>
@@ -202,7 +203,7 @@
 <li>The last active owner can't be demoted, disabled or removed.</li>
 </ul>
 <h3 id="custom-roles">Custom roles</h3>
-<p>Besides the built-in roles, owners and admins can build roles from the permission list (Studio → Access → <strong>Custom roles</strong>, or <code>GET/POST /admin/v1/roles</code>, <code>PATCH/DELETE /admin/v1/roles/:name</code>). A custom role is assigned to members, and offered when inviting, like a built-in one; its members' tokens are capped by it in the same way. It cannot hold <code>access:manage</code>, <code>licence:manage</code> or <code>sql:write</code> (any SQL runs as the database owner, which could change the members table itself), so it never lets its members widen their own access; <code>sql:read</code> is allowed. Changing a role applies to its members at once on this server and within 30 seconds on the others; a role that members have can't be deleted. Its name is 3 to 31 lowercase letters, digits or <code>_</code>. Every change is audited (<code>role.create</code>, <code>role.update</code>, <code>role.delete</code>).</p>
+<p>Besides the built-in roles, owners and admins can build roles from the permission list (Studio → Access → <strong>Custom roles</strong>, or <code>GET/POST /admin/v1/roles</code>, <code>PATCH/DELETE /admin/v1/roles/:name</code>). A custom role is assigned to members, and offered when inviting, like a built-in one; its members' tokens are capped by it in the same way. It cannot hold <code>access:manage</code>, <code>licence:manage</code>, <code>sql:owner</code> (SQL as the database owner, which could change the members table itself) or <code>functions:privileged</code> (function code that gets the service key), so it never lets its members widen their own access; <code>sql:read</code> and <code>sql:write</code> (which run as the restricted SQL role) are allowed. Changing a role applies to its members at once on this server and within 30 seconds on the others; a role that members have can't be deleted. Its name is 3 to 31 lowercase letters, digits or <code>_</code>. Every change is audited (<code>role.create</code>, <code>role.update</code>, <code>role.delete</code>).</p>
 <h3 id="members-api">Members API</h3>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
@@ -233,10 +234,27 @@
 <li><strong>Named:</strong> the audit log records <code>token:&lt;name&gt; (stp_pat_abcd…)</code>.</li>
 </ul>
 <p>Keep the service key for emergencies and server-side code that truly needs everything.</p>
+<h2 id="provisioning-scim">Provisioning (SCIM)</h2>
+<p>An identity provider (Okta, Entra ID, OneLogin, JumpCloud…) can keep Bauta's people in step with its directory over SCIM 2.0 (RFC 7643 and 7644). There are two bases, each with its own tokens:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Base</th><th>Provisions</th><th>Groups become</th></tr></thead>
+<tbody>
+<tr><td><code>/scim/v2</code></td><td>The project's users (<code>auth.users</code>)</td><td><code>app_metadata.groups</code>: in every access token, so RLS policies can use them</td></tr>
+<tr><td><code>/admin/scim/v2</code></td><td>Studio members</td><td>A role, through the mappings an owner sets in Studio</td></tr>
+</tbody>
+</table></div>
+<p>In Studio, <strong>Members and roles → Provisioning (SCIM) → New SCIM token</strong>. Give the provider the base URL and the token (<code>bauta_scim_…</code>, shown once, kept only as a hash). A token works on its own base only, and revoking it stops provisioning at once.</p>
+<ul>
+<li><strong>Users and Groups:</strong> list (with <code>filter=userName eq &quot;…&quot;</code>, <code>externalId eq &quot;…&quot;</code> or, for groups, <code>displayName eq &quot;…&quot;</code>, and <code>startIndex</code>/<code>count</code> paging), get, create, replace (PUT), change (PATCH, including the filtered <code>members[value eq &quot;…&quot;]</code> path) and delete. <code>ServiceProviderConfig</code>, <code>ResourceTypes</code> and <code>Schemas</code> describe what is supported. Bulk operations, sorting, ETags and password changes are not.</li>
+<li><strong>Deactivating</strong> (<code>active: false</code>) a user bans them for good and ends their sessions everywhere; activating lifts only that ban, never one an administrator set for a while. A member is disabled and their Studio sessions end.</li>
+<li><strong>Members</strong> the provider creates are invited until their first single sign-on (see <a href="/docs/studio">Team access</a>), then active. Their role comes from <strong>Member roles from groups</strong>: one line per group, <code>group, role, precedence</code>. The lowest precedence among a member's groups wins; <code>*</code> is the role of a member in no mapped group (read only when unset). A change of role ends the member's sessions. The provider never chooses a role directly.</li>
+<li><strong>Owners</strong> are never set, changed, disabled or removed by SCIM: a group can't map to owner, and changing an owner over SCIM is refused (403). Owners are chosen in Studio.</li>
+<li>Every change is in the audit log (<code>scim.users.*</code>, <code>scim.members.*</code>, <code>scim.token.*</code>, <code>scim.role_mappings.update</code>).</li>
+</ul>
 <h2 id="privileged-access">Privileged access</h2>
 <p>Studio → <strong>Privileged access</strong> (<code>#/privileged</code>). Three controls for the operations that are hard to undo; every step is in the tamper-evident audit log (<code>privileged.*</code> actions).</p>
 <h3 id="protected-operations-two-person-rule">Protected operations (two-person rule)</h3>
-<p>Owners and admins choose which operations need a second person: restoring a backup, point-in-time restore and recovery, dropping the PITR slot, database failover, a PostgreSQL major upgrade, changing the database password, re-sealing secrets, activating or revoking a signing key, rotating an API key, changing a member's role or status, removing a member, resetting a member's two-factor, rotating the OPALAVA or evidence key, and purging a queue (<code>GET /admin/v1/privileged/policy</code> lists them). Protection needs at least two active owners or admins.</p>
+<p>Owners and admins choose which operations need a second person: restoring a backup, point-in-time restore and recovery, dropping the PITR slot, database failover, a PostgreSQL major upgrade, changing the database password, re-sealing secrets, activating or revoking a signing key, rotating an API key, changing a member's role or status, removing a member, resetting a member's two-factor, rotating the OPALAVA or evidence key, and purging a queue (<code>GET /admin/v1/privileged/policy</code> lists them). Protection needs at least two active owners or admins. In production (<code>NODE_ENV=production</code>) Bauta turns protection on once, by itself, as soon as there are two: for restores and point-in-time recovery, dropping the PITR slot, failover, major upgrades, changing or removing members and resetting their two-factor, SQL on <code>bauta.*</code>, erasing a user, releasing the legal hold, full-access tokens and revoking a signing key. If the policy was already set by hand, it is left as it is; what you remove afterwards stays removed.</p>
 <p>A protected operation is refused with <strong>428</strong> <code>approval_required</code> until another owner or admin approves it:</p>
 <ol>
 <li>The member asks for that operation on that exact path, with a reason: Studio offers this when the operation is refused, or <code>POST /admin/v1/privileged/requests {&quot;kind&quot;:&quot;approval&quot;,&quot;method&quot;:&quot;POST&quot;,&quot;path&quot;:&quot;/admin/v1/backups/&lt;id&gt;/restore&quot;,&quot;reason&quot;:&quot;...&quot;}</code>.</li>
@@ -247,7 +265,7 @@
 <h3 id="roles-for-a-while-just-in-time-elevation">Roles for a while (just-in-time elevation)</h3>
 <p>A member asks for a higher role (admin, developer, security, read-only or billing) for up to 8 hours with a reason (<code>{&quot;kind&quot;:&quot;elevation&quot;,&quot;role&quot;:&quot;admin&quot;,&quot;minutes&quot;:60,&quot;reason&quot;:&quot;...&quot;}</code>). Once another owner or admin approves it, the member's Studio sessions have both roles' permissions; it ends by itself, or earlier with <strong>End now</strong> (<code>POST /admin/v1/privileged/requests/:id/end</code>). <code>GET /admin/v1/me</code> shows <code>member.elevated</code> while it lasts. It applies to Studio sessions, not to access tokens.</p>
 <h3 id="break-glass">Break-glass</h3>
-<p>In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (<code>POST /admin/v1/privileged/break-glass {&quot;reason&quot;:&quot;...&quot;,&quot;minutes&quot;:30}</code>). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a <code>security.break_glass</code> error is written to the logs (alert rules can page on it), and every operation used under it is audited as <code>privileged.break_glass_used</code>. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals.</p>
+<p>In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (<code>POST /admin/v1/privileged/break-glass {&quot;reason&quot;:&quot;...&quot;,&quot;minutes&quot;:30}</code>). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a <code>security.break_glass</code> error is written to the logs (alert rules can page on it), and every operation used under it is audited as <code>privileged.break_glass_used</code>. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals. In production, a break-glass opened with the service key is also what lets the key be used from a browser, Studio included (see <a href="/docs/studio#security">Studio security</a>); it can be started from the browser, and it ends early with <code>POST /admin/v1/privileged/requests/:id/end</code>.</p>
 <h2 id="organisation">Organisation</h2>
 <p>One Bauta project can be the <strong>organisation</strong> that the others trust for their Studio sign-in (Studio → <strong>Organisation</strong>). It becomes an OpenID Connect provider for its own team members at <code>&lt;its address&gt;/org/v1</code>. A member then signs in to any of the organisation's projects with their organisation account and two-factor.</p>
 <ol>
@@ -289,12 +307,14 @@
 <thead><tr><th>Permission</th><th>Allows</th></tr></thead>
 <tbody>
 <tr><td><code>project:read</code></td><td>Overview, schema, generated types, the public anon key; database tools that only read (snapshot, diff, checks, objects, size, statistics)</td></tr>
-<tr><td><code>sql:read</code> / <code>sql:write</code></td><td>Read-only SQL, connections and Explain / any SQL as the database owner, previews, Explain Analyze, maintenance, cancelling connections, rollbacks</td></tr>
+<tr><td><code>sql:read</code> / <code>sql:write</code></td><td>Read-only SQL, connections and Explain / SQL that changes app tables and schemas, run as the <a href="/docs/deployment#the-sql-role-for-developers">restricted SQL role</a></td></tr>
+<tr><td><code>sql:owner</code></td><td>Any SQL as the database owner; migrations, previews, Explain Analyze, maintenance, cancelling connections, rollbacks, database objects, cron jobs, branches, wrappers, pipelines and replicas. Owners and admins only</td></tr>
 <tr><td><code>data:read</code> / <code>data:write</code></td><td>REST API on every table, bypassing RLS (the table editor)</td></tr>
 <tr><td><code>users:read</code> / <code>users:write</code></td><td>List and view / create, change, ban and delete users</td></tr>
 <tr><td><code>storage:read</code> / <code>storage:write</code></td><td>List and download / upload, move, delete files and manage buckets</td></tr>
 <tr><td><code>storage:quarantine</code></td><td>Quarantined uploads: list and inspect their metadata, release them into their bucket or delete them</td></tr>
 <tr><td><code>functions:read</code> / <code>functions:write</code></td><td>View / deploy, configure, invoke and delete Edge Functions</td></tr>
+<tr><td><code>functions:privileged</code></td><td>Deploy or change functions that run with the service key (<code>service_key: true</code>): a new deploy, new code, a rollback, a preview or its promotion. Owners and admins only, since such code can do anything the service key can</td></tr>
 <tr><td><code>functions:secrets</code></td><td>Project secrets for Edge Functions</td></tr>
 <tr><td><code>webhooks:read</code> / <code>webhooks:write</code></td><td>Database webhooks</td></tr>
 <tr><td><code>security:read</code> / <code>security:write</code></td><td>Threat report, events, audit / IP blocks, rules, rule feed</td></tr>

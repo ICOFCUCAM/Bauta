@@ -224,6 +224,32 @@ export function dropUnsupportedSettings(serverMajor: number): Transform {
 }
 
 /**
+ * Leave out of an in-place (--clean) restore the statements that drop what a partition inherits:
+ * a partition's copy of its parent's constraint, and its attached index. Postgres refuses them
+ * ("cannot drop inherited constraint", "cannot drop index … because index … requires it"), and
+ * nothing is lost by skipping them: dropping the partition, or the parent's constraint or index,
+ * drops them too. `skip` holds the exact statements pg_dump writes for them.
+ */
+export function dropInheritedDrops(skip: Set<string>): Transform {
+  let pending = '';
+  const keep = (line: string) => !skip.has(line.trim());
+  return new Transform({
+    transform(chunk: Buffer, _e, done) {
+      if (!skip.size) return done(null, chunk);
+      pending += chunk.toString('utf8');
+      const nl = pending.lastIndexOf('\n');
+      if (nl < 0) return done();
+      const lines = pending.slice(0, nl + 1).split(/(?<=\n)/);
+      pending = pending.slice(nl + 1);
+      done(null, lines.filter(keep).join(''));
+    },
+    flush(done) {
+      done(null, keep(pending) ? pending : '');
+    },
+  });
+}
+
+/**
  * Backups of the database and storage files, with encryption, integrity
  * checks, automatic test restores and two restore modes. See
  * docs/roadmap/designs/01-backup-and-recovery.md.
@@ -277,6 +303,10 @@ export class BackupService {
 
   private get dir() {
     return path.resolve(this.cfg.backups.dir);
+  }
+  /** BACKUP_DIR, resolved. */
+  get dirPath() {
+    return this.dir;
   }
 
   // ------------------------------------------------------------------ tools and connection details
@@ -621,6 +651,11 @@ export class BackupService {
   private async checkFiles(id: string, m: Manifest): Promise<string[]> {
     const problems: string[] = [];
     for (const f of m.files) {
+      // Names in a manifest are file names in the backup's folder, never paths (an off-site copy could be altered).
+      if (!/^[\w.-]+$/.test(f.name) || f.name.startsWith('..')) {
+        problems.push(`${String(f.name).slice(0, 100)} is not a file name`);
+        continue;
+      }
       const p = path.join(this.folder(id), f.name);
       if (!existsSync(p)) {
         problems.push(`${f.name} is missing`);
@@ -698,16 +733,39 @@ export class BackupService {
     const psqlArgs = ['--no-psqlrc', '--quiet', '--no-password', `--dbname=${database}`];
     if (mode === 'atomic') psqlArgs.push('--single-transaction', '--set=ON_ERROR_STOP=1');
     const filter = dropUnsupportedSettings(tools.serverMajor);
+    // In place (--clean), into the database it came from: its partitions' inherited constraints
+    // and attached indexes cannot be dropped on their own (see dropInheritedDrops).
+    const skip = mode === 'atomic' ? await this.inheritedDrops() : new Set<string>();
     const [r] = await Promise.all([
-      run(tools.psql, psqlArgs, env, { stdin: restore.stdout.pipe(filter), stdout: new PassThrough().resume() }),
+      run(tools.psql, psqlArgs, env, {
+        stdin: restore.stdout.pipe(filter).pipe(dropInheritedDrops(skip)),
+        stdout: new PassThrough().resume(),
+      }),
       feed,
     ]);
+    // psql stopped (an error with ON_ERROR_STOP): pg_restore would wait forever to write the rest.
+    if (r.code !== 0 && restore.exitCode === null) restore.kill('SIGKILL');
     const restoreCode = await restoreDone;
+    if (r.code !== 0) return { ...r, errors: Math.max(1, (r.stderr.match(/^(psql:.*?)?ERROR:/gm) ?? []).length) };
     if (restoreCode !== 0) {
       return { code: restoreCode, stderr: `pg_restore: ${restoreErr.trim()}`, errors: 1 };
     }
     const errors = (r.stderr.match(/^(psql:.*?)?ERROR:/gm) ?? []).length;
     return { ...r, errors };
+  }
+
+  /** The DROP statements pg_dump --clean writes for partitions' inherited constraints and indexes. */
+  private async inheritedDrops(): Promise<Set<string>> {
+    const r = await this.db.query<{ sql: string }>(
+      `SELECT format('ALTER TABLE IF EXISTS ONLY %I.%I DROP CONSTRAINT IF EXISTS %I;', n.nspname, c.relname, con.conname) AS sql
+         FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE con.conparentid <> 0
+       UNION ALL
+       SELECT format('DROP INDEX IF EXISTS %I.%I;', n.nspname, i.relname)
+         FROM pg_inherits inh JOIN pg_class i ON i.oid = inh.inhrelid AND i.relkind = 'i'
+         JOIN pg_namespace n ON n.oid = i.relnamespace`,
+    );
+    return new Set(r.rows.map((x) => x.sql));
   }
 
   private async extractStorage(id: string, m: Manifest, target: string): Promise<boolean> {

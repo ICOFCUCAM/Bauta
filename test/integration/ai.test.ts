@@ -297,3 +297,206 @@ test('permissions, validation, refusals, provider errors, and when AI is off', a
     { enabled: true, model: 'claude-opus-5-5', allow_data: false },
   );
 });
+
+test('policies mode: setup from the assistant may not run code as the owner', async () => {
+  const owner = '00000000-0000-0000-0000-000000000001';
+  const cases = [{ name: 'c', role: 'authenticated', user_id: owner, sql: 'select * from public.notes' }];
+  const bad = [
+    'SELECT pg_terminate_backend(pid) FROM pg_stat_activity',
+    "CREATE FUNCTION public.x() RETURNS int LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'SELECT 1'; RETURN 1; END $$",
+    'INSERT INTO public.notes VALUES (9, gen_random_uuid(), pg_terminate_backend(1)::text)',
+    'INSERT INTO public.notes SELECT 9, owner, body FROM public.notes',
+    'GRANT postgres TO anon',
+    'GRANT EXECUTE ON FUNCTION pg_terminate_backend(int) TO anon',
+    'ALTER TABLE public.notes OWNER TO anon',
+  ];
+  script = [
+    turn(bad.map((setup) => use('test_policies', { setup, cases }))),
+    turn(
+      [
+        use('test_policies', {
+          setup: `ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own ON public.notes FOR SELECT TO authenticated USING (owner = auth.uid());
+GRANT SELECT ON public.notes TO authenticated;
+INSERT INTO public.notes (id, owner, body) VALUES (7, '${owner}', 'x''y'), (8, gen_random_uuid(), 'z')`,
+          cases: [{ ...cases[0], expect: '2 rows' }],
+        }),
+      ],
+      'tool_use',
+    ),
+    turn([text('ok')], 'end_turn'),
+  ];
+  seen.length = 0;
+  const r = await chat({ messages: [{ role: 'user', content: 'Try these' }], mode: 'policies' });
+  assert.equal(r.statusCode, 200, r.body);
+  const refused = (seen[1].body as any).messages.at(-1).content;
+  assert.equal(refused.length, bad.length);
+  for (const [i, t] of refused.entries()) {
+    assert.equal(t.is_error, true, bad[i]);
+    assert.match(t.content, /setup from the assistant/, bad[i]);
+  }
+  const allowed = JSON.parse((seen[2].body as any).messages.at(-1).content[0].content);
+  assert.equal(allowed.setup_ok, true, JSON.stringify(allowed));
+  assert.equal(allowed.cases[0].matched, true);
+  // A person may still use the wider setup on the policy tester endpoint.
+  const human = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/database/policies/test',
+    headers: { apikey: service },
+    payload: { setup: 'SELECT 1', cases },
+    remoteAddress: newIp(),
+  });
+  assert.equal(human.statusCode, 200, human.body);
+});
+
+test('when row values are not shared, database errors reach the model without values; the SQL is audited', async () => {
+  script = [
+    turn([
+      use('run_query', { sql: 'select body::int from public.notes' }),
+      use('test_policies', {
+        setup: '',
+        cases: [{ name: 'cast', role: 'service_role', sql: 'select body::int from public.notes' }],
+      }),
+      use('run_query', { sql: 'select nope from public.notes' }),
+    ]),
+    turn([text('ok')], 'end_turn'),
+  ];
+  seen.length = 0;
+  const r = await chat({ messages: [{ role: 'user', content: 'Cast it' }], mode: 'policies' });
+  assert.equal(r.statusCode, 200, r.body);
+  const results = (seen[1].body as any).messages.at(-1).content;
+  const all = JSON.stringify(results);
+  assert.doesNotMatch(all, /secret body/);
+  assert.match(results[0].content, /SQLSTATE 22P02/);
+  assert.match(JSON.parse(results[1].content).cases[0].error.message, /SQLSTATE 22P02/);
+  // Errors that name objects, not data, keep their text.
+  assert.match(results[2].content, /column "nope" does not exist/);
+  const entry = (
+    await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'ai.chat' ORDER BY id DESC LIMIT 1`)
+  ).rows[0].detail;
+  assert.deepEqual(
+    entry.sql.map((x: { tool: string }) => x.tool),
+    ['run_query', 'test_policies', 'run_query'],
+  );
+  assert.match(entry.sql[0].sql, /body::int/);
+});
+
+test('operations tools: logs, traces, error groups and incidents, read-only and redacted (M3.6)', async () => {
+  const db = s.ctx.db;
+  const traceId = 'c'.repeat(32);
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlc2lnbmF0dXJl';
+  await db.query(
+    `INSERT INTO bauta.logs (service, level, event, request_id, trace_id, method, route, path, status, duration_ms,
+                             user_id, role, ip, user_agent, message, data)
+     VALUES ('api', 'error', 'rest.select', 'req-ops-1', $1, 'GET', '/rest/v1/:table', '/rest/v1/notes?apikey=sb_secret_abcdefghijklmnop',
+             500, 1234, '00000000-0000-0000-0000-000000000009', 'authenticated', '203.0.113.7', 'Mozilla/5.0 secret-agent',
+             $2, '{"email": "someone@example.com"}')`,
+    [traceId, `failed with Bearer ${jwt}`],
+  );
+  await db.query(
+    `INSERT INTO bauta.spans (trace_id, span_id, parent_id, name, service, start_at, duration_ms, status, attrs)
+     VALUES ($1, 'd000000000000001', NULL, 'GET /rest/v1/:table', 'api', now(), 1234, 'error', '{"db_queries": 3, "ip": "203.0.113.7"}'),
+            ($1, 'd000000000000002', 'd000000000000001', 'db query', 'postgres', now(), 1200, 'ok',
+             '{"sql": "SELECT * FROM public.notes WHERE body = ''secret body'' AND id = 42"}')`,
+    [traceId],
+  );
+  await db.query(
+    `INSERT INTO bauta.error_groups (fingerprint, source, title, culprit, service, status, count, first_seen, last_seen, last_trace_id)
+     VALUES ('f'::text || repeat('0', 31), 'server', 'TypeError: x is undefined', 'GET /rest/v1/:table', 'api', 'open', 4, now(), now(), $1)`,
+    [traceId],
+  );
+  const rule = (
+    await db.query(
+      `INSERT INTO bauta.alert_rules (name, kind, threshold, severity) VALUES ('API errors', 'error_rate', 5, 'critical') RETURNING id`,
+    )
+  ).rows[0].id;
+  await db.query(
+    `INSERT INTO bauta.alert_incidents (rule_id, rule_name, severity, message, last_value, peak_value, notes, assignee)
+     VALUES ($1, 'API errors', 'critical', 'Error rate 12% (threshold 5)', 12, 15,
+             jsonb_build_array(jsonb_build_object('at', now(), 'by', 'ops', 'text', 'rolled back; key sb_secret_zzzzzzzzzzzzzzzz')), 'ops@example.com')`,
+    [rule],
+  );
+
+  seen.length = 0;
+  script = [
+    turn([use('search_logs', { level: 'error', minutes: 30 })]),
+    turn([use('get_trace', { id: 'req-ops-1' })]),
+    turn([use('list_error_groups', {})]),
+    turn([use('list_incidents', { state: 'firing' })]),
+    turn([text('The API errors come from a slow query on notes.')], 'end_turn'),
+  ];
+  const r = await chat({ messages: [{ role: 'user', content: 'Why is the API failing?' }] });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.deepEqual(
+    r.json().tools.map((t: { name: string; is_error: boolean }) => [t.name, t.is_error]),
+    [
+      ['search_logs', false],
+      ['get_trace', false],
+      ['list_error_groups', false],
+      ['list_incidents', false],
+    ],
+  );
+  const first = seen[0].body as Record<string, any>;
+  const names = first.tools.map((t: { name: string }) => t.name);
+  for (const n of ['search_logs', 'get_trace', 'list_error_groups', 'list_incidents']) assert.ok(names.includes(n), n);
+  assert.match(first.system, /operations data/);
+
+  const results = (i: number) => String((seen[i].body as any).messages.at(-1).content[0].content);
+  const logs = JSON.parse(results(1));
+  const entry = logs.find((l: { request_id: string }) => l.request_id === 'req-ops-1');
+  assert.equal(entry.status, 500);
+  assert.equal(entry.trace_id, traceId);
+  assert.match(entry.message, /Bearer \[redacted\]/);
+  assert.ok(!('ip' in entry) && !('user_agent' in entry) && !('user_id' in entry) && !('data' in entry));
+  const trace = JSON.parse(results(2));
+  assert.equal(trace.trace_id, traceId);
+  const q = trace.spans.find((x: { name: string }) => x.name === 'db query');
+  // Row values are not shared: the literals in the SQL are removed.
+  assert.equal(q.attrs.sql, "SELECT * FROM public.notes WHERE body = '?' AND id = ?");
+  assert.ok(!('ip' in trace.spans[0].attrs));
+  assert.match(results(3), /TypeError: x is undefined/);
+  const incidents = JSON.parse(results(4));
+  assert.equal(incidents.length, 1);
+  assert.equal(incidents[0].rule, 'API errors');
+  assert.equal(incidents[0].state, 'firing');
+  assert.equal(incidents[0].assigned, true);
+  assert.match(incidents[0].notes[0], /rolled back/);
+
+  // Nothing personal or secret reached the model.
+  const sent = JSON.stringify(seen);
+  for (const secret of [
+    jwt,
+    'sb_secret_abcdefghijklmnop',
+    'sb_secret_zzzzzzzzzzzzzzzz',
+    '203.0.113.7',
+    'secret-agent',
+    'someone@example.com',
+    'ops@example.com',
+    'secret body',
+    '00000000-0000-0000-0000-000000000009',
+  ])
+    assert.ok(!sent.includes(secret), secret);
+
+  // Without logs:read and metrics:read, the tools are not offered and cannot be called.
+  const reader = (
+    await s.app.inject({
+      method: 'POST',
+      url: '/admin/v1/tokens',
+      headers: { apikey: service },
+      payload: { name: `ops${Math.random()}`, scopes: ['sql:read'] },
+      remoteAddress: newIp(),
+    })
+  ).json().token;
+  seen.length = 0;
+  script = [turn([use('search_logs', {})]), turn([text('ok')], 'end_turn')];
+  const denied = await chat({ messages: [{ role: 'user', content: 'logs?' }] }, reader);
+  assert.equal(denied.statusCode, 200, denied.body);
+  const offered = (seen[0].body as any).tools.map((t: { name: string }) => t.name);
+  assert.ok(!offered.includes('search_logs') && !offered.includes('list_incidents'));
+  assert.doesNotMatch((seen[0].body as any).system, /operations data/);
+  assert.deepEqual(
+    denied.json().tools.map((t: { is_error: boolean }) => t.is_error),
+    [true],
+  );
+  assert.match(results(1), /not allowed/);
+});

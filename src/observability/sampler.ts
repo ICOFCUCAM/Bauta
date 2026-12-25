@@ -40,6 +40,8 @@ export class MetricsSampler {
   private lastAt = performance.now();
   private lastRealtime = { ...realtimeStats };
   private lastDb?: { at: number; commit: number; rollback: number; deadlocks: number };
+  /** Counters from Postgres's own statistics at the previous sample (M3.5), for per-minute rates. */
+  private lastPg?: { at: number; [k: string]: number };
   private lastPooler?: { transactions: number; timeouts: number };
 
   constructor(
@@ -244,7 +246,75 @@ export class MetricsSampler {
       add('storage_bytes', st.b);
       add('storage_objects', st.n);
       add('auth_users', (await c.query(`SELECT count(*)::int AS n FROM auth.users`)).rows[0].n);
+      // Dead rows (left by updates and deletes until vacuum reclaims them) as a share of all rows in
+      // the project's tables: the bloat that vacuum is behind on. Postgres's estimate, not a page count.
+      const dead = (
+        await c.query(
+          `SELECT coalesce(sum(n_dead_tup), 0)::float8 AS dead, coalesce(sum(n_live_tup + n_dead_tup), 0)::float8 AS total
+             FROM pg_stat_user_tables`,
+        )
+      ).rows[0];
+      add('db_dead_rows_percent', dead.total ? Math.round((dead.dead / dead.total) * 10000) / 100 : 0);
       await c.query('COMMIT');
+      // The database server's own work (M3.5): WAL, checkpoints, I/O, temporary files and
+      // transaction ID age, from Postgres's statistics views. Outside the transaction, each on its
+      // own, so a view missing on an older Postgres (pg_stat_io is 16+, pg_stat_checkpointer 17+)
+      // or not readable leaves the others.
+      const pg: Record<string, number> = {};
+      const read = async (sql: string) =>
+        (await c.query(sql).catch(() => ({ rows: [] as Record<string, unknown>[] }))).rows[0];
+      const wal = await read(
+        `SELECT wal_bytes::float8 AS bytes, wal_records::float8 AS records, wal_buffers_full::float8 AS full FROM pg_stat_wal`,
+      );
+      if (wal)
+        Object.assign(pg, {
+          wal_bytes: Number(wal.bytes),
+          wal_records: Number(wal.records),
+          wal_full: Number(wal.full),
+        });
+      const cp =
+        (await read(
+          `SELECT num_timed::float8 AS timed, num_requested::float8 AS req, buffers_written::float8 AS buffers FROM pg_stat_checkpointer`,
+        )) ??
+        (await read(
+          `SELECT checkpoints_timed::float8 AS timed, checkpoints_req::float8 AS req, buffers_checkpoint::float8 AS buffers FROM pg_stat_bgwriter`,
+        ));
+      if (cp) Object.assign(pg, { cp_timed: Number(cp.timed), cp_req: Number(cp.req), cp_buffers: Number(cp.buffers) });
+      const io = await read(
+        `SELECT coalesce(sum(reads * op_bytes), 0)::float8 AS r, coalesce(sum(writes * op_bytes), 0)::float8 AS w,
+                coalesce(sum(fsyncs), 0)::float8 AS f FROM pg_stat_io`,
+      );
+      if (io) Object.assign(pg, { io_read: Number(io.r), io_write: Number(io.w), io_fsync: Number(io.f) });
+      const db = await read(
+        `SELECT temp_bytes::float8 AS tb, temp_files::float8 AS tf, age(datfrozenxid)::float8 AS xid
+           FROM pg_stat_database JOIN pg_database USING (datname) WHERE datname = current_database()`,
+      );
+      if (db) {
+        Object.assign(pg, { temp_bytes: Number(db.tb), temp_files: Number(db.tf) });
+        // How far the oldest unfrozen transaction is from wraparound (about 2.1 billion): a level, not a rate.
+        add('db_xid_age', Number(db.xid));
+        add('db_xid_wraparound_percent', Math.round((Number(db.xid) / 2_147_483_648) * 10000) / 100);
+      }
+      const prev = this.lastPg;
+      if (prev) {
+        const min = Math.max(1 / 60, (at - prev.at) / 60_000);
+        const rate = (k: string, name: string) => {
+          // A counter that went down was reset (pg_stat_reset, a restart): skip that sample.
+          if (pg[k] !== undefined && prev[k] !== undefined && pg[k] >= prev[k]) add(name, (pg[k] - prev[k]) / min);
+        };
+        rate('wal_bytes', 'db_wal_bytes_per_min');
+        rate('wal_records', 'db_wal_records_per_min');
+        rate('wal_full', 'db_wal_buffers_full_per_min');
+        rate('cp_timed', 'db_checkpoints_timed_per_min');
+        rate('cp_req', 'db_checkpoints_requested_per_min');
+        rate('cp_buffers', 'db_checkpoint_buffers_per_min');
+        rate('io_read', 'db_io_read_bytes_per_min');
+        rate('io_write', 'db_io_write_bytes_per_min');
+        rate('io_fsync', 'db_io_fsyncs_per_min');
+        rate('temp_bytes', 'db_temp_bytes_per_min');
+        rate('temp_files', 'db_temp_files_per_min');
+      }
+      this.lastPg = { at, ...pg };
     } catch (e) {
       await c.query('ROLLBACK').catch(() => {});
       throw e;

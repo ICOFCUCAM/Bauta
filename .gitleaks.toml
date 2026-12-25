@@ -1,0 +1,16 @@
+# Secret scanning in CI (M1.16, D-21): gitleaks' default rules, plus what is known not to be a secret.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures, published test vectors and words that look like keys"
+paths = [
+  # Tests use made-up passwords, keys and tokens, and published examples (OAuth 1's from its spec).
+  '''^test/''',
+  # Bauta-OPALAVA protocol test vectors: generated with throwaway keys, published on purpose.
+  '''^docs/protocols/bauta-opalava-1\.(gen-vectors\.mjs|vectors\.json)$''',
+  # Sentinel's detection corpus: attack samples, such as an unsigned (alg: none) token.
+  '''^rules/corpus\.json$''',
+]
+# File names and words the generic rule takes for keys.
+regexes = ['''^s3-chunked\.ts$''', '''^S3-compatible$''']

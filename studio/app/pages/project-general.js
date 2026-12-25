@@ -473,7 +473,7 @@ function poolerCard(p) {
               `Transaction mode on port ${port(p.ports.transaction)}, session mode on port ${port(p.ports.session)}`,
               p.tls ? ', TLS offered' : ', no TLS (set POOLER_TLS_CERT and POOLER_TLS_KEY)',
               `. Up to ${p.settings.pool_size} server connections per role and database, ${p.settings.max_client_connections} clients in all. `,
-              h('a', { href: '#/connect' }, 'Connection strings'),
+              h('a', { href: '#/connect?method=direct' }, 'Connection strings'),
             ),
             h(
               'div',

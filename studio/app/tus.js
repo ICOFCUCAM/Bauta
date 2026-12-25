@@ -22,7 +22,7 @@ const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 export async function resumableUpload(file, opts) {
   const fingerprint = `tus:${opts.bucket}/${opts.name}:${file.size}:${file.lastModified}`;
   /** @type {Record<string, string>} */
-  const auth = { apikey: api.key ?? '', 'tus-resumable': '1.0.0' };
+  const auth = { ...api.authHeaders(), 'tus-resumable': '1.0.0' };
   let url = null;
   try {
     url = sessionStorage.getItem(fingerprint);
@@ -115,5 +115,5 @@ export async function resumableUpload(file, opts) {
 
 /** Cancel an upload on the server (frees its stored parts). @param {string} url */
 export function cancelUpload(url) {
-  return fetch(url, { method: 'DELETE', headers: { apikey: api.key ?? '', 'tus-resumable': '1.0.0' } });
+  return fetch(url, { method: 'DELETE', headers: { ...api.authHeaders(), 'tus-resumable': '1.0.0' } });
 }

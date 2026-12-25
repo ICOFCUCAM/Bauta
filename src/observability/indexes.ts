@@ -29,6 +29,8 @@ export type IndexSuggestion = {
   /** Planner cost reduction for the statements, in percent; null when not measured. */
   gain_percent: number | null;
   measured: boolean;
+  /** How the gain was measured: a hypothetical index (hypopg), or a trial index built and rolled back. */
+  method?: 'hypothetical' | 'trial';
   reason?: string;
   sql: string;
   migration: string;
@@ -104,14 +106,25 @@ const readOnly = (sql: string) =>
 
 export async function indexAdvisor(
   db: Database,
-  opts: { query?: string; measureMaxBytes?: number } = {},
+  opts: {
+    query?: string;
+    measureMaxBytes?: number;
+    /**
+     * hypothetical: plan with hypopg's hypothetical indexes (nothing is built); trial: build each index in
+     * a rolled-back transaction (locks writes to the table meanwhile), only when someone asks for it;
+     * none: suggest without measuring.
+     */
+    measure?: 'hypothetical' | 'trial' | 'none';
+  } = {},
 ): Promise<{
   suggestions: IndexSuggestion[];
   source: string;
   analysed: number;
+  measure: 'hypothetical' | 'trial' | 'none';
   skipped: { query: string; reason: string }[];
 }> {
   const maxBytes = opts.measureMaxBytes ?? MEASURE_MAX_BYTES;
+  const measure = opts.measure ?? 'trial';
   const version = Number((await db.query(`SELECT current_setting('server_version_num')::int AS v`)).rows[0].v);
   let workload: { query: string; calls?: number; total_ms?: number }[];
   let source: string;
@@ -135,6 +148,7 @@ export async function indexAdvisor(
         suggestions: [],
         source: 'none',
         analysed: 0,
+        measure,
         skipped: [
           {
             query: '',
@@ -246,6 +260,37 @@ export async function indexAdvisor(
         s.reason = 'small table';
         continue;
       }
+      if (measure === 'none') {
+        s.reason =
+          'Not measured: hypopg is not installed, so measuring builds a trial index. Measure with trial indexes to see the gain.';
+        continue;
+      }
+      if (measure === 'hypothetical') {
+        try {
+          await c.query('SAVEPOINT m');
+          await c.query(`SELECT hypopg_create_index($1)`, [
+            `CREATE INDEX ON ${ident(s.schema)}.${ident(s.table)} (${s.columns.map(ident).join(', ')})`,
+          ]);
+          let before = 0;
+          let after = 0;
+          for (const [i, p] of s.plans.entries()) {
+            const cost = (await plan(c, p.sql, p.generic, version))['Total Cost'];
+            s.queries[i].cost_after = cost;
+            before += s.queries[i].cost_before ?? 0;
+            after += cost;
+          }
+          s.gain_percent = before > 0 ? Math.max(0, Math.round((1000 * (before - after)) / before) / 10) : 0;
+          s.measured = true;
+          s.method = 'hypothetical';
+          await c.query(`SELECT hypopg_reset()`);
+          await c.query('RELEASE SAVEPOINT m');
+        } catch (e) {
+          await c.query('ROLLBACK TO SAVEPOINT m');
+          await c.query(`SELECT hypopg_reset()`).catch(() => {});
+          s.reason = `Not measured: ${(e as Error).message}`;
+        }
+        continue;
+      }
       if (s.bytes > maxBytes) {
         s.reason = `Not measured: the table is larger than ${Math.round(maxBytes / 1048576)} MB, too big to build a trial index safely`;
         continue;
@@ -264,6 +309,7 @@ export async function indexAdvisor(
         }
         s.gain_percent = before > 0 ? Math.max(0, Math.round((1000 * (before - after)) / before) / 10) : 0;
         s.measured = true;
+        s.method = 'trial';
         await c.query('ROLLBACK TO SAVEPOINT m');
       } catch (e) {
         await c.query('ROLLBACK TO SAVEPOINT m');
@@ -279,5 +325,5 @@ export async function indexAdvisor(
         b.queries.reduce((t, q) => t + (q.share_percent ?? 0), 0) -
           a.queries.reduce((t, q) => t + (q.share_percent ?? 0), 0) || (b.gain_percent ?? 0) - (a.gain_percent ?? 0),
     );
-  return { suggestions, source, analysed, skipped };
+  return { suggestions, source, analysed, measure, skipped };
 }

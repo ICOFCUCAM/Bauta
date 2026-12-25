@@ -103,6 +103,22 @@ const ICONS = {
   index: 'M4 6h10M4 12h16M4 18h7M18 4v6M15 7h6',
   zap: 'M13 2 4 14h7l-1 8 9-12h-7z',
   inspect: 'M4 4h16v12H4zM8 20h8M12 16v4',
+  agent: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
+  package: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
+  help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
+  logs: 'M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7',
+  globe:
+    'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z',
+  pulse: 'M3 12h4l3-7 4 14 3-7h4',
+  wave: 'M3 19h18M3 12c3-5 6 5 9 0s6 5 9 0',
+  scale: 'M12 3v17M7 20h10M5 7h14M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z',
+  radar: 'M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l7-7',
+  clipboard: 'M9 3h6v3H9zM7 4H5v17h14V4h-2M9 14l2 2 4-4',
+  certificate: 'M4 4h16v11H4zM9 15v6l3-2 3 2v-6M8 8h8M8 11h4',
+  building: 'M4 21V5l8-2v18M12 9h8v12M3 21h18M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2',
+  keyhole: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a2 2 0 0 0-1 3.7V16h2v-4.3A2 2 0 0 0 12 8z',
+  meter: 'M4 20h16M6 20v-5M10 20V9M14 20v-8M18 20V5',
   sliders: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
 };
 

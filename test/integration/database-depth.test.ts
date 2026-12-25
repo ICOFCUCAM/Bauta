@@ -218,6 +218,107 @@ test('SQL cron: create, run on schedule, run now, history, failures, edit and de
   assert.equal((await call('GET', `/admin/v1/database/cron/${id}/runs`)).status, 404);
 });
 
+test('SQL cron retries a failed occurrence with backoff and one idempotency key; a new occurrence replaces a waiting retry (M2.7)', async () => {
+  await s.ctx.db.query(
+    `CREATE TABLE IF NOT EXISTS public.cron_attempts (attempt int, key text, at timestamptz DEFAULT clock_timestamp())`,
+  );
+  assert.equal(
+    (
+      await call('POST', '/admin/v1/database/cron', {
+        name: 'r0',
+        schedule: '@daily',
+        command: 'SELECT 1',
+        max_retries: 11,
+      })
+    ).status,
+    400,
+  );
+  // Fails on attempts 1 and 2 and succeeds on 3; it records each attempt before failing, but the
+  // failed attempts roll back, so only the third one's row stays.
+  const created = await call('POST', '/admin/v1/database/cron', {
+    name: 'flaky',
+    schedule: '@daily',
+    max_retries: 3,
+    retry_backoff_sec: 5,
+    command: `INSERT INTO public.cron_attempts (attempt, key)
+                VALUES (current_setting('bauta.cron_attempt')::int, current_setting('bauta.cron_idempotency_key'));
+              SELECT 1 / (current_setting('bauta.cron_attempt')::int / 3)`,
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.max_retries, 3);
+  const id = created.body.id as string;
+  const job = async () =>
+    (await s.ctx.db.query(`SELECT * FROM bauta.cron_jobs WHERE id = $1`, [id])).rows[0] as Record<string, any>;
+
+  await s.ctx.db.query(`UPDATE bauta.cron_jobs SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [id]);
+  assert.equal(await s.sqlCron.tick(), 1);
+  let j = await job();
+  assert.equal(j.retry_attempt, 2);
+  const wait1 = (j.retry_at.getTime() - Date.now()) / 1000;
+  assert.ok(wait1 > 3 && wait1 <= 5.5, `first retry after ~5 s, got ${wait1}`);
+  assert.ok(j.next_run_at > new Date(), 'the schedule itself moved on');
+  const occurrence = j.occurrence_at as Date;
+
+  // Not due yet: nothing runs.
+  assert.equal(await s.sqlCron.tick(), 0);
+  // Due: attempt 2 runs and fails; attempt 3 is twice as far off.
+  await s.ctx.db.query(`UPDATE bauta.cron_jobs SET retry_at = now() - interval '1 second' WHERE id = $1`, [id]);
+  assert.equal(await s.sqlCron.tick(), 1);
+  j = await job();
+  assert.equal(j.retry_attempt, 3);
+  const wait2 = (j.retry_at.getTime() - Date.now()) / 1000;
+  assert.ok(wait2 > 8 && wait2 <= 10.5, `second retry after ~10 s, got ${wait2}`);
+  await s.ctx.db.query(`UPDATE bauta.cron_jobs SET retry_at = now() - interval '1 second' WHERE id = $1`, [id]);
+  assert.equal(await s.sqlCron.tick(), 1);
+  j = await job();
+  assert.equal(j.retry_at, null);
+  assert.equal(j.last_status, 'succeeded');
+
+  const kept = (await s.ctx.db.query(`SELECT attempt, key FROM public.cron_attempts`)).rows;
+  assert.deepEqual(
+    kept.map((r) => r.attempt),
+    [3],
+  );
+  assert.equal(kept[0].key, `${id}:${occurrence.toISOString()}`);
+  const runs = (await call('GET', `/admin/v1/database/cron/${id}/runs`)).body.runs as Record<string, any>[];
+  assert.deepEqual(runs.map((r) => [r.trigger, r.attempt, r.status]).reverse(), [
+    ['schedule', 1, 'failed'],
+    ['retry', 2, 'failed'],
+    ['retry', 3, 'succeeded'],
+  ]);
+  assert.ok(runs.every((r) => new Date(r.occurrence_at).getTime() === occurrence.getTime()));
+
+  // A retry still waiting when the next occurrence comes due is replaced by it.
+  await s.ctx.db.query(`TRUNCATE public.cron_attempts`);
+  await s.ctx.db.query(`UPDATE bauta.cron_jobs SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [id]);
+  await s.sqlCron.tick(); // attempt 1 of a new occurrence fails, a retry waits
+  j = await job();
+  assert.equal(j.retry_attempt, 2);
+  await s.ctx.db.query(
+    `UPDATE bauta.cron_jobs SET next_run_at = now() - interval '1 second', retry_at = now() - interval '1 second' WHERE id = $1`,
+    [id],
+  );
+  assert.equal(await s.sqlCron.tick(), 1, 'one run, not the retry and the occurrence');
+  const last = (await call('GET', `/admin/v1/database/cron/${id}/runs`)).body.runs[0];
+  assert.deepEqual([last.trigger, last.attempt], ['schedule', 1]);
+  // Without retries, a failure waits for the next occurrence.
+  await call('PATCH', `/admin/v1/database/cron/${id}`, { max_retries: 0 });
+  await s.ctx.db.query(`UPDATE bauta.cron_jobs SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [id]);
+  await s.sqlCron.tick();
+  assert.equal((await job()).retry_at, null);
+
+  // The shared scheduler view lists it, with its retries and failures.
+  const all = await call('GET', '/admin/v1/schedules');
+  assert.equal(all.status, 200);
+  const row = all.body.schedules.find((x: { kind: string; id: string }) => x.kind === 'sql_cron' && x.id === id);
+  assert.ok(row, JSON.stringify(all.body.schedules.map((x: { name: string }) => x.name)));
+  assert.equal(row.max_retries, 0);
+  assert.equal(row.last_status, 'failed');
+  assert.ok(row.failures_24h >= 3);
+  assert.equal(row.href, `#/database/~cron?job=${id}`);
+  await call('DELETE', `/admin/v1/database/cron/${id}`);
+});
+
 test('network restrictions: CIDR matching, refused addresses, no self lock-out', async () => {
   assert.equal(cidrProblem('10.0.0.0/8'), null);
   assert.equal(cidrProblem('2001:db8::/32'), null);

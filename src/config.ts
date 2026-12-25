@@ -1,9 +1,11 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { isIP } from 'node:net';
 import { parseCron } from './functions/cron.js';
 import { cidrProblem } from './net/allowlist.js';
 import { adoptLegacyEnv } from './legacy-name.js';
+import { parseGroupLimits } from './sentinel/identity-limits.js';
 
 /** Built-in sign-in providers (names as in Supabase where it has them). */
 export const BUILTIN_PROVIDERS = [
@@ -62,6 +64,12 @@ export interface Config {
    * and can only become anon or authenticated, so SQL that escapes a request's role gains nothing.
    */
   databaseApiUrl?: string;
+  /**
+   * DATABASE_SQL_URL: the login role SQL from members without sql:owner runs as (developers,
+   * custom roles, scoped tokens). Bauta grants it rights on the app schemas only: no bauta.*, no
+   * auth internals, no sentinel (M1.13, D-4).
+   */
+  databaseSqlUrl?: string;
   dbPoolMax: number;
   /** Auth's own pool on each server (AUTH_DB_POOL_MAX); 0 shares the API pool. */
   authDbPoolMax: number;
@@ -115,7 +123,13 @@ export interface Config {
   jwtSecretIsEphemeral: boolean;
   /** The JWT secret being rotated out (BAUTA_JWT_SECRET_PREVIOUS): it still verifies and opens sealed values. */
   jwtSecretPrevious?: string;
+  /** FUNCTION_SECRETS_KEY: Edge Function secrets' own key (M1.15); unset, they use the JWT secret. */
+  functionSecretsKey?: string;
+  /** FUNCTION_SECRETS_KEY_PREVIOUS: the key being replaced; values sealed with it are re-sealed at start. */
+  functionSecretsKeyPrevious?: string;
   accessTokenTtlSec: number;
+  /** SCHEMA_CHECK_INTERVAL: seconds between checks for schema changes made outside Bauta. */
+  schemaCheckIntervalSec: number;
   refreshTokenTtlSec: number;
   storageDir: string;
   /** Where object contents are stored (design 05): the local disk (STORAGE_DIR) or an S3-compatible bucket. */
@@ -281,8 +295,12 @@ export interface Config {
     /** Decompression-bomb guard: largest input in pixels (width x height). */
     maxPixels: number;
     maxInputBytes: number;
+    /** Largest total size of the rendered-variant cache; the least recently used variants go first. */
+    cacheMaxBytes: number;
   };
   backups: BackupConfig;
+  /** Audit chain heads anchored in a locked bucket (M2.9, src/sentinel/audit-anchor.ts). */
+  auditAnchors: import('./sentinel/audit-anchor.js').AnchorConfig;
   /** Logs, metrics, traces and alerts (design 07). */
   observability: {
     logRequests: boolean;
@@ -298,6 +316,8 @@ export interface Config {
     pagerDutyUrl: string;
     /** Log drains only send entries at least this old (commit ordering). */
     drainSettleSeconds: number;
+    /** OTLP/HTTP trace export (M3.4): the standard OpenTelemetry variables; '' for off. */
+    otlpTraces: { endpoint: string; headers: Record<string, string>; serviceName: string };
   };
   /** Refuse to start when the database connection isn't encrypted (design 12). */
   databaseRequireTls: boolean;
@@ -339,6 +359,8 @@ export interface Config {
     cpuMs: number;
     /** CPU time a function's invocations may use per minute on this server (0 = no budget). */
     cpuMsPerMinute: number;
+    /** The OS sandbox around function processes (M2.8): bubblewrap, a separate user, rlimits. */
+    sandbox: import('./functions/sandbox.js').SandboxConfig;
   };
   sentinel: {
     enabled: boolean;
@@ -346,6 +368,8 @@ export interface Config {
     blockScore: number;
     /** Requests per IP per minute before throttling. */
     rateLimitPerMin: number;
+    /** Limits by caller (M6.8): per API key, per signed-in user, per route group; 0 is off. */
+    identityLimits: import('./sentinel/identity-limits.js').IdentityLimits;
     /** Failed logins per account within 15 minutes before lockout (3x per IP). */
     bruteForceThreshold: number;
     /** Seconds an IP stays blocked after automatic blocking. */
@@ -362,6 +386,13 @@ export interface Config {
      * number of hops, or a list of proxy addresses and CIDR ranges.
      */
     trustProxy: boolean | number | string[];
+    /**
+     * TRUST_PROXY_SECRET: when set, forwarded addresses (X-Forwarded-For and the like) are believed
+     * only on requests carrying this value in X-Bauta-Proxy-Secret, which the generated Caddy adds.
+     * Other containers on a shared network can then reach Bauta without being able to pick their
+     * client address. Unset: TRUST_PROXY alone decides.
+     */
+    proxySecret: string | null;
     /** Largest part of a request body the WAF inspects, in bytes. */
     inspectBytes: number;
     /** Bodies longer than inspectBytes: inspect the start and end and log it, or refuse them (413). */
@@ -452,6 +483,8 @@ export interface AuthConfig {
   /** An email change is confirmed from both the current and the new address (AUTH_SECURE_EMAIL_CHANGE). */
   secureEmailChange: boolean;
   anonymousEnabled: boolean;
+  /** Signed-in users may link another OAuth identity to their account (GET /auth/v1/user/identities/authorize). */
+  manualLinking: boolean;
   /** smtp(s)://user:pass@host:port, "log" or "memory". */
   mailTransport: string;
   mailFrom: string;
@@ -519,8 +552,11 @@ export interface AuthConfig {
   risk: RiskConfig;
   /** Bauta as an OAuth 2.1 / OpenID Connect provider for other apps. */
   oauthServer: { enabled: boolean; authorizationPath: string; dynamicRegistration: boolean };
-  /** SAML 2.0 single sign-on with organizations' identity providers. */
-  saml: { enabled: boolean };
+  /**
+   * SAML 2.0 single sign-on with organizations' identity providers. With the service provider's
+   * key and certificate (M6.15), assertions can be encrypted to Bauta and requests are signed.
+   */
+  saml: { enabled: boolean; spPrivateKey?: string; spCertificate?: string };
   /** Sign-in with a crypto wallet (Sign in with Ethereum / Solana). */
   web3: { ethereum: boolean; solana: boolean };
 }
@@ -594,6 +630,7 @@ export const SECURITY_NOTICES = [
   'identity_unlinked',
   'mfa_factor_enrolled',
   'mfa_factor_unenrolled',
+  'mfa_recovery_code_used',
 ] as const;
 
 export interface PasswordPolicy {
@@ -620,6 +657,8 @@ export interface BackupConfig {
   pgBinDir?: string;
   /** Copy each completed backup to an S3-compatible bucket (off-site). */
   s3: S3Target | null;
+  /** Cron (UTC) for reading every off-site copy back and checking it (M2.3), or null for never. */
+  offsiteVerifySchedule: string | null;
   pitr: PitrConfig;
 }
 
@@ -632,6 +671,8 @@ export interface PitrConfig {
   slot: string;
   /** Cron (UTC) for physical base backups. */
   baseSchedule: string;
+  /** Cron (UTC) for recovery drills (M2.2), or null for manual drills only. */
+  drillSchedule: string | null;
   /** How far back recovery must be possible. */
   retentionDays: number;
 }
@@ -689,6 +730,65 @@ export interface S3Target {
 }
 
 /**
+ * Settings that hold a secret, and so may be given as NAME_FILE: a path whose contents are the value.
+ * Matched by name, so provider secrets (AUTH_<PROVIDER>_SECRET) and storage keys are included.
+ */
+export const SECRET_SETTING =
+  /(^|_)(SECRET|SECRETS|PASSWORD|PASS|TOKEN|AUTH_TOKEN|API_KEY|API_SECRET|PRIVATE_KEY|ENCRYPTION_KEY|ENCRYPTION_KEYS|SECRET_ACCESS_KEY)(_PREVIOUS)?$|^(VAULT_KEY|FUNCTION_SECRETS_KEY|POOLER_TLS_KEY)(_PREVIOUS)?$|^(DATABASE|DATABASE_API|DATABASE_SQL|DATABASE_POOLER|DATABASE_POOLER_SESSION|REDIS|SMTP|PITR_REPLICATION)_URL$/;
+/** *_FILE settings with a meaning of their own: not "read NAME from this file". */
+const OWN_FILE_SETTINGS = new Set(['DATABASE_PASSWORD_FILE', 'DATABASE_FAILOVER_STATE_FILE', 'SSL_CERT_FILE']);
+
+/** Reads NAME from NAME_FILE for every secret setting given that way; the rest is passed through. */
+export function secretsFromFiles(source: NodeJS.ProcessEnv, problems: string[]): NodeJS.ProcessEnv {
+  let out = source;
+  for (const [fileVar, file] of Object.entries(source)) {
+    if (!fileVar.endsWith('_FILE') || !file || OWN_FILE_SETTINGS.has(fileVar)) continue;
+    const name = fileVar.slice(0, -'_FILE'.length);
+    if (!SECRET_SETTING.test(name)) continue;
+    if (source[name]) {
+      problems.push(`${name} and ${fileVar} are both set: use one`);
+      continue;
+    }
+    let value: string;
+    try {
+      value = readFileSync(file, 'utf8').replace(/\r?\n$/, '');
+    } catch (e) {
+      problems.push(`${fileVar}: can't read ${file} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`);
+      continue;
+    }
+    if (!value) {
+      problems.push(`${fileVar}: ${file} is empty`);
+      continue;
+    }
+    if (out === source) out = { ...source };
+    out[name] = value;
+    // Read once: a reload (settings changed in Studio) sees the value, not both.
+    delete out[fileVar];
+  }
+  return out;
+}
+
+/** The SAML service provider's key pair: both or neither, PEM (literal \n allowed), matching. */
+function samlKeys(key: string | undefined, cert: string | undefined, enabled: boolean, problems: string[]) {
+  const pem = (v: string | undefined) => v?.replace(/\\n/g, '\n').trim() || undefined;
+  const spPrivateKey = pem(key);
+  const spCertificate = pem(cert);
+  if (!spPrivateKey && !spCertificate) return { enabled };
+  if (!spPrivateKey || !spCertificate) {
+    problems.push('AUTH_SAML_SP_PRIVATE_KEY and AUTH_SAML_SP_CERTIFICATE go together: set both or neither');
+    return { enabled };
+  }
+  try {
+    const x509 = new X509Certificate(spCertificate);
+    if (!x509.checkPrivateKey(createPrivateKey(spPrivateKey)))
+      problems.push('AUTH_SAML_SP_CERTIFICATE is not the certificate of AUTH_SAML_SP_PRIVATE_KEY');
+  } catch (e) {
+    problems.push(`AUTH_SAML_SP_PRIVATE_KEY / AUTH_SAML_SP_CERTIFICATE: ${(e as Error).message}`);
+  }
+  return { enabled, spPrivateKey, spCertificate };
+}
+
+/**
  * Load configuration from environment variables. Every problem is collected
  * and reported together so a misconfigured deployment fails once, clearly.
  */
@@ -696,6 +796,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const problems: string[] = [];
   // Settings named before the rename from Stopalava (STOPALAVA_*) still work, with a warning.
   const legacyEnv = adoptLegacyEnv(source);
+  // NAME_FILE (M1.15): any secret setting can come from a file, e.g. a Docker or Kubernetes secret.
+  source = secretsFromFiles(source, problems);
   const str = (name: string, fallback: string) => {
     const v = source[name];
     return v === undefined || v === '' ? fallback : v;
@@ -788,6 +890,23 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     }
   }
 
+  const databaseSqlUrl = opt('DATABASE_SQL_URL');
+  if (databaseSqlUrl) {
+    try {
+      const u = new URL(databaseSqlUrl);
+      if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:')
+        problems.push('DATABASE_SQL_URL must be a postgres:// URL');
+      else if (
+        !u.username ||
+        u.username === new URL(databaseUrl).username ||
+        (databaseApiUrl && u.username === new URL(databaseApiUrl).username)
+      )
+        problems.push('DATABASE_SQL_URL must log in as its own role, not DATABASE_URL’s or DATABASE_API_URL’s');
+    } catch {
+      problems.push('DATABASE_SQL_URL is not a valid URL');
+    }
+  }
+
   const jwtSecretRaw = opt('BAUTA_JWT_SECRET');
   const jwtSecret = jwtSecretRaw ?? randomBytes(48).toString('base64url');
   if (jwtSecretRaw && jwtSecretRaw.length < 32) problems.push('BAUTA_JWT_SECRET must be at least 32 characters');
@@ -798,6 +917,20 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('BAUTA_JWT_SECRET_PREVIOUS needs BAUTA_JWT_SECRET (the new secret)');
   if (jwtSecretPrevious && jwtSecretPrevious === jwtSecretRaw)
     problems.push('BAUTA_JWT_SECRET_PREVIOUS is the same as BAUTA_JWT_SECRET');
+  const functionSecretsKey = opt('FUNCTION_SECRETS_KEY');
+  const functionSecretsKeyPrevious = opt('FUNCTION_SECRETS_KEY_PREVIOUS');
+  for (const [name, v] of [
+    ['FUNCTION_SECRETS_KEY', functionSecretsKey],
+    ['FUNCTION_SECRETS_KEY_PREVIOUS', functionSecretsKeyPrevious],
+  ] as const) {
+    if (v && v.length < 32) problems.push(`${name} must be at least 32 characters`);
+    if (v && (v === jwtSecretRaw || v === jwtSecretPrevious))
+      problems.push(`${name} must not be the JWT secret: it is there to be a different key`);
+  }
+  if (functionSecretsKeyPrevious && !functionSecretsKey)
+    problems.push('FUNCTION_SECRETS_KEY_PREVIOUS needs FUNCTION_SECRETS_KEY (the new key)');
+  if (functionSecretsKeyPrevious && functionSecretsKeyPrevious === functionSecretsKey)
+    problems.push('FUNCTION_SECRETS_KEY_PREVIOUS is the same as FUNCTION_SECRETS_KEY');
   if (!jwtSecretRaw && env === 'production') {
     problems.push('BAUTA_JWT_SECRET is required when NODE_ENV=production (generate one: openssl rand -base64 48)');
   }
@@ -1215,6 +1348,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     retentionCount: int('BACKUP_RETENTION_COUNT', 7, 1, 10_000),
     retentionDays: int('BACKUP_RETENTION_DAYS', 30, 1, 36_500),
     verify: bool('BACKUP_VERIFY', true),
+    offsiteVerifySchedule: (() => {
+      const v = str('BACKUP_OFFSITE_VERIFY_SCHEDULE', '@weekly').trim();
+      return ['off', 'none', ''].includes(v.toLowerCase()) ? null : v;
+    })(),
     encryptionKey: opt('BACKUP_ENCRYPTION_KEY'),
     pgBinDir: opt('PG_BIN_DIR'),
     s3: s3Target('BACKUP_S3_', 'Off-site backups (BACKUP_S3_BUCKET)'),
@@ -1223,11 +1360,22 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       replicationUrl: opt('PITR_REPLICATION_URL') ?? databaseUrl,
       slot: str('PITR_SLOT', 'bauta_pitr'),
       baseSchedule: str('PITR_BASE_SCHEDULE', '@weekly').trim(),
+      drillSchedule: (() => {
+        const v = str('PITR_DRILL_SCHEDULE', '@weekly').trim();
+        return ['off', 'none', ''].includes(v.toLowerCase()) ? null : v;
+      })(),
       retentionDays: int('PITR_RETENTION_DAYS', 7, 1, 3650),
     },
   };
   if (!/^[a-z0-9_]{1,63}$/.test(backups.pitr.slot)) {
     problems.push('PITR_SLOT must be 1-63 lowercase letters, digits or _');
+  }
+  if (backups.pitr.drillSchedule) {
+    try {
+      parseCron(backups.pitr.drillSchedule);
+    } catch (e) {
+      problems.push(`PITR_DRILL_SCHEDULE: ${(e as Error).message}`);
+    }
   }
   try {
     parseCron(backups.pitr.baseSchedule);
@@ -1239,6 +1387,35 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       parseCron(backups.schedule);
     } catch (e) {
       problems.push(`BACKUP_SCHEDULE: ${(e as Error).message}`);
+    }
+  }
+  const anchorSched = (name: string, def: string) => {
+    const v = str(name, def).trim();
+    if (['off', 'none', ''].includes(v.toLowerCase())) return null;
+    try {
+      parseCron(v);
+    } catch (e) {
+      problems.push(`${name}: ${(e as Error).message}`);
+    }
+    return v;
+  };
+  const auditAnchors = {
+    target: s3Target('AUDIT_ANCHOR_S3_', 'Audit anchors (AUDIT_ANCHOR_S3_BUCKET)'),
+    schedule: anchorSched('AUDIT_ANCHOR_SCHEDULE', '@hourly'),
+    checkSchedule: anchorSched('AUDIT_ANCHOR_CHECK_SCHEDULE', '@daily'),
+    lockMode: (() => {
+      const m = str('AUDIT_ANCHOR_LOCK_MODE', 'COMPLIANCE').toUpperCase();
+      if (m !== 'COMPLIANCE' && m !== 'GOVERNANCE')
+        problems.push('AUDIT_ANCHOR_LOCK_MODE must be COMPLIANCE or GOVERNANCE');
+      return (m === 'GOVERNANCE' ? 'GOVERNANCE' : 'COMPLIANCE') as 'COMPLIANCE' | 'GOVERNANCE';
+    })(),
+    retainDays: int('AUDIT_ANCHOR_RETAIN_DAYS', 400, 1, 36_500),
+  };
+  if (backups.offsiteVerifySchedule) {
+    try {
+      parseCron(backups.offsiteVerifySchedule);
+    } catch (e) {
+      problems.push(`BACKUP_OFFSITE_VERIFY_SCHEDULE: ${(e as Error).message}`);
     }
   }
   if (backups.encryptionKey !== undefined && backups.encryptionKey.length < 16) {
@@ -1363,6 +1540,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     logLevel: oneOf('LOG_LEVEL', 'info', ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const),
     databaseUrl,
     databaseApiUrl,
+    databaseSqlUrl,
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
     authDbPoolMax: int('AUTH_DB_POOL_MAX', 0, 0, 1000),
     sqlCronEnabled: bool('SQL_CRON_ENABLED', true),
@@ -1400,7 +1578,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       : null,
     jwtSecretIsEphemeral: !jwtSecretRaw,
     jwtSecretPrevious: jwtSecretPrevious && jwtSecretPrevious !== jwtSecretRaw ? jwtSecretPrevious : undefined,
+    functionSecretsKey,
+    functionSecretsKeyPrevious:
+      functionSecretsKeyPrevious !== functionSecretsKey ? functionSecretsKeyPrevious : undefined,
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', byProfile(3600, { enterprise: 1800, 'high-risk': 900 }), 60, 86_400),
+    schemaCheckIntervalSec: int('SCHEMA_CHECK_INTERVAL', 10, 1, 3600),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),
     storageDir: str('STORAGE_DIR', './storage-data'),
     storage: {
@@ -1429,6 +1611,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       emailEnabled: bool('AUTH_EMAIL_ENABLED', true),
       secureEmailChange: bool('AUTH_SECURE_EMAIL_CHANGE', true),
       anonymousEnabled: bool('AUTH_ANONYMOUS_ENABLED', false),
+      manualLinking: bool('AUTH_MANUAL_LINKING', false),
       mailTransport,
       mailFrom: str('MAIL_FROM', 'Bauta <no-reply@localhost>'),
       otpTtlSec: int('AUTH_OTP_TTL', 3600, 60, 86_400),
@@ -1502,7 +1685,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
         authorizationPath: oauthAuthorizationPath,
         dynamicRegistration: bool('AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION', false),
       },
-      saml: { enabled: bool('AUTH_SAML_ENABLED', false) },
+      saml: samlKeys(
+        opt('AUTH_SAML_SP_PRIVATE_KEY'),
+        opt('AUTH_SAML_SP_CERTIFICATE'),
+        bool('AUTH_SAML_ENABLED', false),
+        problems,
+      ),
       web3: {
         ethereum: bool('AUTH_WEB3_ETHEREUM_ENABLED', false),
         solana: bool('AUTH_WEB3_SOLANA_ENABLED', false),
@@ -1633,8 +1821,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       workers: int('IMAGE_WORKERS', 2, 1, 32),
       maxPixels: int('IMAGE_MAX_INPUT_PIXELS', 40_000_000, 1_000_000, 268_402_689),
       maxInputBytes: int('IMAGE_MAX_INPUT_BYTES', 25 * 1024 * 1024, 1024, 200 * 1024 * 1024),
+      cacheMaxBytes: int('IMAGE_CACHE_MAX_BYTES', 1024 * 1024 * 1024, 1024 * 1024, 2 ** 50),
     },
     backups,
+    auditAnchors,
     observability: {
       logRequests: bool('LOG_REQUESTS', true),
       logIps: bool('LOG_IPS', true),
@@ -1657,6 +1847,37 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       statusPage: bool('STATUS_PAGE', false),
       pagerDutyUrl: str('PAGERDUTY_EVENTS_URL', 'https://events.pagerduty.com/v2/enqueue'),
       drainSettleSeconds: int('LOG_DRAIN_SETTLE_SECONDS', 5, 0, 600),
+      otlpTraces: (() => {
+        // OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is the full URL; OTEL_EXPORTER_OTLP_ENDPOINT gets /v1/traces.
+        const full = str('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', '').trim();
+        const base = str('OTEL_EXPORTER_OTLP_ENDPOINT', '').trim().replace(/\/+$/, '');
+        const endpoint = full || (base ? `${base}/v1/traces` : '');
+        if (endpoint && !/^https?:\/\/[^\s]+$/.test(endpoint))
+          problems.push('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) URL');
+        const headers: Record<string, string> = {};
+        // "key=value,key2=value2", values URL-encoded (the OpenTelemetry format).
+        for (const part of (str('OTEL_EXPORTER_OTLP_TRACES_HEADERS', '') || str('OTEL_EXPORTER_OTLP_HEADERS', ''))
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)) {
+          const i = part.indexOf('=');
+          const k = part.slice(0, i).trim().toLowerCase();
+          if (i < 1 || !/^[a-z0-9-]{1,64}$/.test(k)) {
+            problems.push('OTEL_EXPORTER_OTLP_HEADERS must be key=value pairs separated by commas');
+            continue;
+          }
+          try {
+            headers[k] = decodeURIComponent(part.slice(i + 1).trim());
+          } catch {
+            headers[k] = part.slice(i + 1).trim();
+          }
+        }
+        return {
+          endpoint: /^https?:\/\//.test(endpoint) ? endpoint : '',
+          headers,
+          serviceName: str('OTEL_SERVICE_NAME', 'bauta').trim() || 'bauta',
+        };
+      })(),
     },
     functions: {
       dir: str('FUNCTIONS_DIR', './functions-data'),
@@ -1668,11 +1889,35 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       defaultOutbound: functionsOutbound,
       cpuMs: int('FUNCTIONS_CPU_MS', 2000, 10, 150_000),
       cpuMsPerMinute: int('FUNCTIONS_CPU_MS_PER_MINUTE', 0, 0, 3_600_000),
+      sandbox: {
+        mode: (() => {
+          const m = str('FUNCTIONS_SANDBOX', 'auto').toLowerCase();
+          if (m !== 'auto' && m !== 'bubblewrap' && m !== 'off')
+            problems.push('FUNCTIONS_SANDBOX must be auto, bubblewrap or off');
+          return (['auto', 'bubblewrap', 'off'].includes(m) ? m : 'auto') as 'auto' | 'bubblewrap' | 'off';
+        })(),
+        uid: process.env.FUNCTIONS_SANDBOX_UID ? int('FUNCTIONS_SANDBOX_UID', 65534, 1, 4_294_967_294) : null,
+        gid: process.env.FUNCTIONS_SANDBOX_GID ? int('FUNCTIONS_SANDBOX_GID', 65534, 1, 4_294_967_294) : null,
+        maxOpenFiles: int('FUNCTIONS_MAX_OPEN_FILES', 256, 32, 65_536),
+        maxFileSizeMb: int('FUNCTIONS_MAX_FILE_SIZE_MB', 16, 1, 4096),
+      },
     },
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),
       blockScore: int('SENTINEL_BLOCK_SCORE', 5, 1, 100),
       rateLimitPerMin: int('SENTINEL_RATE_LIMIT_PER_MIN', byProfile(600, { 'high-risk': 300 }), 1),
+      identityLimits: {
+        perKeyPerMin: int('RATE_LIMIT_PER_KEY', 0, 0, 100_000_000),
+        perUserPerMin: int('RATE_LIMIT_PER_USER', 0, 0, 100_000_000),
+        groups: (() => {
+          try {
+            return parseGroupLimits(source.RATE_LIMIT_GROUPS ?? '');
+          } catch (e) {
+            problems.push((e as Error).message);
+            return {};
+          }
+        })(),
+      },
       bruteForceThreshold: int(
         'SENTINEL_BRUTE_FORCE_THRESHOLD',
         byProfile(10, { enterprise: 5, 'high-risk': 5 }),
@@ -1685,6 +1930,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       ruleFeedIntervalSec: int('SENTINEL_RULE_FEED_INTERVAL', 3600, 60),
       auditIntervalSec: int('SENTINEL_AUDIT_INTERVAL', 900, 30),
       trustProxy,
+      proxySecret: (() => {
+        const v = (source.TRUST_PROXY_SECRET ?? '').trim();
+        if (v && v.length < 24) problems.push('TRUST_PROXY_SECRET must be at least 24 characters');
+        return v || null;
+      })(),
       inspectBytes: int('SENTINEL_INSPECT_BYTES', 256 * 1024, 4096, 16 * 1024 * 1024),
       largeBodies: str('SENTINEL_LARGE_BODIES', byProfile('inspect', { 'high-risk': 'reject' })) as
         'inspect' | 'reject',
@@ -1693,9 +1943,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
         clamav: str('SENTINEL_CLAMAV', ''),
         clamavTimeoutMs: int('SENTINEL_CLAMAV_TIMEOUT_MS', 30_000, 100, 600_000),
         clamavMaxBytes: int('SENTINEL_CLAMAV_MAX_BYTES', 25 * 1024 * 1024, 1),
+        // In production a file is refused while the scan can't run (D-5); elsewhere it is stored as
+        // pending, readable only by its owner until a rescan passes.
         clamavOnError: str(
           'SENTINEL_CLAMAV_ON_ERROR',
-          byProfile('allow', { enterprise: 'reject', 'high-risk': 'reject' }),
+          env === 'production' ? 'reject' : byProfile('allow', { enterprise: 'reject', 'high-risk': 'reject' }),
         ) as 'allow' | 'reject',
         quarantine: bool('SENTINEL_UPLOAD_QUARANTINE', false),
       },

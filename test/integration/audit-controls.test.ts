@@ -67,7 +67,17 @@ async function tamper(sql: string) {
 
 test('the oldest audit log entries are pruned through a signed archive, and the chain still verifies', async () => {
   // Old entries first, so they are the start of the chain (as they would be in a real log).
-  await s.ctx.db.query(`DELETE FROM auth.audit_log_entries`);
+  // The auth trail is append-only too (0081): set-up clears it with its guard off.
+  const clear = await s.ctx.db.pool.connect();
+  try {
+    await clear.query(`BEGIN`);
+    await clear.query(`ALTER TABLE auth.audit_log_entries DISABLE TRIGGER audit_log_entries_guard`);
+    await clear.query(`DELETE FROM auth.audit_log_entries`);
+    await clear.query(`ALTER TABLE auth.audit_log_entries ENABLE TRIGGER audit_log_entries_guard`);
+    await clear.query(`COMMIT`);
+  } finally {
+    clear.release();
+  }
   const before = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.audit_log`)).rows[0].n;
   assert.equal(before, 0, 'a fresh installation starts with an empty audit log');
   for (let i = 0; i < 5; i++) await insert('old.action', { at: `2024-01-0${i + 1}T10:00:00.123456Z`, detail: { i } });
@@ -160,6 +170,8 @@ test('a legal hold pauses every deletion from the audit streams', async () => {
     `INSERT INTO auth.audit_log_entries (instance_id, id, payload, created_at, ip_address)
        VALUES ('00000000-0000-0000-0000-000000000000', gen_random_uuid(), '{"action":"login"}', now() - interval '200 days', '')`,
   );
+  // A recent one too: the auth trail's chain always keeps its newest entry (0081).
+  await s.ctx.db.query(`INSERT INTO auth.audit_log_entries (payload) VALUES ('{"action":"token_refreshed"}')`);
   await s.ctx.db.query(
     `INSERT INTO sentinel.events (at, ip, kind, rule_id, severity, path) VALUES (now() - interval '400 days', '203.0.113.9', 'waf_block', 'x', 4, '/old')`,
   );
@@ -177,7 +189,7 @@ test('a legal hold pauses every deletion from the audit streams', async () => {
   assert.equal(run.held, true);
   assert.deepEqual(run.deleted, { webhook_deliveries: 0 });
   const n = async (sql: string) => (await s.ctx.db.query(sql)).rows[0].n;
-  assert.equal(await n(`SELECT count(*)::int AS n FROM auth.audit_log_entries`), 1);
+  assert.equal(await n(`SELECT count(*)::int AS n FROM auth.audit_log_entries`), 2);
   assert.equal(await n(`SELECT count(*)::int AS n FROM sentinel.events WHERE path = '/old'`), 1);
   const st = (await call('GET', '/admin/v1/retention')).json();
   assert.equal(st.legal_hold.active, true);
@@ -202,7 +214,7 @@ test('a legal hold pauses every deletion from the audit streams', async () => {
   const after = (await call('POST', '/admin/v1/retention/run')).json();
   assert.equal(after.held, false);
   assert.equal(after.deleted.auth_audit, 1);
-  assert.equal(await n(`SELECT count(*)::int AS n FROM auth.audit_log_entries`), 0);
+  assert.equal(await n(`SELECT count(*)::int AS n FROM auth.audit_log_entries`), 1);
   assert.ok(readdirSync(archiveDir).some((f) => f.startsWith('auth_audit-')));
 });
 

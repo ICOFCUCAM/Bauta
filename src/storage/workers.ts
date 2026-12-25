@@ -103,6 +103,8 @@ export class LifecycleRunner {
               [rule.id, r],
             );
           }
+          const pruned = await this.pruneVersions();
+          if (pruned) this.log.info(`storage: removed ${pruned} versions over their bucket's max_versions`);
           const expired = await this.uploads.cleanup();
           if (expired) this.log.info(`storage: removed ${expired} expired uploads`);
         } finally {
@@ -122,6 +124,27 @@ export class LifecycleRunner {
     return { ran, results };
   }
 
+  /**
+   * Buckets with max_versions keep at most that many previous versions of each object: the oldest
+   * unlocked ones beyond it are deleted (M6.9). Locked versions are kept, and count.
+   */
+  async pruneVersions(): Promise<number> {
+    const rows = (
+      await this.db.query<{ id: string }>(
+        `SELECT v.id FROM (
+           SELECT v.id, v.legal_hold, v.retain_until, b.max_versions,
+                  row_number() OVER (PARTITION BY v.bucket_id, v.name ORDER BY v.version DESC, v.replaced_at DESC) AS n
+             FROM storage.object_versions v JOIN storage.buckets b ON b.id = v.bucket_id
+            WHERE b.max_versions IS NOT NULL) v
+          WHERE v.n > v.max_versions AND NOT v.legal_hold AND (v.retain_until IS NULL OR v.retain_until <= now())
+          LIMIT ${BATCH}`,
+      )
+    ).rows;
+    let n = 0;
+    for (const { id } of rows) if (await this.engine.deleteVersion(id).catch(() => null)) n++;
+    return n;
+  }
+
   private async apply(rule: LifecycleRule, dryRun: boolean): Promise<RuleResult> {
     const r: RuleResult = { matched: 0, done: 0, skipped: 0, errors: [], sample: [] };
     if (rule.action === 'expire_versions') {
@@ -129,6 +152,7 @@ export class LifecycleRunner {
         await this.db.query<{ id: string; name: string; bucket_id: string }>(
           `SELECT id, name, bucket_id FROM storage.object_versions
             WHERE bucket_id = $1 AND starts_with(name, $2) AND replaced_at < now() - make_interval(days => $3)
+              AND NOT legal_hold AND (retain_until IS NULL OR retain_until <= now())
             ORDER BY replaced_at LIMIT ${BATCH}`,
           [rule.bucket_id, rule.prefix, rule.after_days],
         )
@@ -136,12 +160,14 @@ export class LifecycleRunner {
       r.matched = rows.length;
       r.sample = rows.slice(0, 10).map((v) => v.name);
       if (dryRun) return r;
-      const bucket = await this.engine.bucket(rule.bucket_id);
       for (const v of rows) {
-        await this.db.query(`DELETE FROM storage.object_versions WHERE id = $1`, [v.id]);
-        await this.engine.store.delete(v.bucket_id, v.id);
-        await this.engine.emit({ bucket, name: v.name, deleted: v.id });
-        r.done++;
+        // Locked versions were left out above; one locked meanwhile is refused by the database.
+        try {
+          if (await this.engine.deleteVersion(v.id)) r.done++;
+        } catch (e) {
+          r.skipped++;
+          if (r.errors.length < 10) r.errors.push(`${v.name}: ${(e as Error).message}`);
+        }
       }
       return r;
     }

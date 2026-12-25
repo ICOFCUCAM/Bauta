@@ -229,10 +229,12 @@ Deno.upgradeWebSocket = (req) => {
   return { socket: wsSocket, response };
 };
 
-const fail = (error) => {
-  emit('X', JSON.stringify({ error, logs }));
+const fail = (error, stack) => {
+  emit('X', JSON.stringify({ error, ...(stack && { stack: String(stack).slice(0, 8000) }), logs }));
   exit(0);
 };
+// "TypeError: message" and the stack, for error tracking (the stack is shown to project admins only).
+const describe = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
 // Phase 1: load the function.
 try {
@@ -259,7 +261,7 @@ try {
   res = await handler(req);
   if (!(res instanceof Response)) fail('The handler must return a Response');
 } catch (e) {
-  fail(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+  fail(describe(e), e instanceof Error ? e.stack : undefined);
 }
 
 if (upgraded.has(res)) {
@@ -295,6 +297,7 @@ if (upgraded.has(res)) {
 
 emit('H', JSON.stringify({ status: res.status, headers: [...res.headers] }));
 let streamError;
+let streamStack;
 try {
   if (res.body) {
     for await (const chunk of res.body) {
@@ -302,7 +305,8 @@ try {
     }
   }
 } catch (e) {
-  streamError = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  streamError = describe(e);
+  streamStack = e instanceof Error ? String(e.stack ?? '').slice(0, 8000) : undefined;
 }
-emit('E', JSON.stringify({ logs, ...(streamError && { error: streamError }) }));
+emit('E', JSON.stringify({ logs, ...(streamError && { error: streamError, stack: streamStack }) }));
 exit(0);

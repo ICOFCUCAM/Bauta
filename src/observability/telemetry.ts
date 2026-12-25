@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { clientOf, tableOf } from './breakdown.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { onMain, type Database } from '../db/index.js';
@@ -64,6 +65,8 @@ export interface TraceContext {
   db: { count: number; ms: number; slowest: { sql: string; ms: number }[] };
   /** Store this trace whatever happens (asked for by an administrator, or sampled). */
   keep: boolean;
+  /** The caller's span, from its traceparent: the request span's parent (M3.4). */
+  parentId?: string;
 }
 
 /** The service a route belongs to. */
@@ -164,6 +167,10 @@ export class Telemetry {
   readonly als = new AsyncLocalStorage<TraceContext>();
   /** Called with each new log row (live tail, alerts). */
   private listeners: ((e: LogEntry) => void)[] = [];
+  /** Requests by table, credential and client (M3.5). */
+  breakdown?: import('./breakdown.js').ApiBreakdown;
+  /** Stored spans are also handed here (OTLP trace export, M3.4). */
+  exporter?: { add(spans: import('./otlp-traces.js').ExportSpan[]): void };
 
   constructor(
     private db: Database,
@@ -208,6 +215,7 @@ export class Telemetry {
     const ctx: TraceContext = {
       traceId,
       spanId: hex(8),
+      ...(m && m[1] !== '0'.repeat(32) && m[2] !== '0'.repeat(16) ? { parentId: m[2] } : {}),
       start: performance.now(),
       spans: [],
       db: { count: 0, ms: 0, slowest: [] },
@@ -286,6 +294,13 @@ export class Telemetry {
     const bytesOut = req.method === 'HEAD' ? 0 : len(reply.getHeader('content-length'));
     this.count(service, rollupRoute(route, req.url), req.method, status, duration, bytesIn, bytesOut);
     this.countCredential(credentialOf(req), status);
+    if (this.breakdown) {
+      const b = this.breakdown;
+      // A table that was not found is not counted (random names would only fill the table).
+      if (status !== 404) b.add('table', tableOf(route, req.params), status, duration, bytesOut);
+      b.add('key', credentialOf(req), status, duration, bytesOut);
+      b.add('client', clientOf(req.headers['user-agent'] as string | undefined), status, duration, bytesOut);
+    }
     if (this.cfg.logRequests) {
       const uid = claims?.sub && /^[0-9a-f-]{36}$/.test(claims.sub) ? claims.sub : null;
       this.log({
@@ -317,7 +332,7 @@ export class Telemetry {
       this.spans.push({
         trace_id: ctx.traceId,
         span_id: ctx.spanId,
-        parent_id: null,
+        parent_id: ctx.parentId ?? null,
         name: `${req.method} ${route}`,
         service,
         start: ctx.start,
@@ -406,6 +421,7 @@ export class Telemetry {
           );
         if (spans.length) {
           const origin = Date.now() - performance.now();
+          this.exporter?.add(spans.map((s) => ({ ...s, start_ms: origin + s.start })));
           await this.db.query(
             `INSERT INTO bauta.spans (trace_id, span_id, parent_id, name, service, start_at, duration_ms, status, attrs)
              SELECT trace_id, span_id, parent_id, name, service, to_timestamp(start_ms / 1000.0), duration_ms, status, attrs
@@ -427,6 +443,9 @@ export class Telemetry {
   }
 
   async flushRollups() {
+    await this.breakdown
+      ?.flush()
+      .catch((e) => this.warn(`telemetry: API breakdown not written: ${(e as Error).message}`));
     if (this.credentials.size) {
       const creds = [...this.credentials.values()];
       this.credentials.clear();

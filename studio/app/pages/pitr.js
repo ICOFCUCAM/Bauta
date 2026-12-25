@@ -17,7 +17,7 @@ const tone = (/** @type {string} */ state) =>
  */
 export async function pitrSection() {
   const d = await api.get('/admin/v1/backups/pitr');
-  const { settings, stream, slot, window: win, current, bases, recoveries, points } = d;
+  const { settings, stream, slot, window: win, current, bases, recoveries, points, objectives } = d;
   if (current || recoveries.some((/** @type {any} */ r) => r.state === 'running')) {
     setTimeout(() => {
       if (location.hash === '#/backups') refresh();
@@ -229,6 +229,7 @@ export async function pitrSection() {
       stat('Last WAL received', stream?.last_wal_at ? when(stream.last_wal_at) : '—'),
       stat('WAL kept on the server', slot.exists ? bytes(slot.retained_bytes) : '—'),
     ),
+    objectives ? measured(objectives) : null,
     h(
       'div',
       { class: 'card' },
@@ -379,6 +380,53 @@ export async function pitrSection() {
             ),
           )
         : empty('No base backups yet: the first is taken automatically once WAL streams.'),
+    ),
+  );
+}
+
+/** A duration in seconds, short: 0.4 s, 12 s, 3 min, 2.5 h. */
+const dur = (/** @type {number} */ sec) =>
+  sec < 10
+    ? `${Math.round(sec * 10) / 10} s`
+    : sec < 120
+      ? `${Math.round(sec)} s`
+      : sec < 7200
+        ? `${Math.round(sec / 60)} min`
+        : `${Math.round(sec / 360) / 10} h`;
+
+/**
+ * Measured recovery objectives (M2.4): what would be lost and how long recovery took, from the live
+ * stream and from real drills. These are measurements, not promises; see docs/operations/disaster-recovery.md.
+ */
+function measured(/** @type {any} */ o) {
+  const r = o.rto;
+  return h(
+    'section',
+    { class: 'card', 'aria-labelledby': 'pitr-objectives' },
+    h('h3', { id: 'pitr-objectives' }, 'Measured recovery objectives'),
+    h(
+      'div',
+      { class: 'stats' },
+      stat(
+        'RPO on this host (stream lag)',
+        o.rpo.local_seconds === null ? 'stream down' : dur(o.rpo.local_seconds),
+        o.rpo.local_seconds === null ? 'bad' : o.rpo.local_seconds > 60 ? 'warn' : 'good',
+      ),
+      stat(
+        'RPO if this host is lost (off-site copy age)',
+        o.rpo.offsite_seconds === null ? 'no off-site copy' : dur(o.rpo.offsite_seconds),
+        o.rpo.offsite_seconds === null ? 'warn' : '',
+      ),
+      stat(
+        r ? `RTO, last drill (median of ${r.drills}: ${dur(r.median_ms / 1000)})` : 'RTO',
+        r ? dur(r.last_ms / 1000) : 'no drill has passed',
+        r ? '' : 'warn',
+      ),
+    ),
+    h(
+      'p',
+      { class: 'fine' },
+      'RTO is the time a drill took from base backup to a running recovered server; a real restore adds moving traffic to it. See docs/operations/disaster-recovery.md.',
     ),
   );
 }

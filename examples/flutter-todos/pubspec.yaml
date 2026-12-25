@@ -1,0 +1,17 @@
+name: flutter_todos
+description: A Flutter todo list on Bauta.
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  bauta:
+    path: ../../clients/dart
+  todos_core:
+    path: packages/todos_core
+
+flutter:
+  uses-material-design: true

@@ -28,6 +28,8 @@ export type CoordinationMessage =
   | { type: 'project_webhooks' }
   | { type: 'session_revoked'; id: string }
   | { type: 'settings' }
+  /** The database schema changed: every server reloads its schema cache. */
+  | { type: 'schema' }
   /** Restrictions from OPALAVA decisions changed: every server reloads them. */
   | { type: 'opalava' }
   /** Settings → General: every server restarts (each at its own moment). */

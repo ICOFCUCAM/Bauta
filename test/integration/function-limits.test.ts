@@ -105,6 +105,36 @@ test('ordinary runs record their CPU time; the server default applies without cp
   );
 });
 
+test('each run records the peak memory of its processes; stats split cold from warm and report memory (M3.5)', async () => {
+  // Holds 80 MB of touched memory for 600 ms: long enough for several CPU/memory readings.
+  const src = `Deno.serve(async () => {
+    const b = new Uint8Array(80 * 1024 * 1024); for (let i = 0; i < b.length; i += 4096) b[i] = 1;
+    await new Promise((r) => setTimeout(r, 600));
+    return new Response(String(b[4096]));
+  });`;
+  const d = await deploy('hog', { source: src, memory_mb: 256, timeout_ms: 20_000 });
+  assert.equal(d.statusCode, 200, d.body);
+  assert.equal((await call('hog')).statusCode, 200);
+  const [log] = await logsFor('hog');
+  assert.equal(log.status, 200);
+  assert.equal(typeof log.memory_kb, 'number', JSON.stringify(log));
+  // At least the 80 MB it touched (the runtime itself adds tens of MB).
+  assert.ok(log.memory_kb >= 80 * 1024, `memory_kb ${log.memory_kb}`);
+  assert.ok(log.memory_kb < 256 * 1024 * 2, `memory_kb ${log.memory_kb}`);
+  const light = await logsFor('light');
+  assert.ok(light[0].memory_kb > 0 && light[0].memory_kb < log.memory_kb, `light ${light[0].memory_kb}`);
+
+  const st = (await get('/admin/v1/functions/hog/stats')).json();
+  assert.equal(st.totals.invocations, 1);
+  assert.equal(st.totals.max_memory_kb, log.memory_kb);
+  assert.equal(st.totals.avg_memory_kb, log.memory_kb);
+  // Without warm instances every run starts its process: cold, and no warm figure.
+  assert.equal(log.cold_start, true);
+  assert.equal(typeof st.totals.p95_cold_ms, 'number');
+  assert.equal(st.totals.p95_warm_ms, null);
+  assert.ok(st.series.some((x: { max_memory_kb: number | null }) => x.max_memory_kb === log.memory_kb));
+});
+
 test('a function over its per-minute CPU budget is stopped, then refused with 429 until the minute is over', async () => {
   const d = await deploy('budget', { source: busy(3000), cpu_ms: 10_000, cpu_ms_per_minute: 300, timeout_ms: 20_000 });
   assert.equal(d.statusCode, 200, d.body);
@@ -143,12 +173,38 @@ test('egress "none": the function cannot reach any outside host, only this proje
 
   // Its own project's API is still reachable.
   const self = await deploy('sealed-self', {
-    source: fetcher(`${s.ctx.cfg.auth.externalUrl}/admin/v1/functions/nope`),
+    source: fetcher(`${s.ctx.cfg.auth.externalUrl}/rest/v1/`),
     egress: 'none',
   });
   assert.equal(self.statusCode, 200, self.body);
   const rs = await call('sealed-self');
   assert.notEqual(rs.statusCode, 599, rs.body);
+});
+
+test('a function cannot reach the management API or MCP, however the path is written, even with the service key', async () => {
+  const base = s.ctx.cfg.auth.externalUrl;
+  for (const [i, path] of [
+    '/admin/v1/members',
+    '/%61dmin/v1/tokens',
+    '//admin/v1/sql',
+    '/ADMIN/v1/keys',
+    '/mcp',
+  ].entries()) {
+    const d = await deploy(`mgmt-${i}`, {
+      source: `Deno.serve(async () => {
+        try {
+          const key = Deno.env.get('BAUTA_SERVICE_ROLE_KEY') ?? '';
+          const r = await fetch('${base}${path}', { headers: { apikey: key, authorization: 'Bearer ' + key } });
+          return new Response(await r.text(), { status: r.status });
+        } catch (e) { return new Response(String(e), { status: 599 }); }
+      });`,
+      service_key: true,
+    });
+    assert.equal(d.statusCode, 200, d.body);
+    const r = await call(`mgmt-${i}`);
+    assert.equal(r.statusCode, 599, `${path}: ${r.body}`);
+    assert.match(r.body, /management API/, path);
+  }
 });
 
 test('egress "allow_list": listed hosts work, every other host is blocked', async () => {

@@ -49,7 +49,7 @@ The invitee opens the link, chooses a name and a password (the project's passwor
 
 ### Custom roles
 
-Besides the built-in roles, owners and admins can build roles from the permission list (Studio → Access → **Custom roles**, or `GET/POST /admin/v1/roles`, `PATCH/DELETE /admin/v1/roles/:name`). A custom role is assigned to members, and offered when inviting, like a built-in one; its members' tokens are capped by it in the same way. It cannot hold `access:manage`, `licence:manage` or `sql:write` (any SQL runs as the database owner, which could change the members table itself), so it never lets its members widen their own access; `sql:read` is allowed. Changing a role applies to its members at once on this server and within 30 seconds on the others; a role that members have can't be deleted. Its name is 3 to 31 lowercase letters, digits or `_`. Every change is audited (`role.create`, `role.update`, `role.delete`).
+Besides the built-in roles, owners and admins can build roles from the permission list (Studio → Access → **Custom roles**, or `GET/POST /admin/v1/roles`, `PATCH/DELETE /admin/v1/roles/:name`). A custom role is assigned to members, and offered when inviting, like a built-in one; its members' tokens are capped by it in the same way. It cannot hold `access:manage`, `licence:manage`, `sql:owner` (SQL as the database owner, which could change the members table itself) or `functions:privileged` (function code that gets the service key), so it never lets its members widen their own access; `sql:read` and `sql:write` (which run as the restricted SQL role) are allowed. Changing a role applies to its members at once on this server and within 30 seconds on the others; a role that members have can't be deleted. Its name is 3 to 31 lowercase letters, digits or `_`. Every change is audited (`role.create`, `role.update`, `role.delete`).
 
 ### Members API
 
@@ -82,13 +82,30 @@ The service key can do anything, never expires, and the audit log can only call 
 
 Keep the service key for emergencies and server-side code that truly needs everything.
 
+## Provisioning (SCIM)
+
+An identity provider (Okta, Entra ID, OneLogin, JumpCloud…) can keep Bauta's people in step with its directory over SCIM 2.0 (RFC 7643 and 7644). There are two bases, each with its own tokens:
+
+| Base             | Provisions                         | Groups become                                                              |
+| ---------------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| `/scim/v2`       | The project's users (`auth.users`) | `app_metadata.groups`: in every access token, so RLS policies can use them |
+| `/admin/scim/v2` | Studio members                     | A role, through the mappings an owner sets in Studio                       |
+
+In Studio, **Members and roles → Provisioning (SCIM) → New SCIM token**. Give the provider the base URL and the token (`bauta_scim_…`, shown once, kept only as a hash). A token works on its own base only, and revoking it stops provisioning at once.
+
+- **Users and Groups:** list (with `filter=userName eq "…"`, `externalId eq "…"` or, for groups, `displayName eq "…"`, and `startIndex`/`count` paging), get, create, replace (PUT), change (PATCH, including the filtered `members[value eq "…"]` path) and delete. `ServiceProviderConfig`, `ResourceTypes` and `Schemas` describe what is supported. Bulk operations, sorting, ETags and password changes are not.
+- **Deactivating** (`active: false`) a user bans them for good and ends their sessions everywhere; activating lifts only that ban, never one an administrator set for a while. A member is disabled and their Studio sessions end.
+- **Members** the provider creates are invited until their first single sign-on (see [Team access](studio.md)), then active. Their role comes from **Member roles from groups**: one line per group, `group, role, precedence`. The lowest precedence among a member's groups wins; `*` is the role of a member in no mapped group (read only when unset). A change of role ends the member's sessions. The provider never chooses a role directly.
+- **Owners** are never set, changed, disabled or removed by SCIM: a group can't map to owner, and changing an owner over SCIM is refused (403). Owners are chosen in Studio.
+- Every change is in the audit log (`scim.users.*`, `scim.members.*`, `scim.token.*`, `scim.role_mappings.update`).
+
 ## Privileged access
 
 Studio → **Privileged access** (`#/privileged`). Three controls for the operations that are hard to undo; every step is in the tamper-evident audit log (`privileged.*` actions).
 
 ### Protected operations (two-person rule)
 
-Owners and admins choose which operations need a second person: restoring a backup, point-in-time restore and recovery, dropping the PITR slot, database failover, a PostgreSQL major upgrade, changing the database password, re-sealing secrets, activating or revoking a signing key, rotating an API key, changing a member's role or status, removing a member, resetting a member's two-factor, rotating the OPALAVA or evidence key, and purging a queue (`GET /admin/v1/privileged/policy` lists them). Protection needs at least two active owners or admins.
+Owners and admins choose which operations need a second person: restoring a backup, point-in-time restore and recovery, dropping the PITR slot, database failover, a PostgreSQL major upgrade, changing the database password, re-sealing secrets, activating or revoking a signing key, rotating an API key, changing a member's role or status, removing a member, resetting a member's two-factor, rotating the OPALAVA or evidence key, and purging a queue (`GET /admin/v1/privileged/policy` lists them). Protection needs at least two active owners or admins. In production (`NODE_ENV=production`) Bauta turns protection on once, by itself, as soon as there are two: for restores and point-in-time recovery, dropping the PITR slot, failover, major upgrades, changing or removing members and resetting their two-factor, SQL on `bauta.*`, erasing a user, releasing the legal hold, full-access tokens and revoking a signing key. If the policy was already set by hand, it is left as it is; what you remove afterwards stays removed.
 
 A protected operation is refused with **428** `approval_required` until another owner or admin approves it:
 
@@ -104,7 +121,7 @@ A member asks for a higher role (admin, developer, security, read-only or billin
 
 ### Break-glass
 
-In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (`POST /admin/v1/privileged/break-glass {"reason":"...","minutes":30}`). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a `security.break_glass` error is written to the logs (alert rules can page on it), and every operation used under it is audited as `privileged.break_glass_used`. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals.
+In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (`POST /admin/v1/privileged/break-glass {"reason":"...","minutes":30}`). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a `security.break_glass` error is written to the logs (alert rules can page on it), and every operation used under it is audited as `privileged.break_glass_used`. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals. In production, a break-glass opened with the service key is also what lets the key be used from a browser, Studio included (see [Studio security](studio.md#security)); it can be started from the browser, and it ends early with `POST /admin/v1/privileged/requests/:id/end`.
 
 ## Organisation
 
@@ -165,26 +182,28 @@ When a token calls an Edge Function (for example from Studio's test panel), the 
 
 ## Permissions
 
-| Permission                                           | Allows                                                                                                                                            |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `project:read`                                       | Overview, schema, generated types, the public anon key; database tools that only read (snapshot, diff, checks, objects, size, statistics)         |
-| `sql:read` / `sql:write`                             | Read-only SQL, connections and Explain / any SQL as the database owner, previews, Explain Analyze, maintenance, cancelling connections, rollbacks |
-| `data:read` / `data:write`                           | REST API on every table, bypassing RLS (the table editor)                                                                                         |
-| `users:read` / `users:write`                         | List and view / create, change, ban and delete users                                                                                              |
-| `storage:read` / `storage:write`                     | List and download / upload, move, delete files and manage buckets                                                                                 |
-| `storage:quarantine`                                 | Quarantined uploads: list and inspect their metadata, release them into their bucket or delete them                                               |
-| `functions:read` / `functions:write`                 | View / deploy, configure, invoke and delete Edge Functions                                                                                        |
-| `functions:secrets`                                  | Project secrets for Edge Functions                                                                                                                |
-| `webhooks:read` / `webhooks:write`                   | Database webhooks                                                                                                                                 |
-| `security:read` / `security:write`                   | Threat report, events, audit / IP blocks, rules, rule feed                                                                                        |
-| `audit:read`                                         | The admin audit log: search, saved searches, verify                                                                                               |
-| `audit:export`                                       | Export the audit log and download its archives (every export is audited)                                                                          |
-| `backups:read` / `backups:write` / `backups:restore` | View / take, test and delete backups, restore points and drills / restore and recover                                                             |
-| `metrics:read`                                       | Prometheus metrics; observability dashboards, health, usage, alert rules (read)                                                                   |
-| `logs:read`                                          | Search and export logs and traces, and storage download records (they contain user ids and IP addresses)                                          |
-| `alerts:write`                                       | Alert rules, alert channels and log drains                                                                                                        |
-| `realtime:broadcast`                                 | Server-side broadcasts                                                                                                                            |
-| `access:manage`                                      | Access tokens                                                                                                                                     |
+| Permission                                           | Allows                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project:read`                                       | Overview, schema, generated types, the public anon key; database tools that only read (snapshot, diff, checks, objects, size, statistics)                                                                                   |
+| `sql:read` / `sql:write`                             | Read-only SQL, connections and Explain / SQL that changes app tables and schemas, run as the [restricted SQL role](deployment.md#the-sql-role-for-developers)                                                               |
+| `sql:owner`                                          | Any SQL as the database owner; migrations, previews, Explain Analyze, maintenance, cancelling connections, rollbacks, database objects, cron jobs, branches, wrappers, pipelines and replicas. Owners and admins only       |
+| `data:read` / `data:write`                           | REST API on every table, bypassing RLS (the table editor)                                                                                                                                                                   |
+| `users:read` / `users:write`                         | List and view / create, change, ban and delete users                                                                                                                                                                        |
+| `storage:read` / `storage:write`                     | List and download / upload, move, delete files and manage buckets                                                                                                                                                           |
+| `storage:quarantine`                                 | Quarantined uploads: list and inspect their metadata, release them into their bucket or delete them                                                                                                                         |
+| `functions:read` / `functions:write`                 | View / deploy, configure, invoke and delete Edge Functions                                                                                                                                                                  |
+| `functions:privileged`                               | Deploy or change functions that run with the service key (`service_key: true`): a new deploy, new code, a rollback, a preview or its promotion. Owners and admins only, since such code can do anything the service key can |
+| `functions:secrets`                                  | Project secrets for Edge Functions                                                                                                                                                                                          |
+| `webhooks:read` / `webhooks:write`                   | Database webhooks                                                                                                                                                                                                           |
+| `security:read` / `security:write`                   | Threat report, events, audit / IP blocks, rules, rule feed                                                                                                                                                                  |
+| `audit:read`                                         | The admin audit log: search, saved searches, verify                                                                                                                                                                         |
+| `audit:export`                                       | Export the audit log and download its archives (every export is audited)                                                                                                                                                    |
+| `backups:read` / `backups:write` / `backups:restore` | View / take, test and delete backups, restore points and drills / restore and recover                                                                                                                                       |
+| `metrics:read`                                       | Prometheus metrics; observability dashboards, health, usage, alert rules (read)                                                                                                                                             |
+| `logs:read`                                          | Search and export logs and traces, and storage download records (they contain user ids and IP addresses)                                                                                                                    |
+| `alerts:write`                                       | Alert rules, alert channels and log drains                                                                                                                                                                                  |
+| `realtime:broadcast`                                 | Server-side broadcasts                                                                                                                                                                                                      |
+| `access:manage`                                      | Access tokens                                                                                                                                                                                                               |
 
 No permission reveals the service key: a token that could read it could do anything. Get it on the server with `node dist/keys.js` (in a checkout, `npm run keys`).
 

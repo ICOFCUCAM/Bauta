@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { isAdminToken } from '../admin/access.js';
-import { SecretBox } from '../auth/mfa.js';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { parseRange } from '../observability/analytics.js';
@@ -16,6 +15,8 @@ import {
   type FunctionSocket,
   type InvokeOutcome,
 } from './runtime.js';
+import { FunctionSecretBox } from './secret-key.js';
+import { retryFields } from './retry.js';
 import { FunctionScheduler, type ScheduleRow } from './scheduler.js';
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
@@ -94,6 +95,21 @@ export function parseFunctionDeploy(name: string, b: Record<string, unknown>, ex
  *   Manage:  /admin/v1/functions, /admin/v1/function-secrets, schedules (service key)
  * Returns the scheduler (not started) so the server can start and stop it.
  */
+/**
+ * Code that runs with the service key can do anything the service key can, so deploying it (a new
+ * deploy, new code for such a function, a rollback, a preview or its promotion) needs
+ * functions:privileged, which only owners and admins have (M1.13, D-4). A raw service_role JWT has
+ * no admin actor: it is the service key itself.
+ */
+function requirePrivileged(req: import('fastify').FastifyRequest, fn: { service_key: boolean }) {
+  if (fn.service_key && req.adminActor && !req.adminActor.permissions.has('functions:privileged'))
+    throw new ApiError(
+      403,
+      'Functions that run with the service key need the functions:privileged permission (owners and admins)',
+      'insufficient_permission',
+    );
+}
+
 export function functionRoutes(
   app: FastifyInstance,
   ctx: Ctx,
@@ -102,7 +118,7 @@ export function functionRoutes(
   nodeId?: string,
 ): FunctionScheduler {
   const { db } = ctx;
-  const box = new SecretBox(ctx.cfg.jwtSecret, 'function-secret-encryption');
+  const box = new FunctionSecretBox(ctx.cfg);
 
   const cleanup = setInterval(
     () =>
@@ -142,6 +158,7 @@ export function functionRoutes(
     const warm = runtime.warmStats();
     return {
       available: runtime.available,
+      sandbox: runtime.sandbox.state,
       functions: rows.map((r) => ({ ...publicFn(r), warm_now: warm[r.name] ?? 0 })),
     };
   });
@@ -223,6 +240,7 @@ export function functionRoutes(
     const b = (req.body ?? {}) as Record<string, unknown>;
     const existing = await getFn(name);
     const fn = parseFunctionDeploy(name, b, existing);
+    requirePrivileged(req, fn);
     // Fails the deploy on syntax errors, unavailable imports, or dependencies that don't match a lockfile.
     const lockfile = await runtime.prepare(fn);
     const { rows } = await db.query(
@@ -295,7 +313,13 @@ export function functionRoutes(
                 max(duration_ms) FILTER (WHERE status <> 101) AS max_ms,
                 coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms,
                 round(percentile_cont(0.95) WITHIN GROUP (ORDER BY cpu_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_cpu_ms,
-                count(*) FILTER (WHERE status = ${CPU_LIMIT_STATUS} OR error LIKE 'CPU %')::int AS cpu_limited
+                count(*) FILTER (WHERE status = ${CPU_LIMIT_STATUS} OR error LIKE 'CPU %')::int AS cpu_limited,
+                -- Memory per invocation, and cold against warm (M3.5).
+                round(avg(memory_kb))::int AS avg_memory_kb, max(memory_kb) AS max_memory_kb,
+                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE cold_start AND status <> 101)::numeric, 1) AS p95_cold_ms,
+                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE NOT cold_start AND status <> 101)::numeric, 1) AS p95_warm_ms,
+                round(avg(duration_ms) FILTER (WHERE cold_start AND status <> 101)::numeric, 1) AS avg_cold_ms,
+                round(avg(duration_ms) FILTER (WHERE NOT cold_start AND status <> 101)::numeric, 1) AS avg_warm_ms
            FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 AND ($4::text IS NULL OR node = $4)`,
         [name, r.from, r.to, node],
       ),
@@ -304,7 +328,7 @@ export function functionRoutes(
                 count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors,
                 count(*) FILTER (WHERE cold_start)::int AS cold_starts,
                 round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_ms,
-                coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms
+                coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms, max(memory_kb) AS max_memory_kb
            FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 AND ($5::text IS NULL OR node = $5)
           GROUP BY 1 ORDER BY 1`,
         [name, r.from, r.to, r.step, node],
@@ -336,6 +360,7 @@ export function functionRoutes(
         cold_starts: x?.cold_starts ?? 0,
         p95_ms: x?.p95_ms === null || x?.p95_ms === undefined ? null : Number(x.p95_ms),
         cpu_ms: Number(x?.cpu_ms ?? 0),
+        max_memory_kb: x?.max_memory_kb ?? null,
       });
     }
     const t = totals.rows[0];
@@ -347,6 +372,12 @@ export function functionRoutes(
         p95_ms: t.p95_ms === null ? null : Number(t.p95_ms),
         cpu_ms: Number(t.cpu_ms),
         p95_cpu_ms: t.p95_cpu_ms === null ? null : Number(t.p95_cpu_ms),
+        ...Object.fromEntries(
+          ['p95_cold_ms', 'p95_warm_ms', 'avg_cold_ms', 'avg_warm_ms'].map((k) => [
+            k,
+            t[k] === null ? null : Number(t[k]),
+          ]),
+        ),
       },
       series: points,
       statuses: statuses.rows,
@@ -444,6 +475,8 @@ export function functionRoutes(
     }
     const b = (req.body ?? {}) as { value?: unknown; description?: unknown; functions?: unknown };
     const current = (await db.query(`SELECT * FROM bauta.function_secrets WHERE name = $1`, [name])).rows[0];
+    if (!current && (await db.query(`SELECT 1 FROM bauta.function_variables WHERE name = $1`, [name])).rowCount)
+      throw new ApiError(409, `${name} is a plain variable; delete it first, or pick another name`, 'name_taken');
     if (b.value === undefined && !current) throw new ApiError(400, 'value is required for a new secret');
     if (b.value !== undefined && (typeof b.value !== 'string' || b.value.length > 16_384))
       throw new ApiError(400, 'value must be a string up to 16 KB');
@@ -514,6 +547,53 @@ export function functionRoutes(
     return { name, version: current.version + 1, restored: version };
   });
 
+  // ------------------------------------------------------------------ plain variables (M6.12)
+  // Configuration that is not secret: stored and returned in clear. Secrets stay write-only.
+
+  app.get('/admin/v1/function-variables', async (req) => {
+    await requireService(ctx, req);
+    return (
+      await db.query(
+        `SELECT name, value, description, functions, created_at, updated_at FROM bauta.function_variables ORDER BY name`,
+      )
+    ).rows;
+  });
+
+  app.put('/admin/v1/function-variables/:name', async (req) => {
+    const admin = await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    if (!SECRET_RE.test(name) || /^(BAUTA_|DENO_)/.test(name))
+      throw new ApiError(400, 'Variable names: A-Z, 0-9 and _; BAUTA_ and DENO_ prefixes are reserved');
+    const b = (req.body ?? {}) as { value?: unknown; description?: unknown; functions?: unknown };
+    if (typeof b.value !== 'string' || b.value.length > 16_384)
+      throw new ApiError(400, 'value must be a string up to 16 KB');
+    if (b.description !== undefined && typeof b.description !== 'string')
+      throw new ApiError(400, 'description must be a string');
+    const scope = parseScope(b.functions);
+    if ((await db.query(`SELECT 1 FROM bauta.function_secrets WHERE name = $1`, [name])).rowCount)
+      throw new ApiError(409, `${name} is a secret; delete the secret first, or pick another name`, 'name_taken');
+    const row = (
+      await db.query(
+        `INSERT INTO bauta.function_variables (name, value, description, functions) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, description = EXCLUDED.description,
+                                          functions = EXCLUDED.functions, updated_at = now()
+         RETURNING name, value, description, functions, created_at, updated_at`,
+        [name, b.value, String(b.description ?? '').slice(0, 300), scope],
+      )
+    ).rows[0];
+    await audit(ctx, req, admin, 'function_variable.set', name, { functions: scope });
+    return row;
+  });
+
+  app.delete('/admin/v1/function-variables/:name', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    const r = await db.query(`DELETE FROM bauta.function_variables WHERE name = $1`, [name]);
+    if (!r.rowCount) throw new ApiError(404, 'No such variable');
+    await audit(ctx, req, admin, 'function_variable.delete', name);
+    return reply.code(204).send();
+  });
+
   app.delete('/admin/v1/function-secrets/:name', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const name = (req.params as { name: string }).name;
@@ -572,6 +652,8 @@ export function functionRoutes(
     if (!existing) throw new ApiError(404, 'Deploy the function once before previewing changes', 'function_not_found');
     const b = (req.body ?? {}) as Record<string, unknown>;
     const fn = parseFunctionDeploy(name, b, existing);
+    // A preview runs new code with the function's settings, the service key included.
+    requirePrivileged(req, fn);
     const hours = b.expires_in_hours === undefined ? 24 : Number(b.expires_in_hours);
     if (!Number.isInteger(hours) || hours < 1 || hours > 168)
       throw new ApiError(400, 'expires_in_hours must be 1 to 168');
@@ -832,6 +914,7 @@ export function functionRoutes(
       out.body = JSON.stringify(b.body);
     }
     if (b.enabled !== undefined) out.enabled = b.enabled !== false;
+    retryFields(b, out);
     return out;
   };
 
@@ -851,9 +934,19 @@ export function functionRoutes(
     const v = scheduleBody((req.body ?? {}) as Record<string, unknown>);
     try {
       const { rows } = await db.query(
-        `INSERT INTO bauta.function_schedules (function, name, cron, method, body, enabled, next_run_at)
-         VALUES ($1, $2, $3, coalesce($4, 'POST'), $5::jsonb, coalesce($6, true), $7) RETURNING *`,
-        [fnName, v.name, v.cron, v.method ?? null, v.body ?? null, v.enabled ?? null, v.next_run_at],
+        `INSERT INTO bauta.function_schedules (function, name, cron, method, body, enabled, next_run_at, max_retries, retry_backoff_sec)
+         VALUES ($1, $2, $3, coalesce($4, 'POST'), $5::jsonb, coalesce($6, true), $7, coalesce($8, 0), coalesce($9, 30)) RETURNING *`,
+        [
+          fnName,
+          v.name,
+          v.cron,
+          v.method ?? null,
+          v.body ?? null,
+          v.enabled ?? null,
+          v.next_run_at,
+          v.max_retries ?? null,
+          v.retry_backoff_sec ?? null,
+        ],
       );
       await audit(ctx, req, admin, 'function.schedule.create', `${fnName}/${String(v.name)}`, { cron: v.cron });
       return reply.code(201).send(rows[0]);
@@ -902,7 +995,7 @@ export function functionRoutes(
     await requireService(ctx, req);
     const s = await getSchedule((req.params as { id: string }).id);
     const { rows } = await db.query(
-      `SELECT id, started_at, finished_at, status, error, duration_ms FROM bauta.function_schedule_runs
+      `SELECT id, started_at, finished_at, status, error, duration_ms, attempt, occurrence_at, trigger FROM bauta.function_schedule_runs
         WHERE schedule_id = $1 ORDER BY id DESC LIMIT 200`,
       [s.id],
     );
@@ -918,8 +1011,8 @@ export function functionRoutes(
     const r = await runSchedule(s, req.id);
     await db
       .query(
-        `INSERT INTO bauta.function_schedule_runs (schedule_id, finished_at, status, error, duration_ms)
-         VALUES ($1, now(), $2, $3, $4)`,
+        `INSERT INTO bauta.function_schedule_runs (schedule_id, finished_at, status, error, duration_ms, trigger)
+         VALUES ($1, now(), $2, $3, $4, 'manual')`,
         [s.id, r.status, r.error?.slice(0, 2000) ?? null, Math.round(performance.now() - started)],
       )
       .catch(() => {});
@@ -946,9 +1039,13 @@ export function functionRoutes(
       env.BAUTA_SERVICE_ROLE_KEY = legacy ? await ctx.jwt.serviceKey : keys!.secret;
       if (keys) env.BAUTA_SECRET_KEY = keys.secret;
     }
+    // Plain variables first; a secret never shares a name with one (the API refuses it both ways).
+    const vars = (await db.query(`SELECT name, value, functions FROM bauta.function_variables`)).rows;
+    for (const v of vars) if (!v.functions || v.functions.includes(fn.name)) env[v.name] = v.value;
     const given: string[] = [];
     const all = (await db.query(`SELECT name, value_enc, functions FROM bauta.function_secrets`)).rows;
-    runtime.secretNames = new Set(all.map((s) => s.name as string));
+    // Every name may be read, so one that is not given to this function reads as unset, not as an error.
+    runtime.secretNames = new Set([...all.map((s) => s.name as string), ...vars.map((v) => v.name as string)]);
     for (const s of all) {
       // A secret limited to some functions is invisible to the others.
       if (s.functions && !s.functions.includes(fn.name)) continue;
@@ -1001,6 +1098,19 @@ export function functionRoutes(
         egress: o.egress.length,
       },
     });
+    // A function that threw (or failed to load, or ran out of time) is tracked as an error; one that
+    // answered 500 by itself is not.
+    if (o.error)
+      ctx.errors?.capture({
+        source: 'function',
+        message: o.error,
+        stack: o.stack ?? null,
+        service: fn.name,
+        route: `${entry.method} ${entry.path.split('?')[0].slice(0, 200)}`,
+        trace_id: entry.trace?.traceId ?? null,
+        request_id: entry.requestId,
+        release: `v${fn.version}`,
+      });
     if (entry.trace)
       ctx.telemetry?.addDetachedSpan(entry.trace.traceId, {
         span_id: entry.trace.spanId,
@@ -1021,8 +1131,8 @@ export function functionRoutes(
     void db
       .query(
         `INSERT INTO bauta.function_logs
-           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id, cpu_ms, node)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id, cpu_ms, node, memory_kb)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
         [
           fn.name,
           fn.version,
@@ -1039,6 +1149,7 @@ export function functionRoutes(
           entry.trace?.traceId ?? null,
           o.cpuMs,
           nodeId ?? null,
+          o.memoryKb ?? null,
         ],
       )
       .catch((e) => ctx.log.warn({ err: e }, 'failed to write function log'));
@@ -1057,6 +1168,10 @@ export function functionRoutes(
         headers: [
           ['user-agent', 'Bauta-Scheduler'],
           ['x-bauta-schedule', s.name],
+          // Every attempt of one occurrence carries the same key (M2.7), so a function can skip work
+          // an earlier attempt already did.
+          ['idempotency-key', s.idempotency_key ?? `${s.id}:manual:${requestId}`],
+          ['x-bauta-attempt', String(s.attempt ?? 1)],
           ...(hasBody ? ([['content-type', 'application/json']] as [string, string][]) : []),
         ],
         body: hasBody ? Buffer.from(JSON.stringify(s.body)) : undefined,

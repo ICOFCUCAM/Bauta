@@ -71,7 +71,7 @@ async function install() {
 
 export async function stripeSyncPage() {
   const st = await api.get('/admin/v1/integrations/stripe-sync');
-  const write = api.can('sql:write');
+  const write = api.can('sql:owner');
   const back = h('p', null, h('a', { href: '#/integrations' }, '← Integrations'));
   if (!st.installed)
     return h(

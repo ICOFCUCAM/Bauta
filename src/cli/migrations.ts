@@ -86,7 +86,9 @@ export async function listMigrationStatus(io: Io, t: Target, p: Project) {
   io.out('');
   io.out(
     problems
-      ? red(`${problems} problem${problems > 1 ? 's' : ''}: the database and ${DIR}/migrations disagree.`)
+      ? red(
+          `${problems} problem${problems > 1 ? 's' : ''}: the database and ${path.relative(p.root, p.migrationsDir) || p.migrationsDir} disagree.`,
+        )
       : pending
         ? yellow(`${pending} pending: apply with \`bauta migration up${t.kind === 'remote' ? ' --remote' : ''}\`.`)
         : green('Up to date.'),
@@ -95,7 +97,12 @@ export async function listMigrationStatus(io: Io, t: Target, p: Project) {
 }
 
 /** Apply pending migrations to the target, or prove they apply (dry run, rolled back). */
-export async function migrateUp(io: Io, t: Target, p: Project, opts: { dryRun?: boolean; allowDanger?: boolean }) {
+export async function migrateUp(
+  io: Io,
+  t: Target,
+  p: Project,
+  opts: { dryRun?: boolean; allowDanger?: boolean; failOnBreaking?: boolean },
+) {
   const files = (await localFiles(p)) as (MigrationFile & { down?: string })[];
   if (!files.length) return io.out(dim('No migrations.'));
   let r: {
@@ -103,6 +110,12 @@ export async function migrateUp(io: Io, t: Target, p: Project, opts: { dryRun?: 
     would_apply: string[];
     unchanged: number;
     pending?: { name: string; risk: string; warnings: string[] }[];
+    api_impact?: {
+      breaking: number;
+      types: number;
+      additions: number;
+      changes: { level: string; object: string; message: string }[];
+    };
   };
   try {
     r = await t.request('POST', '/admin/v1/migrations', {
@@ -126,6 +139,21 @@ export async function migrateUp(io: Io, t: Target, p: Project, opts: { dryRun?: 
       io.out(green(`These ${r.would_apply.length} migrations apply cleanly on ${t.kind} (checked, then rolled back):`));
       for (const n of r.would_apply) io.out(`  ${n}`);
     }
+    // What the pending migrations do to REST, GraphQL and RPC clients (M6.1).
+    const impact = r.api_impact;
+    if (impact && impact.changes.length) {
+      io.out(
+        `API impact: ${impact.breaking} breaking, ${impact.types} changing generated types, ${impact.additions} added`,
+      );
+      for (const c of impact.changes) {
+        const mark = c.level === 'breaking' ? red('✗') : c.level === 'types' ? yellow('~') : green('+');
+        io.out(`  ${mark} ${c.object}: ${c.message}`);
+      }
+    }
+    if (opts.failOnBreaking && impact?.breaking)
+      throw new CliError(
+        `These migrations break API clients (${impact.breaking} breaking change${impact.breaking === 1 ? '' : 's'} above). Ship a compatible change first, or run with --allow-breaking once clients are ready.`,
+      );
     return r;
   }
   if (!r.applied.length) io.out(green(`Up to date on ${t.kind} (${r.unchanged} applied).`));

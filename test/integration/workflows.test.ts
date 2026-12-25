@@ -192,6 +192,42 @@ test('queue messages each start a run and are deleted once it finishes; checks o
   assert.equal((await s.ctx.db.query(`SELECT * FROM pgmq.read('inbox', 0, 10)`)).rowCount, 0);
   assert.equal(Number((await s.ctx.db.query(`SELECT * FROM pgmq.metrics('inbox')`)).rows[0].queue_length), 0);
 
+  // A message whose run fails for good moves to the dead-letter queue, with what went wrong.
+  await s.ctx.db.query(`SELECT pgmq.create('orders_in'); SELECT pgmq.send('orders_in', '{"order": 7}')`);
+  const failing = await call('POST', '/admin/v1/workflows', {
+    name: 'from-orders',
+    trigger: { type: 'queue', queue: 'orders_in' },
+    max_attempts: 2,
+    steps: [{ name: 'store', type: 'sql', query: `SELECT 1 / 0` }],
+  });
+  assert.equal(failing.statusCode, 201, failing.body);
+  assert.equal(failing.json().trigger.dead_letter_queue, 'orders_in_dlq');
+  await engine.tick();
+  const run = (await s.ctx.db.query(`SELECT id FROM bauta.workflow_runs WHERE workflow_id = $1`, [failing.json().id]))
+    .rows[0];
+  assert.equal((await settle(run.id)).status, 'failed');
+  assert.equal((await s.ctx.db.query(`SELECT * FROM pgmq.read('orders_in', 0, 10)`)).rowCount, 0);
+  const dead = (await s.ctx.db.query(`SELECT message FROM pgmq.read('orders_in_dlq', 0, 10)`)).rows;
+  assert.equal(dead.length, 1);
+  assert.deepEqual(dead[0].message.message, { order: 7 });
+  assert.equal(dead[0].message.workflow, 'from-orders');
+  assert.equal(dead[0].message.run_id, run.id);
+  assert.match(dead[0].message.error, /store: .*division by zero/);
+  // Turned off, a failed message is deleted as before; a dead-letter queue can't be the queue itself.
+  const off = await call('POST', '/admin/v1/workflows', {
+    name: 'no-dlq',
+    trigger: { type: 'queue', queue: 'orders_in', dead_letter_queue: false },
+    steps: [{ type: 'sql', query: 'SELECT 1' }],
+  });
+  assert.equal(off.json().trigger.dead_letter_queue, null);
+  await call('DELETE', `/admin/v1/workflows/${off.json().id}`);
+  const same = await call('POST', '/admin/v1/workflows', {
+    name: 'same-dlq',
+    trigger: { type: 'queue', queue: 'orders_in', dead_letter_queue: 'orders_in' },
+    steps: [{ type: 'sql', query: 'SELECT 1' }],
+  });
+  assert.equal(same.statusCode, 400);
+
   const bad = [
     { trigger: { type: 'schedule', cron: 'nope' }, steps: [{ type: 'sql', query: 'SELECT 1' }] },
     {
@@ -258,6 +294,45 @@ test('a function step calls the Edge Function with the context and passes its JS
   assert.deepEqual(done.steps[0].output, { doubled: 42 });
   const row = (await s.ctx.db.query(`SELECT payload FROM public.audit_trail WHERE note = 'double'`)).rows[0];
   assert.deepEqual(row.payload, { doubled: 42 });
+});
+
+test('a retried function step gets the same idempotency key as its first attempt (M2.7)', async (t) => {
+  const dep = await call('PUT', '/admin/v1/functions/once', {
+    source: `export default async (req) => {
+      const c = await req.json();
+      console.log('key', c.run.attempt, req.headers.get('idempotency-key'));
+      return c.run.attempt < 2 ? new Response('busy', { status: 503 }) : Response.json({ ok: true });
+    }`,
+  });
+  if (dep.statusCode >= 500) return t.skip(`functions are not available here: ${dep.body}`);
+  const made = await call('POST', '/admin/v1/workflows', {
+    name: 'once-only',
+    trigger: { type: 'manual' },
+    max_attempts: 2,
+    steps: [{ name: 'charge', type: 'function', function: 'once' }],
+  });
+  assert.equal(made.statusCode, 201, made.body);
+  const run = json(await call('POST', '/admin/v1/workflows/once-only/run', {}));
+  // The first attempt fails; skip the backoff so the second runs now.
+  for (let i = 0; i < 100; i++) {
+    const r = json(await call('GET', `/admin/v1/workflows/runs/${run.id}`));
+    if (r.status === 'pending' && r.attempt === 1) break;
+    await (s as unknown as { workflows: { tick(): Promise<number> } }).workflows.tick();
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  await s.ctx.db.query(`UPDATE bauta.workflow_runs SET available_at = now() WHERE id = $1`, [run.id]);
+  const done = await settle(run.id, 100);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done));
+  assert.equal(done.attempt, 2);
+  let lines: string[] = [];
+  for (let i = 0; i < 50 && lines.length < 2; i++) {
+    const logs = json(await call('GET', '/admin/v1/functions/once/logs'));
+    lines = logs
+      .flatMap((l: { logs: { msg: string }[] }) => l.logs.map((x) => x.msg))
+      .filter((m: string) => m.startsWith('key'));
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  assert.deepEqual(lines.sort(), [`key 1 ${run.id}:charge`, `key 2 ${run.id}:charge`]);
 });
 
 test('review fixes: a taken-over run is not recorded twice, headers are hidden, a renamed table loses its trigger', async () => {

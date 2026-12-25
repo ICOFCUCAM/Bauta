@@ -227,3 +227,88 @@ test('turning protection off is itself a two-person decision', async () => {
     400,
   );
 });
+
+test('operations protected for some requests only: SQL on bauta.*, full-access tokens, releasing the legal hold', async () => {
+  const SQL = { method: 'POST', route: '/admin/v1/sql' };
+  const ops = [
+    SQL,
+    { method: 'POST', route: '/admin/v1/tokens' },
+    { method: 'PUT', route: '/admin/v1/retention/legal-hold' },
+    { method: 'POST', route: '/admin/v1/auth/users/:id/erase' },
+  ];
+  // Adding protection takes effect at once (only removing it is a two-person decision).
+  const set = await call('PUT', '/admin/v1/privileged/policy', owner.session, { operations: [PATCH_MEMBER, ...ops] });
+  assert.equal(set.statusCode, 200, set.body);
+
+  // SQL that doesn't name bauta, or that only reads, goes through.
+  assert.equal((await call('POST', '/admin/v1/sql', owner.session, { query: 'SELECT 1' })).statusCode, 200);
+  const write = { query: `UPDATE bauta.settings SET updated_at = now() WHERE false` };
+  assert.equal(
+    (await call('POST', '/admin/v1/sql', owner.session, { ...write, read_only: true })).statusCode === 428,
+    false,
+  );
+  const refused = await call('POST', '/admin/v1/sql', owner.session, write);
+  assert.equal(refused.statusCode, 428, refused.body);
+  assert.match(json(refused).message, /exactly this request/);
+  // Escaped identifiers count as naming it.
+  assert.equal(
+    (await call('POST', '/admin/v1/sql', owner.session, { query: `SELECT * FROM U&"\\0062auta".settings` })).statusCode,
+    428,
+  );
+
+  // The approval is for this exact SQL: the approver sees it, and it can't run anything else.
+  assert.equal(
+    (
+      await call('POST', '/admin/v1/privileged/requests', owner.session, {
+        kind: 'approval',
+        ...SQL,
+        path: '/admin/v1/sql',
+        reason: 'Fix a stuck setting by hand',
+      })
+    ).statusCode,
+    400,
+    'the body is required',
+  );
+  const ask = await call('POST', '/admin/v1/privileged/requests', owner.session, {
+    kind: 'approval',
+    ...SQL,
+    path: '/admin/v1/sql',
+    body: write,
+    reason: 'Fix a stuck setting by hand',
+  });
+  assert.equal(ask.statusCode, 201, ask.body);
+  assert.equal(json(ask).detail, write.query);
+  const id = json(ask).id;
+  assert.equal((await call('POST', `/admin/v1/privileged/requests/${id}/approve`, admin.session)).statusCode, 200);
+  const other = await call(
+    'POST',
+    '/admin/v1/sql',
+    owner.session,
+    { query: `DELETE FROM bauta.settings` },
+    { 'x-bauta-approval': id },
+  );
+  assert.equal(other.statusCode, 428, 'another statement is not approved');
+  const ran = await call('POST', '/admin/v1/sql', owner.session, write, { 'x-bauta-approval': id });
+  assert.equal(ran.statusCode, 200, ran.body);
+
+  // Tokens: only full-access ones need approval. The legal hold: placing it doesn't, releasing does.
+  const scoped = await call('POST', '/admin/v1/tokens', owner.session, { name: 'ci', scopes: ['logs:read'] });
+  assert.equal(scoped.statusCode, 201, scoped.body);
+  assert.equal(
+    (await call('POST', '/admin/v1/tokens', owner.session, { name: 'all', full_access: true })).statusCode,
+    428,
+  );
+  assert.equal(
+    (await call('PUT', '/admin/v1/retention/legal-hold', owner.session, { active: true, reason: 'Case 7' })).statusCode,
+    200,
+  );
+  assert.equal((await call('PUT', '/admin/v1/retention/legal-hold', owner.session, { active: false })).statusCode, 428);
+  // Erasing a user is protected outright.
+  const user = await s.ctx.db.query(
+    `INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'erase-me@example.com') RETURNING id`,
+  );
+  assert.equal(
+    (await call('POST', `/admin/v1/auth/users/${user.rows[0].id}/erase`, owner.session, { confirm: true })).statusCode,
+    428,
+  );
+});

@@ -161,7 +161,8 @@ test('traces: a traced request records its database queries; incoming traceparen
   assert.match(String(r.headers.traceparent), new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
   await flush();
   const t = (await req('GET', `/admin/v1/traces/${traceId}`)).json();
-  const root = t.spans.find((x: { parent_id: string | null }) => x.parent_id === null);
+  // The request span's parent is the caller's span (W3C trace context).
+  const root = t.spans.find((x: { parent_id: string | null }) => x.parent_id === 'b'.repeat(16));
   assert.equal(root.name, 'GET /admin/v1/overview');
   assert.ok(root.attrs.db_queries >= 4, JSON.stringify(root.attrs));
   // The same trace by request id.
@@ -507,4 +508,41 @@ test('permissions: dashboards need metrics:read, logs need logs:read, alert chan
   const logs = await tok(['logs:read']);
   assert.equal((await req('GET', '/admin/v1/logs', undefined, { apikey: logs })).statusCode, 200);
   assert.equal((await req('GET', '/admin/v1/support-bundle', undefined, { apikey: logs })).statusCode, 403);
+});
+
+test('Overview service tiles: function, delivery, workflow and database figures are measured, not estimated', async () => {
+  const before = (await req('GET', '/admin/v1/observability/kpis?range=1h')).json();
+  assert.equal(typeof before.functions.invocations, 'number');
+  await s.ctx.db.query(`
+    INSERT INTO bauta.function_logs (function, method, path, status, duration_ms, error) VALUES
+      ('kpi-fn', 'GET', '/', 200, 10, NULL), ('kpi-fn', 'GET', '/', 200, 20, NULL),
+      ('kpi-fn', 'GET', '/', 500, 30, 'boom'), ('kpi-fn', 'GET', '/', 200, 40, NULL);
+    INSERT INTO bauta.webhooks (id, name, url, table_name, events, secret)
+      VALUES ('00000000-0000-0000-0000-0000000000cc', 'kpi-hook', 'https://hooks.example.com/k', 'x', '{INSERT}', 'kpi-secret');
+    INSERT INTO bauta.webhook_deliveries (webhook_id, event, status) VALUES
+      ('00000000-0000-0000-0000-0000000000cc', '{}', 'delivered'),
+      ('00000000-0000-0000-0000-0000000000cc', '{}', 'dead');
+    -- Old deliveries are outside the range and must not count.
+    INSERT INTO bauta.webhook_deliveries (webhook_id, event, status, created_at) VALUES
+      ('00000000-0000-0000-0000-0000000000cc', '{}', 'delivered', now() - interval '3 days');
+  `);
+  const k = (await req('GET', '/admin/v1/observability/kpis?range=1h')).json();
+  assert.equal(k.functions.invocations - before.functions.invocations, 4);
+  assert.equal(k.functions.errors - before.functions.errors, 1);
+  assert.ok(k.functions.p95_ms >= 30, JSON.stringify(k.functions));
+  assert.equal(k.events.deliveries - before.events.deliveries, 2);
+  assert.equal(k.events.failed_deliveries - before.events.failed_deliveries, 1);
+  assert.equal(typeof k.events.workflow_runs, 'number');
+  assert.ok(
+    k.database.cache_hit_percent === null || (k.database.cache_hit_percent >= 0 && k.database.cache_hit_percent <= 100),
+  );
+  assert.ok(k.database.wraparound_percent >= 0 && k.database.wraparound_percent < 100);
+  assert.equal(k.database.replicas, 0);
+  assert.equal(k.database.replica_lag_bytes, null);
+  assert.equal(typeof k.auth.sign_ins, 'number');
+  // A key without metrics:read may not read it.
+  assert.equal(
+    (await s.app.inject({ method: 'GET', url: '/admin/v1/observability/kpis', headers: { apikey: anon } })).statusCode,
+    403,
+  );
 });

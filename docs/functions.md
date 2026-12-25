@@ -33,7 +33,7 @@ curl -X PUT http://localhost:8000/admin/v1/functions/hello \
 | `cpu_ms`            | `null`    | CPU time one invocation may use, 10 – 150000 ms. `null` uses `FUNCTIONS_CPU_MS` (default 2000). See [CPU limits](#cpu-limits).                                                                                      |
 | `cpu_ms_per_minute` | `null`    | CPU time all of the function's invocations may use per minute on one server, 0 – 3600000 ms. `null` uses `FUNCTIONS_CPU_MS_PER_MINUTE` (default 0, no budget); `0` turns the budget off for this function.          |
 | `warm_instances`    | `0`       | 0 – 10 processes kept started and loaded while the function is in use. See [Warm instances](#warm-instances).                                                                                                       |
-| `service_key`       | `false`   | Inject `BAUTA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access.                                                                                                           |
+| `service_key`       | `false`   | Inject `BAUTA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access. Deploying or changing such a function needs `functions:privileged` (owners and admins).                   |
 
 Dependencies come from `npm:` and `jsr:` specifiers or the allowed registries (`FUNCTIONS_IMPORT_HOSTS`: jsr.io, deno.land, esm.sh and cdn.jsdelivr.net by default). They're **downloaded at deploy time**, and a deploy fails if the code doesn't parse or a dependency can't be fetched.
 
@@ -53,6 +53,7 @@ Inside a function:
 | `BAUTA_ANON_KEY`         | The anon key                                                                                                                      |
 | `BAUTA_SERVICE_ROLE_KEY` | Only when `service_key` is enabled                                                                                                |
 | Your secrets             | Set them in Studio or with `PUT /admin/v1/function-secrets/NAME {"value": "…"}`. They're encrypted at rest and never shown again. |
+| Your variables           | Plain configuration: `PUT /admin/v1/function-variables/NAME {"value": "…"}`. Stored and shown in clear (see below).               |
 
 ## Warm instances
 
@@ -115,6 +116,9 @@ curl -X POST http://localhost:8000/admin/v1/functions/report/schedules \
 - Each run is a `POST` (or the `method` you set) with `body` as JSON and an `x-bauta-schedule: <name>` header. The platform sets that header and strips it from outside requests, so a function can trust it. Scheduled runs don't need an API key, even when `verify_jwt` is on.
 - **One server runs each job.** When you run several Bauta servers, each due run is claimed in the database (`FOR UPDATE SKIP LOCKED`), so exactly one of them runs it. Runs missed while every server was down happen once at start-up, not once per missed slot.
 - Each run appears in the function's logs, marked as scheduled. The schedule shows its last status and next run time. **Run now** triggers it immediately, and schedules can be paused.
+- **Retries.** A run that fails (status 400 or above, or an error) is tried again when the schedule has `max_retries` (0–10, default 0): after `retry_backoff_sec` (default 30), then twice as long each time, up to a day. Every attempt of one occurrence gets the same `idempotency-key: <schedule id>:<scheduled time>` header, and `x-bauta-attempt: <n>`, so a function can skip work an earlier attempt finished. When the next occurrence comes due, it replaces a retry still waiting. Each run records its attempt and whether it was scheduled, a retry or run by hand.
+- A run cut short by its server stopping is not run again; the next occurrence runs as usual. See [Delivery guarantees](#delivery-guarantees).
+- Every schedule on the project (SQL cron, functions, workflows and Bauta's own) is in one list: `GET /admin/v1/schedules`, and **Database → Cron → Every schedule** in Studio.
 - Set `FUNCTIONS_SCHEDULER_ENABLED=false` on servers that shouldn't run schedules.
 
 ## Security model
@@ -135,6 +139,20 @@ Every invocation runs in **its own Deno process with no permissions**, which is 
 The test suite deploys a function that tries 15 of these escapes and requires every one to fail (`test/integration/functions.test.ts`).
 
 **Limits:** CPU time per invocation (see [CPU limits](#cpu-limits)), at most 50 outbound requests and 20 MB of outbound traffic (request and response bodies together) per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
+
+### OS sandbox
+
+Deno's permissions are one wall. Bauta puts a second one around each function process, so a flaw in Deno would not give a function the server:
+
+- **bubblewrap.** Each process gets its own mount, PID, IPC, UTS, cgroup and user namespaces. Its file system holds `/usr`, the Deno binary, the module cache, the harness and its own source file, all read-only, and an empty `/tmp`. The server's files, other functions' code, `/etc` and the server's processes are not there, and `/proc` shows only the sandbox's own processes. The network namespace is shared because the process reaches Bauta's egress gateway on `127.0.0.1`; Deno's `--allow-net` limits it to that address.
+- **Another user.** When the server runs as root, functions run as `FUNCTIONS_SANDBOX_UID` (default `65534`, nobody) with no capabilities. Otherwise they keep the server's user outside their namespace (uid 65534 inside it): the server's files are still out of reach, because they are not in the sandbox.
+- **Limits:** at most `FUNCTIONS_MAX_OPEN_FILES` open files (256), files up to `FUNCTIONS_MAX_FILE_SIZE_MB` (16), no core dumps. Memory is limited by the V8 heap (the function's `memory_mb`), CPU by [CPU limits](#cpu-limits). The number of processes and memory outside the V8 heap are not limited (that needs cgroups).
+
+`FUNCTIONS_SANDBOX` chooses: `auto` (default) uses bubblewrap when it works here, `bubblewrap` requires it (functions are unavailable if it does not work), `off` uses Deno's permissions only. At start, Bauta runs Deno in the sandbox once to check; the result is in `GET /admin/v1/functions` (`sandbox`) and in the log. When functions run without it, the posture audit says so (`functions-unsandboxed`, high in production).
+
+The Docker image includes bubblewrap. It needs user namespaces, which some hosts and container settings refuse (for example a seccomp or AppArmor profile, or `kernel.apparmor_restrict_unprivileged_userns=1` on Ubuntu 24.04 hosts). Check `sandbox.active` after deploying; the `reason` says what failed.
+
+`test/integration/function-sandbox.test.ts` runs a shell in exactly the sandbox a function gets, so it tests this wall by itself: it cannot read the repository, other functions' code or `/etc`, cannot see the server's process, cannot write outside `/tmp`, and has the limits above. It also checks that a real function's process runs as the sandbox user.
 
 ## Outbound policy
 
@@ -164,6 +182,9 @@ The policy is stored as `allowed_hosts`: `null` for `default`, `[]` for `none`, 
 - **Per function per minute (optional).** With `cpu_ms_per_minute` (or `FUNCTIONS_CPU_MS_PER_MINUTE`) set, the CPU time of all the function's invocations is added up in one-minute windows. When it goes over, the runs in progress are stopped with `546` ("CPU budget exceeded"), and new calls get `429 function_cpu_quota_exceeded` with `Retry-After` until the minute is over. Each server counts its own usage, so with several servers the budget applies on each.
 - **What you see.** Every invocation is logged with its `cpu_ms`. The function's page in Studio shows the CPU time of each invocation, total and 95th-percentile CPU time, a CPU chart, how many runs were stopped at the limit, and the CPU used in the current minute against the budget. `GET /admin/v1/functions/<name>/stats` returns the same totals (`cpu_ms`, `p95_cpu_ms`, `cpu_limited`), and `GET /admin/v1/functions/<name>` returns `effective_cpu_ms`, `effective_cpu_ms_per_minute` and `cpu_used_this_minute_ms`. Each stopped run raises a Sentinel `function_cpu_limit` event with the function, the limit and the CPU time used.
 
+- **Memory.** Each invocation also records `memory_kb`, the peak resident memory of the function's processes, read with the CPU time (every 50 ms and at the end, so a shorter spike can be missed). Stats return `avg_memory_kb` and `max_memory_kb`, and the series a `max_memory_kb` per step; `memory_mb` remains the limit.
+- **Cold and warm.** Stats split durations by whether the run started its process (`p95_cold_ms`, `avg_cold_ms`) or used a [warm instance](#warm-instances) (`p95_warm_ms`, `avg_warm_ms`); Studio shows both.
+
 CPU time is read from `/proc`, so it is measured and enforced on Linux, which is what the Docker image and every supported deployment run. On other systems (such as a macOS development machine) `cpu_ms` is recorded as empty and only `timeout_ms` applies.
 
 ## Dependencies are locked
@@ -178,7 +199,13 @@ At deploy, dependencies (`npm:`, `jsr:`, URL imports) are resolved and recorded 
 
 ## Secrets
 
+They are sealed with `FUNCTION_SECRETS_KEY` when it is set (`bauta deploy init` generates one), and otherwise with a key derived from `BAUTA_JWT_SECRET`. With a key of their own, the JWT secret (which the CLI and every token signer hold) can't open them, and a JWT secret rotation leaves them alone. To switch an existing server, set `FUNCTION_SECRETS_KEY` and restart: every value, earlier versions included, is re-sealed with it at start. To change the key, put the old one in `FUNCTION_SECRETS_KEY_PREVIOUS` and the new one in `FUNCTION_SECRETS_KEY`, restart, then remove the old one. A value that opens with no key is left as it is and logged; set it again. Keep the key with your backups' keys: a restored database's function secrets need it.
+
 Secrets are encrypted at rest and never returned. Each has a description, a version (earlier values are kept, encrypted, so a rotation can be undone with `POST /admin/v1/function-secrets/<name>/rollback {version}`), an optional list of the functions that may see it (`functions: ["payments"]`; others read it as unset), and when it was last given to an invocation.
+
+## Variables
+
+For configuration that is not secret, such as a region, a feature flag or a public URL, use a plain variable: Functions → **Variables**, or `GET /admin/v1/function-variables`, `PUT /admin/v1/function-variables/<NAME> {"value", "description"?, "functions"?}` and `DELETE …/<NAME>` (service key). Unlike secrets, values are stored in clear and returned by the API, so anyone who can manage functions can read them; never put a key or a password in one. Names follow the same rules as secrets (`A-Z`, `0-9`, `_`; `BAUTA_` and `DENO_` are reserved), and a name is either a secret or a variable, never both (`409 name_taken`). `functions: ["checkout"]` limits a variable to those functions; the others read it as unset. A change reaches the next invocation; warm instances with the old value are replaced.
 
 ## Versions and rollback
 
@@ -220,7 +247,7 @@ A workflow ties one trigger to ordered steps, with the history of every run (Stu
 | Step       | Does                                                                                                               |
 | ---------- | ------------------------------------------------------------------------------------------------------------------ |
 | `function` | Calls an Edge Function with the service role and the context as its JSON body; its JSON reply is the step's output |
-| `sql`      | Runs a statement as the database owner (30-second limit), with the context as `$1`; adding one needs `sql:write`   |
+| `sql`      | Runs a statement as the database owner (30-second limit), with the context as `$1`; adding one needs `sql:owner`   |
 | `http`     | POSTs the context to an address outside the server's own network (checked when it connects, too)                   |
 | `queue`    | Sends the context as a message to a queue                                                                          |
 
@@ -244,3 +271,19 @@ Every step receives the same context: `{"trigger", "input", "previous", "steps":
 ```
 
 A step that fails ends the attempt; the run is tried again after 10, 20, 40… seconds, from the step that failed (steps that succeeded don't run twice), until `max_attempts`. A failed run can be tried again from Studio or `POST /admin/v1/workflows/runs/<id>/retry`. Any number of servers can run workflows: runs are claimed with a lease, and a run whose server stopped is picked up when the lease ends. Reading workflows needs `functions:read`, changing and running them `functions:write`. Finished runs are kept as long as logs (`LOG_RETENTION_DAYS`).
+
+### Delivery guarantees
+
+What each part of Bauta promises when something fails or a server stops in the middle:
+
+| What                                             | Guarantee                                                       | Repeats carry                                                                                                                    | Notes                                                                                                                                                                                    |
+| ------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database webhooks                                | At least once                                                   | `x-bauta-idempotency-key: <webhook id>:<delivery id>`                                                                            | Retried with backoff up to `max_attempts`, then `dead`; can be replayed. See [api.md](api.md).                                                                                           |
+| Warehouse replication                            | At least once                                                   | `x-bauta-idempotency-key` per batch                                                                                              | Batches in commit order; see [integrations.md](integrations.md).                                                                                                                         |
+| Workflow steps                                   | At least once per step                                          | `x-bauta-idempotency-key` (HTTP steps), `idempotency-key` (function steps): `<run id>:<step name>`; `run.attempt` in the context | A run is tried again from the failed step; steps that succeeded are not run again. A run whose server stopped is taken over when its lease runs out. SQL steps are one transaction each. |
+| Queue messages (pgmq)                            | At least once                                                   | `msg_id` and `read_ct`                                                                                                           | A message comes back when its visibility timeout runs out. With a dead-letter setting it moves aside after `max_reads`. See [database.md](database.md#dead-letter-queues).               |
+| Scheduled functions                              | At most once per attempt; retried on failure with `max_retries` | `idempotency-key: <schedule id>:<scheduled time>`, `x-bauta-attempt`                                                             | One server claims each occurrence. A run cut short by its server stopping is not retried.                                                                                                |
+| SQL cron                                         | At most once per attempt; retried on failure with `max_retries` | `bauta.cron_idempotency_key`, `bauta.cron_attempt` settings                                                                      | Each attempt is one transaction: it commits whole or not at all. A run cut short by its server stopping is rolled back and not retried.                                                  |
+| Realtime (Broadcast, Presence, database changes) | At most once                                                    | —                                                                                                                                | A client that is disconnected misses messages sent meanwhile. Read the table again after reconnecting.                                                                                   |
+
+"At least once" means a receiver can see the same thing twice. Use the key to recognise a repeat, for example a unique index on it in the table the receiver writes to.

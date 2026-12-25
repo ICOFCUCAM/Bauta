@@ -220,6 +220,23 @@
 <li>dropped policies</li>
 </ul>
 <p>The checks also note statements that can't run inside a transaction.</p>
+<p><strong>Typed changes.</strong> <code>POST /admin/v1/database/ddl {operations, apply, lock_timeout_ms}</code> takes schema changes as operations instead of SQL text, for the CLI, MCP clients and platforms: <code>create_table</code>, <code>drop_table</code>, <code>rename_table</code>, <code>add_column</code>, <code>drop_column</code>, <code>rename_column</code>, <code>alter_column</code> (type with <code>using</code>, <code>nullable</code>, <code>default</code>), <code>create_index</code>, <code>drop_index</code>, <code>enable_rls</code> and <code>disable_rls</code>. For example:</p>
+<pre class="code"><code class="language-json">{
+  &quot;apply&quot;: true,
+  &quot;operations&quot;: [
+    {
+      &quot;op&quot;: &quot;create_table&quot;,
+      &quot;table&quot;: &quot;books&quot;,
+      &quot;columns&quot;: [
+        { &quot;name&quot;: &quot;id&quot;, &quot;type&quot;: &quot;int8&quot;, &quot;primary_key&quot;: true },
+        { &quot;name&quot;: &quot;author_id&quot;, &quot;type&quot;: &quot;int8&quot;, &quot;references&quot;: { &quot;table&quot;: &quot;authors&quot;, &quot;on_delete&quot;: &quot;cascade&quot; } },
+        { &quot;name&quot;: &quot;title&quot;, &quot;type&quot;: &quot;text&quot;, &quot;nullable&quot;: false, &quot;default&quot;: &quot;'untitled'&quot; }
+      ]
+    },
+    { &quot;op&quot;: &quot;create_index&quot;, &quot;table&quot;: &quot;books&quot;, &quot;columns&quot;: [&quot;author_id&quot;] }
+  ]
+}</code></pre>
+<p>Every name is quoted, types must look like a type name (<code>numeric(10, 2)</code>, <code>text[]</code>), and a default or <code>using</code> must be one expression without comments. A new table gets row level security unless <code>rls: false</code>. Indexes are built and dropped <code>CONCURRENTLY</code> unless <code>concurrently: false</code>. Without <code>apply</code>, the answer is the SQL with the checks above and its risk. With <code>apply</code>, the operations run in order: consecutive statements share one transaction with a lock timeout (default 5 seconds, so a held lock fails the change with <code>409 lock_timeout</code> instead of queueing writes behind it), and each concurrent index statement runs on its own between them. If a statement fails, the answer says how many were applied (none, unless a concurrent index statement came before it), and the API's schema cache reloads with whatever was applied. Needs <code>sql:owner</code>; audited as <code>database.ddl</code>.</p>
 <p><strong>Previews.</strong> <code>POST /admin/v1/database/preview {sql, mode}</code> runs the SQL and reports what it <em>would</em> do:</p>
 <ul>
 <li><strong>the schema changes</strong>, with their risk</li>
@@ -310,14 +327,14 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <li><strong>Settings</strong> (<code>GET</code>/<code>PUT /admin/v1/database/settings</code>; Database → Settings): <code>statement_timeout</code>, <code>lock_timeout</code>, <code>idle_in_transaction_session_timeout</code>, <code>idle_session_timeout</code>, <code>work_mem</code>, <code>maintenance_work_mem</code>, <code>temp_file_limit</code>, <code>effective_cache_size</code>, <code>random_page_cost</code>, <code>default_statistics_target</code>, <code>jit</code>, <code>TimeZone</code>, <code>DateStyle</code>, <code>default_transaction_isolation</code>, <code>search_path</code> and statement logging, for the whole database or for one role (for example a shorter timeout for <code>anon</code>). Values are checked by PostgreSQL first and apply to new connections. The page also shows the server (version, connections, shared buffers), Bauta's connection pool, connection encryption and network restrictions.</li>
 <li><strong>Role passwords</strong> (<code>POST /admin/v1/database/roles/{name}/password</code>): a new password for a login role, generated unless one is given and shown once. It is sent to PostgreSQL as a SCRAM-SHA-256 verifier, so it never appears in clear text in statements or logs. The role Bauta connects as is refused: its password is in <code>DATABASE_URL</code>, which must change with it.</li>
 <li><strong>Query performance</strong> (<code>GET /admin/v1/database/query-performance?sort=total|mean|max|calls|rows</code>): statements from <code>pg_stat_statements</code> with calls, total, mean and max time, rows, share of all time and cache hits, linking to Explain; the index and table cache hit rates; indexes by how little they are used. <em>Reset statistics</em> calls <code>pg_stat_statements_reset()</code>. Without the extension the page says what is missing (it must be in <code>shared_preload_libraries</code>).</li>
-<li><strong>Cron</strong> (<code>/admin/v1/database/cron</code>; Database → Cron): SQL run on a schedule (five-field cron in UTC, or <code>@hourly</code>, <code>@daily</code>...). Each run is one transaction with the job's timeout (1–3600 s, default 60). Any number of servers can run jobs; each occurrence is claimed by one (<code>FOR UPDATE SKIP LOCKED</code>). <em>Run now</em>, enable or disable, edit, delete; the newest 200 runs of each job are kept with their status, duration and result or error (<code>GET .../cron/{id}/runs</code>). <code>SQL_CRON_ENABLED=false</code> stops a server from running them.</li>
+<li><strong>Cron</strong> (<code>/admin/v1/database/cron</code>; Database → Cron): SQL run on a schedule (five-field cron in UTC, or <code>@hourly</code>, <code>@daily</code>...). Each run is one transaction with the job's timeout (1–3600 s, default 60). Any number of servers can run jobs; each occurrence is claimed by one (<code>FOR UPDATE SKIP LOCKED</code>). <em>Run now</em>, enable or disable, edit, delete; the newest 200 runs of each job are kept with their status, duration and result or error (<code>GET .../cron/{id}/runs</code>). <code>SQL_CRON_ENABLED=false</code> stops a server from running them. A failed run is tried again with <code>max_retries</code> (0–10, default 0) and <code>retry_backoff_sec</code> (default 30, doubling, at most a day); the next occurrence replaces a retry still waiting. In the job's SQL, <code>current_setting('bauta.cron_attempt')</code> is the attempt and <code>current_setting('bauta.cron_idempotency_key')</code> is <code>&lt;job id&gt;:&lt;scheduled time&gt;</code>, the same for every attempt of one occurrence. A failed attempt's transaction is rolled back, so only side effects outside the database (such as <code>dblink</code> or <code>pg_net</code>) need the key.</li>
 <li><strong>Replication</strong> (<code>GET /admin/v1/database/replication</code>): the WAL level, replication slots (inactive ones keep WAL; drop them), streaming replicas and subscribers with their lag, subscriptions, and <strong>large objects</strong> (<code>GET /admin/v1/database/large-objects</code>) with their count, size and owners.</li>
 </ul>
 <h2 id="read-replicas">Read replicas</h2>
 <p>A read replica is a PostgreSQL standby of this database, kept up to date by streaming replication. Register one under <strong>Database → Read replicas</strong> (or <code>POST /admin/v1/replicas</code>) and Bauta sends REST reads (<code>GET</code> and <code>HEAD</code> on tables and views) to it while it keeps up, taking that load off the primary. Bauta doesn't create the standby: make one with <code>pg_basebackup -R</code> (or your provider's replica feature), start it, then add it here.</p>
 <p>Before saving, Bauta connects and checks that it really is a standby of this database: a database that accepts writes, or a standby of a different cluster, is refused. Its password is sealed with the server's key and never shown again.</p>
 <p><strong>Health.</strong> Every server checks every replica every 5 seconds. A replica that has replayed everything the primary has written is 0 seconds behind; otherwise it is as far behind as its last replayed commit. It serves reads while it is a standby of this database and no further behind than its limit (10 seconds by default, <code>max_lag_seconds</code>). When it lags, can't be reached, or was promoted, reads go back to the primary on their own, and return once it recovers.</p>
-<p><strong>Routing.</strong> When replicas are registered, every REST read answer says where it came from in <code>x-bauta-served-by</code> (<code>replica:&lt;name&gt;</code> or <code>primary</code>). Reads are spread at random over the healthy replicas.</p>
+<p><strong>Routing.</strong> When replicas are registered, REST reads (table and view <code>GET</code>s, and function calls with <code>GET</code>, which are read only) and GraphQL queries go to the replicas; writes, function calls with <code>POST</code> and GraphQL mutations stay on the primary. Every answer that could have come from a replica says where it came from in <code>x-bauta-served-by</code> (<code>replica:&lt;name&gt;</code> or <code>primary</code>). Reads are spread at random over the healthy replicas.</p>
 <ul>
 <li>Writes, RPC calls, GraphQL, Realtime and Studio always use the primary.</li>
 <li>A client that must see what it just wrote sends <code>x-bauta-read-from: primary</code>.</li>
@@ -335,7 +352,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <tr><td><code>DELETE /admin/v1/replicas/:name</code></td><td>Stop using it. The standby keeps running.</td></tr>
 </tbody>
 </table></div>
-<p>Reading needs <code>project:read</code>; changes need <code>sql:write</code> and are recorded in the audit log. <code>READ_REPLICAS_ENABLED=false</code> turns checks and routing off on a server.</p>
+<p>Reading needs <code>project:read</code>; changes need <code>sql:owner</code> and are recorded in the audit log. <code>READ_REPLICAS_ENABLED=false</code> turns checks and routing off on a server.</p>
 <h2 id="failover">Failover</h2>
 <p>A standby is a streaming copy of the database. With one, losing the primary database server doesn't lose the project: a standby takes over and Bauta moves to it.</p>
 <p><strong>Set it up.</strong> On a server made with <code>bauta deploy init</code> (or a project folder from <code>add-project</code>):</p>
@@ -380,7 +397,7 @@ Add <code>-e FORCE_COPY=1</code> to copy the new primary from scratch instead. T
 <li><em>Terminate</em> (<code>.../terminate</code>) closes the connection.</li>
 <li>Both work on client connections only, and both are audited.</li>
 </ul></li>
-<li><p><strong>Explain</strong> (<code>POST /admin/v1/database/explain {query, analyze}</code>; Studio: Database → Explain, or <em>Explain</em> in the SQL editor): shows the plan as a tree, with each node's share of the time (or of the cost), plus insights:</p>
+<li><p><strong>Explain</strong> (<code>POST /admin/v1/database/explain {query, analyze, role, claims}</code>; Studio: Database → Explain, or <em>Explain</em> in the SQL editor): shows the plan as a tree, with each node's share of the time (or of the cost), plus insights:</p>
 <ul>
 <li>where most of the time goes</li>
 <li>full scans of big tables, and the index that would avoid them</li>
@@ -388,7 +405,8 @@ Add <code>-e FORCE_COPY=1</code> to copy the new primary from scratch instead. T
 <li>sorts and hashes that spilled to disk</li>
 <li>nested loops that repeat many times</li>
 </ul>
-<p>With <code>analyze</code>, the query really runs, inside a transaction that is rolled back, so writes are undone. It has a 30-second timeout.</p></li>
+<p>With <code>analyze</code>, the query really runs, inside a transaction that is rolled back, so writes are undone. It has a 30-second timeout.</p>
+<p>With <code>role: &quot;anon&quot;</code> or <code>role: &quot;authenticated&quot;</code> (and optional <code>claims</code>, such as <code>{&quot;sub&quot;: &quot;&lt;user id&gt;&quot;}</code>), the query is planned as that API role, with its grants and row level security policies, as the API would run it; in Studio, choose <em>As anon</em> or <em>As authenticated</em> next to <em>Explain</em>. A table the role may not read is refused with the same permission error.</p></li>
 <li><p><strong>SQL editor results</strong> download as CSV or JSON. In CSV files, cells that start like a formula (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>) are prefixed with <code>'</code> so spreadsheets don't run them.</p></li>
 </ul>
 <h2 id="the-database-advisor">The database advisor</h2>
@@ -450,6 +468,7 @@ Add <code>-e FORCE_COPY=1</code> to copy the new primary from scratch instead. T
 <ul>
 <li>grants, policies and the migration history are copied with the schema;</li>
 <li>with <code>with_data</code>, the app's data is copied too, but never the platform's: users, keys, sessions, audit and storage records.</li>
+<li><strong>data masking:</strong> columns with a masking rule are replaced in the copy before the branch can be used, so personal data stays on main. Set rules in Studio → Branches → Data masking (it suggests columns whose names look personal or secret) or with <code>PUT /admin/v1/branches/masking {rules: [{schema, table, column, strategy}]}</code>. Strategies: <code>null</code>, <code>redact</code> (<code>'[redacted]'</code>, or <code>{}</code> for JSON), <code>email</code> (<code>user_&lt;hash&gt;@example.invalid</code>), <code>phone</code> (<code>+1555</code> and seven digits), <code>hash</code> (MD5; short or guessable values can be found by hashing candidates, so use <code>null</code> or <code>redact</code> for those) and <code>zero</code> (numbers). <code>email</code>, <code>phone</code> and <code>hash</code> keep distinct values distinct, so unique constraints still hold. Masking runs with the tables' own triggers off, and the branch list shows what was masked. Rules are checked against main's columns when saved. If a rule can no longer be applied (for example, the column now refuses null), the branch is not created and the copy is dropped (<code>409 masking_failed</code>). Reset applies the rules again.</li>
 </ul></li>
 <li><strong>Connecting:</strong> each branch's page shows its connection URI, a <code>psql</code> command and <code>.env</code> lines (without the password), for an ORM, psql or a second Bauta server; <code>GET /admin/v1/branches/:name/connect</code> returns the same.</li>
 <li><strong>Requirements:</strong> <code>pg_dump</code> and <code>psql</code> (<code>PG_BIN_DIR</code>), and a role allowed to create databases.</li>
@@ -514,6 +533,13 @@ SELECT * FROM pgmq.metrics('emails');</code></pre>
 <li><strong>From clients:</strong> the <code>pgmq_public</code> functions (<code>send</code>, <code>read</code>, <code>pop</code>, <code>archive</code>, <code>delete</code>) are what Supabase's clients call. Add <code>pgmq_public</code> to <code>API_SCHEMAS</code> and grant EXECUTE to the roles that may use queues; only the service role can by default.</li>
 <li><strong>In Studio:</strong> Database → Queues shows queue lengths and ages, peeks at messages, and sends, purges and drops.</li>
 <li><strong>Real pgmq:</strong> if the pgmq extension is installed, Bauta's queues aren't created and the extension is used.</li>
+</ul>
+<h3 id="dead-letter-queues">Dead-letter queues</h3>
+<p>A consumer that fails doesn't delete its message, so the message comes back when its visibility timeout runs out, and <code>read_ct</code> goes up each time it is read. Give a queue a dead-letter setting and a message read <code>max_reads</code> times that is visible again moves to the dead-letter queue: <code>PUT /admin/v1/queues/&lt;name&gt;/dead-letter</code> with <code>{&quot;max_reads&quot;: 5}</code> (the dead-letter queue is <code>&lt;name&gt;_dlq</code> unless you set <code>dead_letter_queue</code>). <code>{&quot;dead_letter&quot;: null}</code> removes the setting. Changes are audited (<code>queue.dead_letter.set</code>, <code>queue.dead_letter.remove</code>) and need <code>data:write</code>.</p>
+<ul>
+<li><strong>Checked every minute,</strong> on one server. A message a reader holds now (its visibility timeout hasn't run out) stays where it is. Each one is moved and deleted from its queue in one transaction.</li>
+<li><strong>What arrives in the dead-letter queue</strong> is <code>{&quot;message&quot;: …, &quot;queue&quot;: …, &quot;msg_id&quot;: …, &quot;read_ct&quot;: …, &quot;enqueued_at&quot;: …, &quot;error&quot;: …, &quot;failed_at&quot;: …}</code>: the same shape a failed <a href="/docs/functions#workflows">workflow</a> run leaves in its trigger's dead-letter queue.</li>
+<li><strong>Depth and age.</strong> Every minute, each queue's length, its oldest message's age and how many messages moved to dead letters are sampled and kept 14 days: <code>GET /admin/v1/queues/&lt;name&gt;/samples?hours=24</code>. <code>GET /admin/v1/queues</code> shows each queue's dead-letter setting.</li>
 </ul>
 <h2 id="connection-pooler">Connection pooler</h2>
 <p>Bauta has its own connection pooler, inside the server process: no PgBouncer or Supavisor container. It speaks PostgreSQL's protocol, so any driver, ORM or <code>psql</code> connects to it as to the database, and many clients share a few database connections. Turn it on with ports:</p>
@@ -588,7 +614,7 @@ GRANT EXECUTE ON FUNCTION bauta.pooler_auth(text) TO bauta_app;  -- the role in 
 <ul>
 <li><strong>Require TLS</strong> is <code>DATABASE_REQUIRE_TLS</code> as a setting. Turning it on is refused while Bauta's own connection is unencrypted, so a restart can't fail on it.</li>
 <li><strong>Download certificate</strong> gets the certificate chain the database server presents (<code>GET /admin/v1/database/tls/certificate</code>, <code>?format=pem</code> for the file). Use it as <code>sslrootcert</code> with <code>sslmode=verify-full</code> when the chain ends in its own CA (self-signed); a server that leaves its CA out of the chain needs the CA from whoever issued the certificate.</li>
-<li><strong>Reset database password</strong> gives the role Bauta connects as a new password (<code>POST /admin/v1/database/password {&quot;confirm&quot;: &quot;rotate&quot;}</code>, <code>sql:write</code>, shown once). The password is tested on a new connection before it is kept, and put back if that fails. It is written to <code>DATABASE_PASSWORD_FILE</code>, which replaces the password in <code>DATABASE_URL</code> at start-up, so set that variable to a file on a persistent volume first (otherwise the reset is refused). This server uses the new password at once; restart the others, and update anything else that connects as this role.</li>
+<li><strong>Reset database password</strong> gives the role Bauta connects as a new password (<code>POST /admin/v1/database/password {&quot;confirm&quot;: &quot;rotate&quot;}</code>, <code>sql:owner</code>, shown once). The password is tested on a new connection before it is kept, and put back if that fails. It is written to <code>DATABASE_PASSWORD_FILE</code>, which replaces the password in <code>DATABASE_URL</code> at start-up, so set that variable to a file on a persistent volume first (otherwise the reset is refused). This server uses the new password at once; restart the others, and update anything else that connects as this role.</li>
 </ul>
 <h2 id="permissions">Permissions</h2>
 <div class="doc-table" tabindex="0"><table>
@@ -596,9 +622,9 @@ GRANT EXECUTE ON FUNCTION bauta.pooler_auth(text) TO bauta_app;  -- the role in 
 <tbody>
 <tr><td>Snapshot, export, diff, check, object listings, size, statistics</td><td><code>project:read</code></td></tr>
 <tr><td>Connections, explain without analyze</td><td><code>sql:read</code></td></tr>
-<tr><td>Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback</td><td><code>sql:write</code></td></tr>
+<tr><td>Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback</td><td><code>sql:owner</code></td></tr>
 <tr><td>Branches: list and diff</td><td><code>project:read</code></td></tr>
-<tr><td>Branches: create, merge, delete</td><td><code>sql:write</code></td></tr>
+<tr><td>Branches: create, merge, delete</td><td><code>sql:owner</code></td></tr>
 <tr><td>Vault</td><td><code>functions:secrets</code></td></tr>
 <tr><td>Queues: read / change</td><td><code>data:read</code> / <code>data:write</code></td></tr>
 </tbody>

@@ -55,13 +55,19 @@ export class Database {
   followsBranch = false;
   private connectionString: string;
   private plain?: pg.Pool;
+  /** The SQL editor's own pool (see connectForPeople). */
+  private people?: pg.Pool;
   /** The API login role's pool (DATABASE_API_URL): anon and authenticated requests run on it. */
   private api?: pg.Pool;
+  /** The restricted SQL role's pool (DATABASE_SQL_URL): SQL from members without sql:owner. */
+  private sqlLogin?: pg.Pool;
   /** Auth's own pool (AUTH_DB_POOL_MAX), used inside authScope. */
   private authPool?: pg.Pool;
 
   /** Observability hook: called after every query with its duration (design 07). */
   onQuery?: (sql: string, ms: number, error?: unknown) => void;
+  /** The current request's W3C traceparent, put in application_name for request transactions (M3.4). */
+  traceparent?: () => string | undefined;
 
   /**
    * `settings` are set on every connection at start-up (e.g. the vault key, design 10): they live
@@ -158,14 +164,28 @@ export class Database {
         ? await this.connectWithoutSecrets()
         : await this.pool.connect();
     try {
-      await client.query(opts.readOnly || owner === 'read' ? 'BEGIN READ ONLY' : 'BEGIN');
-      if (!owner) {
-        await client.query(`SET LOCAL ROLE ${role}`); // role is whitelisted above
-        await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
-      }
-      await client.query(`SET LOCAL statement_timeout = '15s'`);
+      // BEGIN and every setting in one message (M6.14): one round trip instead of up to five. The
+      // simple protocol takes no parameters, so values are quoted with the driver's escapeLiteral; the
+      // role is one of the three whitelisted above. set_config(..., true) is SET LOCAL.
+      const settings: string[] = [];
+      if (!owner)
+        settings.push(
+          `set_config('role', '${role}', true)`,
+          `set_config('request.jwt.claims', ${client.escapeLiteral(JSON.stringify(claims))}, true)`,
+        );
+      settings.push(`set_config('statement_timeout', '15s', true)`);
+      // The request's trace goes into application_name (pg_stat_activity, the server log's %a), so a
+      // slow or locked query can be tied to its request.
+      const tp = this.traceparent?.();
+      if (tp && /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/.test(tp))
+        settings.push(`set_config('application_name', ${client.escapeLiteral(`bauta ${tp}`)}, true)`);
       if (opts.searchPath?.length)
-        await client.query(`SET LOCAL search_path TO ${opts.searchPath.map((s) => ident(s)).join(', ')}`);
+        settings.push(
+          `set_config('search_path', ${client.escapeLiteral(opts.searchPath.map((s) => ident(s)).join(', '))}, true)`,
+        );
+      await client.query(
+        `${opts.readOnly || owner === 'read' ? 'BEGIN READ ONLY' : 'BEGIN'}; SELECT ${settings.join(', ')}`,
+      );
       const result = await fn(this.timed(client));
       await client.query('COMMIT');
       return result;
@@ -227,6 +247,8 @@ export class Database {
     const opts = (this.own as unknown as { options: pg.PoolConfig }).options;
     if (opts.connectionString !== undefined) opts.connectionString = url;
     if (this.plain) (this.plain as unknown as { options: pg.PoolConfig }).options.connectionString = url;
+    if (this.people && optionsOf(this.people).connectionString !== undefined)
+      optionsOf(this.people).connectionString = url;
     if (this.authPool && optionsOf(this.authPool).connectionString !== undefined)
       optionsOf(this.authPool).connectionString = url;
   }
@@ -238,6 +260,8 @@ export class Database {
   switchTo(url: string) {
     const old = this.own;
     const oldPlain = this.plain;
+    const oldPeople = this.people;
+    this.people = undefined;
     const opts = (old as unknown as { options: pg.PoolConfig }).options;
     this.connectionString = url;
     this.own = new pg.Pool({ ...opts, connectionString: url });
@@ -262,6 +286,7 @@ export class Database {
     }
     void old.end().catch(() => {});
     void oldPlain?.end().catch(() => {});
+    void oldPeople?.end().catch(() => {});
   }
 
   /** Run `fn` as the project owner in a transaction that is always rolled back (to try something out). */
@@ -278,7 +303,7 @@ export class Database {
     }
   }
 
-  connectWithoutSecrets(): Promise<pg.PoolClient> {
+  async connectWithoutSecrets(): Promise<pg.PoolClient> {
     const b = this.followsBranch ? branchContext.getStore() : undefined;
     if (b && b.db !== this) return b.db.connectWithoutSecrets();
     if (!this.plain) {
@@ -289,7 +314,24 @@ export class Database {
       });
       this.plain.on('error', () => {});
     }
-    return this.plain.connect();
+    return resetOnRelease(await this.plain.connect());
+  }
+
+  /**
+   * A connection for SQL that people type (the SQL editor), as the owner with the start-up
+   * settings. It comes from a pool of its own, so whatever the SQL leaves on its session (SET ROLE,
+   * search_path, set_config) can never reach Bauta's own queries, and the session is reset when it
+   * is returned.
+   */
+  async connectForPeople(): Promise<pg.PoolClient> {
+    const b = this.followsBranch ? branchContext.getStore() : undefined;
+    if (b && b.db !== this) return b.db.connectForPeople();
+    if (!this.people) {
+      const opts = optionsOf(this.own);
+      this.people = new pg.Pool({ ...opts, max: 4, application_name: 'bauta-sql' });
+      this.people.on('error', () => {});
+    }
+    return resetOnRelease(await this.people.connect());
   }
 
   private branchActive() {
@@ -309,6 +351,27 @@ export class Database {
     this.api.on('error', () => {});
   }
 
+  /** Run SQL from members without sql:owner as the restricted login role at `url` (DATABASE_SQL_URL). */
+  useSqlLogin(url: string) {
+    this.sqlLogin = new pg.Pool({ connectionString: url, max: 4, application_name: 'bauta-sql-restricted' });
+    this.sqlLogin.on('error', () => {});
+  }
+
+  get sqlLoginPool(): pg.Pool | undefined {
+    return this.sqlLogin;
+  }
+
+  /**
+   * A connection as the restricted SQL role, reset when returned; null without DATABASE_SQL_URL
+   * (or on a branch database, which has no such role).
+   */
+  async connectRestricted(): Promise<pg.PoolClient | null> {
+    const b = this.followsBranch ? branchContext.getStore() : undefined;
+    if (b && b.db !== this) return b.db.connectRestricted();
+    if (!this.sqlLogin) return null;
+    return resetOnRelease(await this.sqlLogin.connect());
+  }
+
   /** The API login role's pool, if there is one (for start-up checks). */
   get apiPool(): pg.Pool | undefined {
     return this.api;
@@ -317,9 +380,61 @@ export class Database {
   async close() {
     await this.authPool?.end();
     await this.api?.end();
+    await this.sqlLogin?.end();
     await this.plain?.end();
+    await this.people?.end();
     return this.own.end();
   }
+}
+
+/**
+ * Run `config` (one or several statements) keeping at most `maxRows + 1` rows of each result in
+ * memory: the rest are read from the server and dropped. `rowCount` still counts every row, so a
+ * caller can say the result was cut. The SQL editor uses it, so a SELECT over a large table can't
+ * fill the server's memory.
+ */
+export function queryCapped(
+  c: pg.PoolClient,
+  config: pg.QueryConfig & { rowMode?: 'array'; queryMode?: 'extended' },
+  maxRows: number,
+): Promise<pg.QueryResult | pg.QueryResult[]> {
+  class Capped extends pg.Query {
+    handleDataRow(msg: unknown) {
+      const r = (this as unknown as { _result: { rows: unknown[] } })._result;
+      if (r.rows.length > maxRows) return;
+      (pg.Query.prototype as unknown as { handleDataRow(m: unknown): void }).handleDataRow.call(this, msg);
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const q = new Capped(config as never) as unknown as NodeJS.EventEmitter;
+    q.on('end', (results: pg.QueryResult | pg.QueryResult[]) => resolve(results));
+    q.on('error', reject);
+    void c.query(q as never);
+  });
+}
+
+/**
+ * Make `release()` put the session back as it started: end any open transaction, then DISCARD ALL
+ * (role, session authorization, settings set with SET or set_config, prepared statements, temporary
+ * tables, LISTENs, advisory locks). Settings given at connection start-up are the session's
+ * defaults, so they survive. If the reset fails the connection is closed instead of reused.
+ */
+export function resetOnRelease(c: pg.PoolClient): pg.PoolClient {
+  const release = c.release.bind(c);
+  let done = false;
+  c.release = ((err?: Error | boolean) => {
+    if (done) return;
+    done = true;
+    if (err) return release(err);
+    c.query('ROLLBACK')
+      .catch(() => undefined)
+      .then(() => c.query('DISCARD ALL'))
+      .then(
+        () => release(),
+        (e: Error) => release(e),
+      );
+  }) as typeof c.release;
+  return c;
 }
 
 /** Quote a SQL identifier. Callers must still validate identifiers against the schema. */
@@ -366,4 +481,112 @@ export async function apiLoginProblem(db: Database): Promise<string | null> {
   } finally {
     c.release();
   }
+}
+
+/** Schemas the restricted SQL role never gets rights on (Bauta's own, and auth's internals). */
+const SQL_ROLE_EXCLUDED =
+  /^(bauta|bauta_.*|auth|sentinel|storage|realtime|vault|cron|pgmq|pgsodium|graphql|extensions|supabase_.*|pg_.*|information_schema)$/;
+
+/**
+ * Check the restricted SQL role (DATABASE_SQL_URL) and give it its rights: everything on the tables
+ * and sequences of `schemas` (but not TRIGGER, whose functions would run with the rights of
+ * whoever writes to the table, Bauta's own services included), CREATE in them, read access to the
+ * non-secret columns of auth.users and REFERENCES on auth.users(id). Nothing on bauta.*, auth's
+ * internals, storage or sentinel. Run as the owner at every start; returns a problem, or null.
+ */
+export async function setupSqlLogin(
+  db: Database,
+  schemas: string[],
+  warn: (message: string) => void = () => {},
+): Promise<string | null> {
+  const pool = db.sqlLoginPool;
+  if (!pool) return null;
+  const owner = (await db.query<{ u: string }>('SELECT current_user AS u')).rows[0].u;
+  let c: pg.PoolClient;
+  try {
+    c = await pool.connect();
+  } catch (e) {
+    return `can't connect (${(e as Error).message})`;
+  }
+  let me: string;
+  try {
+    const r = await c.query<{ me: string; bad: string[] }>(
+      `SELECT current_user AS me,
+              ARRAY(SELECT x.rolname::text FROM pg_roles x
+                     WHERE (x.rolsuper OR x.rolbypassrls OR x.rolcreaterole OR x.rolname IN ('service_role', $1))
+                       AND pg_has_role(current_user, x.oid, 'MEMBER') ORDER BY 1) AS bad`,
+      [owner],
+    );
+    me = r.rows[0].me;
+    if (me === owner) return 'it logs in as the same role as DATABASE_URL';
+    if (r.rows[0].bad.length)
+      return `${me} can become ${r.rows[0].bad.join(', ')}; it must not be a superuser, the owner, service_role or a role that bypasses row level security`;
+  } finally {
+    c.release();
+  }
+  // The owner must be a member of the role, to see and manage what developers create.
+  const member = await db.query<{ ok: boolean }>(`SELECT pg_has_role(current_user, $1, 'USAGE') AS ok`, [me]);
+  if (!member.rows[0].ok) return `${owner} must be a member of ${me} (GRANT ${me} TO ${owner}, as a superuser)`;
+  const r = ident(me);
+  const sql: string[] = [];
+  const skipped: string[] = [];
+  for (const s of new Set(schemas)) {
+    if (SQL_ROLE_EXCLUDED.test(s)) continue;
+    const exists = await db.query(`SELECT 1 FROM pg_namespace WHERE nspname = $1`, [s]);
+    if (!exists.rowCount) continue;
+    const n = ident(s);
+    // Table by table, not ON ALL TABLES: one table that belongs to another role (say, created with
+    // psql as postgres) would fail the whole grant and stop the server from starting.
+    const rels = await db.query<{ name: string; seq: boolean; mine: boolean }>(
+      `SELECT format('%I.%I', n.nspname, c.relname) AS name, c.relkind = 'S' AS seq,
+              pg_has_role(current_user, c.relowner, 'USAGE') AS mine
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+        ORDER BY c.relname`,
+      [s],
+    );
+    const tables = rels.rows.filter((x) => x.mine && !x.seq).map((x) => x.name);
+    const seqs = rels.rows.filter((x) => x.mine && x.seq).map((x) => x.name);
+    skipped.push(...rels.rows.filter((x) => !x.mine).map((x) => x.name));
+    sql.push(`GRANT USAGE, CREATE ON SCHEMA ${n} TO ${r}`);
+    for (let i = 0; i < tables.length; i += 500)
+      sql.push(
+        `GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON TABLE ${tables.slice(i, i + 500).join(', ')} TO ${r}`,
+      );
+    for (let i = 0; i < seqs.length; i += 500)
+      sql.push(`GRANT USAGE, SELECT, UPDATE ON SEQUENCE ${seqs.slice(i, i + 500).join(', ')} TO ${r}`);
+    sql.push(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA ${n} GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON TABLES TO ${r}`,
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA ${n} GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${r}`,
+      // What developers create is reachable by service_role requests, as the owner's tables are.
+      `ALTER DEFAULT PRIVILEGES FOR ROLE ${r} IN SCHEMA ${n} GRANT ALL ON TABLES TO service_role`,
+      `ALTER DEFAULT PRIVILEGES FOR ROLE ${r} IN SCHEMA ${n} GRANT ALL ON SEQUENCES TO service_role`,
+    );
+  }
+  const cols = await db.query<{ c: string }>(
+    `SELECT attname AS c FROM pg_attribute
+      WHERE attrelid = 'auth.users'::regclass AND attnum > 0 AND NOT attisdropped
+        AND attname !~ '(password|secret|token|hash|_enc$)' ORDER BY attnum`,
+  );
+  sql.push(
+    `GRANT USAGE ON SCHEMA auth TO ${r}`,
+    `GRANT SELECT (${cols.rows.map((x) => ident(x.c)).join(', ')}) ON auth.users TO ${r}`,
+    `GRANT REFERENCES (id) ON auth.users TO ${r}`,
+  );
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const q of sql) await client.query(q);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    return `granting its rights failed: ${(e as Error).message}`;
+  } finally {
+    client.release();
+  }
+  if (skipped.length)
+    warn(
+      `DATABASE_SQL_URL: ${me} was given no rights on ${skipped.length} table(s) owned by roles ${owner} can't grant for: ${skipped.slice(0, 10).join(', ')}${skipped.length > 10 ? ', …' : ''}. Grant them as their owner if SQL from members should reach them.`,
+    );
+  return null;
 }

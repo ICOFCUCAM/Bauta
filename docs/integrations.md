@@ -77,7 +77,7 @@ curl -X POST https://api.example.com/admin/v1/wrappers/shop/import \
 
 Every query through a connection uses its stored login, whoever runs it. So foreign tables start out reachable only from the SQL editor and by the database owner. They are **not** exposed through the REST or GraphQL API until you add their schema to the exposed schemas and grant access, and Studio shows which API roles have been granted each table. When users should see only part of the remote data, grant them a view that filters it rather than the foreign table itself. Use a login on the remote side that can only read what you mean to share.
 
-Creating a connection for a wrapper whose extension isn't installed yet runs `CREATE EXTENSION`, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the `sql:write` permission. Previewing rows needs `data:read`.
+Creating a connection for a wrapper whose extension isn't installed yet runs `CREATE EXTENSION`, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the `sql:owner` permission. Previewing rows needs `data:read`.
 
 ## GitHub
 
@@ -279,4 +279,4 @@ Pipelines run inside the Bauta server, one worker per pipeline. With several ser
 | `POST /admin/v1/pipelines/:id/resync`           | Copies everything again; `{ "truncate": true }` empties the copies first.                                        |
 | `DELETE /admin/v1/pipelines/:id`                | Deletes it and drops its replication slot. The destination keeps what it got.                                    |
 
-Reading needs `project:read`; everything else needs `sql:write` and is recorded in the audit log. Destination passwords and service account keys are sealed with the server's encryption key and never returned.
+Reading needs `project:read`; everything else needs `sql:owner` and is recorded in the audit log. Destination passwords and service account keys are sealed with the server's encryption key and never returned.

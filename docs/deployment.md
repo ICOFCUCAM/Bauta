@@ -21,6 +21,20 @@ What you get:
 - **Generated secrets:** database passwords, a 64-character JWT secret, and a backup encryption key.
 - **Production defaults:** daily encrypted backups with restore tests, MFA required for owners and admins, `NODE_ENV=production`.
 - **The first owner** is created with a one-time invitation from `invite-owner`, so no key needs copying.
+- **Virus scanning, with `--clamav`:** a ClamAV container beside Bauta (not published, about 1.5 GB of memory) scans every upload up to 100 MiB. While it can't scan (for a few minutes on the first start, while it loads its signatures), uploads are refused.
+- **Only Caddy can name the client's address:** it sends `TRUST_PROXY_SECRET` with each request, so another container can't pretend to be any address and escape Sentinel's limits.
+- **Resource limits:** every service has a memory, CPU and process limit, so one runaway service can't starve the others. Change them in `.env` with `<SERVICE>_MEMORY`, `<SERVICE>_CPUS` and `<SERVICE>_PIDS`, where `<SERVICE>` is `DB`, `BAUTA`, `CADDY` or `CLAMAV`. The defaults:
+
+  | Service  | Memory | CPUs | Processes |
+  | -------- | ------ | ---- | --------- |
+  | `DB`     | 2 GB   | 2    | 1024      |
+  | `BAUTA`  | 2 GB   | 2    | 512       |
+  | `CADDY`  | 512 MB | 1    | 256       |
+  | `CLAMAV` | 2 GB   | 1    | 256       |
+
+  Each project from `add-project` defaults to 1 GB and 1 CPU for its database and for Bauta. A standby uses `STANDBY_*`.
+
+- **Pinned images:** Bauta's own image is pinned to the signed release digest by `bauta upgrade`. For PostgreSQL, Caddy and ClamAV, run `bauta deploy pin <dir>` once the images are on the server. It writes the digests the server actually has to `.env` (`POSTGRES_IMAGE_DIGEST`, `CADDY_IMAGE_DIGEST`, `CLAMAV_IMAGE_DIGEST`), and from then on Compose runs exactly those builds, even if the tag moves upstream. To move to a tag's newest build, run `bauta deploy pin <dir> --pull`, then `docker compose up -d`. Compose files generated before this command existed gain the digest variable the first time you pin.
 
 CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagnostics, and runs an upgrade, on every push.
 
@@ -118,6 +132,69 @@ Options for the release check:
 | `--allow-downgrade`        | Install a release older than the highest this deployment accepted (kept in `.release-state.json`). `--rollback` needs no flag                                                                                               |
 | `--allow-unsigned`         | Development deployments only: install an unsigned build (one you built yourself). Refused when `bauta.env` has `NODE_ENV=production`                                                                                        |
 
+### Every server at once
+
+With app servers (see [A second app server](#a-second-app-server)), upgrade them all from the first server:
+
+```bash
+bauta upgrade --to 0.18.0 --all-servers [--ssh-user deploy]
+```
+
+1. **Preflight, before anything changes:** every `app-server-<ip>/` folder is an app server. Each must answer on its private address (`http://<ip>:<port>/health/ready`) and run the version this server runs, and its folder here must say so too (`--force` to go ahead with the ones that answer).
+2. **This server first**, the usual way (steps above). Its switch runs the migrations, once.
+3. **Then each app server, one at a time:** Docker runs there over SSH (`DOCKER_HOST=ssh://<user>@<ip>`, user `root` unless `--ssh-user`), with the files of its folder here. It fetches the new version by the same signed digest, switches, and must report ready on the new version. The folder's `.env` is updated, so it stays the record of what runs there.
+4. **A server that doesn't start the new version goes back** to the version it ran, and the servers after it are left alone. This server stays on the new version. Fix the cause, then run the same command again: servers already on the new version are skipped.
+
+While app servers wait their turn they run the previous version against the migrated database. That's why a release's migrations must keep the previous version working: add, don't rename or drop in the same release. `bauta migration validate` refuses breaking API changes (see [cli.md](cli.md)). The SSH login needs to run `docker` on the app server; nothing else is installed there.
+
+## Deploy contracts
+
+What each command that changes a deployment promises. CI runs each one against a real Docker host (`deployment` and `deployment-projects` jobs).
+
+| Command                        | Changes                                                                                                                                                      | Never                                                                                                                | Run twice                                         | Checked in CI                                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy init`                  | Writes a new folder (compose, Caddyfile, secrets mode 600)                                                                                                   | Writes into a folder that has a deployment; starts anything                                                          | Refused                                           | Starts healthy, HTTPS, diagnostics, first owner                                                                                                                |
+| `deploy add-project <name>`    | Adds `projects/<name>/` (own database, secrets, network) and `sites/<name>.Caddyfile`; converts a `deploy init` folder into a projects server the first time | Touches another project's database, secrets or files; starts anything                                                | Refused for a name that exists                    | Two projects, each served on its own domain; a table in one isn't in the other; neither project's Bauta can reach the other's database                         |
+| `deploy add-standby`           | Adds the standby service (or `standby-server/` for another server), the replication login, `DATABASE_FAILOVER_HOSTS`                                         | Restarts or promotes anything                                                                                        | Refused                                           | The standby is in recovery, follows the primary (a new table appears on it) and the primary reports it in `pg_stat_replication`                                |
+| `deploy add-app-server`        | Adds `app-server-<ip>/`, publishes the database on the private IP, lets that IP in, load-balances Caddy                                                      | Publishes the database on a public address; runs with files on this server's disk                                    | Refused for an IP already added                   | Generated files ([tests](../test/integration/deploy-app-server.test.ts)); no second machine in CI                                                              |
+| `deploy remove-project <name>` | Final backup to `removed/<name>-<time>/` (refusing to remove without a database dump), then `docker compose down --volumes`, deletes the folder and its site | Runs without `--yes` and the name typed again; removes the last project (without `--last`) or `main`                 | Refused (nothing left to remove)                  | Refused without `--yes` and with the wrong name; the backup holds a dump; no containers or volumes left; the other project still answers; the last one is kept |
+| `upgrade --to X`               | Backup, rehearsal, switch, automatic rollback (above)                                                                                                        | Installs an unsigned build on production, or an older release without `--allow-downgrade`                            | Nothing to do                                     | Unsigned build refused on production; a full upgrade completes                                                                                                 |
+| `upgrade --to X --all-servers` | This server, then each app server over SSH, one at a time                                                                                                    | Starts with an app server that doesn't answer or runs another version (without `--force`); continues after a failure | Skips servers already upgraded, then continues    | One at a time, a failure going back and stopping the rest, a second run resuming ([tests](../test/unit/fleet.test.ts)); no second machine in CI                |
+| `deploy pin`                   | Writes the digests of the third-party images to `.env`                                                                                                       | Pins an image without a registry digest                                                                              | Same digests (`--pull` to fetch newer ones first) | Generated files                                                                                                                                                |
+
+## Deployment history
+
+Bauta keeps a record of every deployment of the project (`GET /admin/v1/deployments`, Studio →
+Infrastructure → Deployments, and the latest five on the Overview):
+
+- **Server start:** the first time a server starts on a version (and release) the project has not run
+  before. Several servers starting at once record it once.
+- **`bauta upgrade`:** when an upgrade finishes it records the outcome (succeeded, rolled back,
+  aborted or failed) and the steps it ran. A server that cannot take the record never changes the
+  upgrade's result.
+- **A deployer:** a build system (for example DeployPro) reports its own deployments with an access
+  token that has the `sql:owner` scope:
+
+  ```bash
+  curl -X POST "$BAUTA_URL/admin/v1/deployments" \
+    -H "apikey: $BAUTA_DEPLOY_TOKEN" -H "content-type: application/json" \
+    -d '{"version":"1.2.3","status":"running","detail":{"build":"https://ci.example.com/123"}}'
+  ```
+
+  Send the same request with the returned `id` and the final `status` (`succeeded`, `failed`,
+  `rolled_back` or `aborted`) to finish it; `detail` is merged (at most 16 kB).
+
+- **GitHub:** migrations deployed on merge by the [GitHub connection](integrations.md) are listed
+  with them.
+
+Each record is in the audit log. A server's own starts cannot be rewritten through the API.
+
+**Environments.** When this project is the organisation for other projects, label each with the
+environment it serves (`PATCH /admin/v1/org/projects/{id}` with `{"environment": "staging"}`).
+`GET /admin/v1/environments` lists them; Studio's environment chip becomes a selector that opens
+that project's Studio. Each project keeps its own data, members and keys: nothing is shared or
+promoted between them by this. Branches keep their own switcher.
+
 ## Checklist
 
 - [ ] `NODE_ENV=production`. The server refuses to start without a JWT secret, or with Sentinel disabled.
@@ -157,6 +234,20 @@ GRANT anon, authenticated TO bauta_api;
 
 Then set `DATABASE_API_URL=postgres://bauta_api:…@db:5432/app` (same server and database as `DATABASE_URL`) and restart. Bauta refuses to start if the role can do more than become `anon` or `authenticated`.
 
+### The SQL role for developers
+
+Owners and admins run SQL as the database owner (`sql:owner`). Everyone else who may write SQL (the `developer` role, custom roles, scoped tokens with `sql:write`, MCP agents) runs it as a third role, which has rights on your app schemas only: nothing on Bauta's own tables (`bauta.*`), auth's internals or Sentinel. That's what stops a developer from making themselves an owner. `bauta deploy init` and `bauta deploy add-project` create it as `bauta_sql`. For a deployment made before, run this once as a superuser:
+
+```sql
+CREATE ROLE bauta_sql LOGIN NOINHERIT PASSWORD '<strong password>';
+GRANT anon, authenticated TO bauta_sql;
+GRANT bauta_sql TO bauta;   -- the role DATABASE_URL logs in as
+```
+
+Then set `DATABASE_SQL_URL=postgres://bauta_sql:…@db:5432/app` and restart. At every start Bauta checks the role (no superuser, owner, `service_role` or row-level-security bypass) and grants it, on `public` and the API's schemas, everything on tables and sequences except `TRIGGER`, `CREATE`, and the default privileges for what comes later. It also gets the non-secret columns of `auth.users` and `REFERENCES` on `auth.users(id)`. Without the role, members without `sql:owner` can still run read-only SQL, but not write with SQL (`403 sql_role_not_configured`), and the posture audit says so.
+
+What developers can't do with it: change tables an owner or a migration created (`ALTER`, triggers; data is fine). To hand a table to developers, an owner runs `ALTER TABLE … OWNER TO bauta_sql`. Owner-level work (migrations, database objects, cron jobs, branches, wrappers, pipelines, replicas) needs `sql:owner`.
+
 ## Your own schema
 
 Put your migrations in a directory, named `NNNN_description.sql`, and set `MIGRATIONS_DIR`. They run after Bauta's core migrations, each in a transaction, and are recorded with a checksum:
@@ -178,6 +269,8 @@ docker compose exec bauta node -e "fetch('http://127.0.0.1:8000/health/ready').t
 ```
 
 The container runs as a non-root user with a read-only root filesystem and `no-new-privileges`.
+
+This compose file runs PostgreSQL 16 unless `.env` sets `POSTGRES_IMAGE` (for example `POSTGRES_IMAGE=postgres:17-alpine` for a new setup). A data volume made by 16 can't start under 17. Move it with `bauta pg-upgrade` ([database](database.md)), then change the image. `bauta deploy init` deployments use PostgreSQL 17.
 
 ## Kubernetes probes
 
@@ -236,7 +329,7 @@ What it changes:
 
 Then: start the database (`docker compose up -d db`), run the `pg_hba.conf` script, start the new server (`docker compose up -d` in its folder), and reload Caddy (`docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`). Run the command again with another `--app-ip` for a third server. For a project on a shared server (`--dir deploy/projects/<name>`), its site in `sites/<name>.Caddyfile` is changed; give each project's app server its own `--port`.
 
-Keep port 5432 on the first server and the app port on the second reachable only over the private network: traffic between the servers isn't encrypted, and the second server trusts `X-Forwarded-For` (`TRUST_PROXY=true`) because only Caddy should reach it.
+Keep port 5432 on the first server and the app port on the second reachable only over the private network: traffic between the servers isn't encrypted, and the second server believes `X-Forwarded-For` only from Caddy, which proves itself with `TRUST_PROXY_SECRET` (both servers' `bauta.env` have the same value, and `add-app-server` copies it into Caddy's blocks).
 
 What already works across servers, with nothing to set:
 

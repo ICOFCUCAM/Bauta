@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { barChart } from '../charts.js';
+import { barChart, histogram as latencyHistogram, multiLineChart, stackedBarChart } from '../charts.js';
 import {
   bytes,
   confirmDialog,
@@ -18,6 +18,7 @@ import {
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { logQueries, rangeOf, reports } from './observability-more.js';
+import { errorsSection, incidentDialog, silencesPanel, slosSection } from './observability-slos.js';
 
 /** Observability (design 07): health, logs, traces, dashboards, alerts, drains and usage. */
 
@@ -34,8 +35,9 @@ const TABS = [
   ['webhooks', 'Webhooks'],
   ['infrastructure', 'Servers'],
   ['alerts', 'Alerts'],
+  ['slos', 'SLOs'],
+  ['errors', 'Errors'],
   ['drains', 'Log drains'],
-  ['usage', 'Usage'],
   ['diagnostics', 'Diagnostics'],
 ];
 const RANGES = ['10m', '30m', '1h', '3h', '6h', '24h', '7d', '14d', '28d', '30d'];
@@ -180,8 +182,11 @@ export async function observabilityPage(/** @type {string[]} */ params) {
     webhooks,
     infrastructure,
     alerts,
+    slos: () =>
+      slosSection(pageHeader('Observability', [], 'Service level objectives and error budgets'), tabs('slos')),
+    errors: () => errorsSection(pageHeader('Observability', [], 'Errors grouped by cause'), tabs('errors')),
     drains,
-    usage,
+    usage: () => usage(false),
     diagnostics,
   });
   const page = pages[section];
@@ -351,9 +356,17 @@ async function overview() {
     h(
       'div',
       { class: 'chart-grid' },
-      barChart(
-        'Requests',
-        ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.requests })),
+      stackedBarChart(
+        'Requests by status',
+        ov.series.map((/** @type {any} */ x) => ({
+          label: time(x.t, range),
+          parts: [Math.max(0, x.requests - x.client_errors - x.errors), x.client_errors, x.errors],
+        })),
+        [
+          { name: '1xx–3xx', cls: 'st-ok' },
+          { name: '4xx', cls: 'st-warn' },
+          { name: '5xx', cls: 'st-bad' },
+        ],
         (n) => n.toLocaleString(),
       ),
       barChart(
@@ -361,11 +374,23 @@ async function overview() {
         ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.errors })),
         (n) => n.toLocaleString(),
       ),
-      barChart(
-        'p95 latency (ms)',
-        ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.p95 ?? 0 })),
+      multiLineChart(
+        'Latency (ms)',
+        /** @type {const} */ (['p50', 'p95', 'p99']).map((k) => ({
+          name: k,
+          points: ov.series.map((/** @type {any} */ x) => ({ t: new Date(x.t).getTime(), v: x[k] ?? null })),
+        })),
         (n) => `${n} ms`,
       ),
+      t.histogram && t.requests
+        ? latencyHistogram(
+            'Latency distribution',
+            t.histogram.map((/** @type {any} */ b, /** @type {number} */ i, /** @type {any[]} */ all) => ({
+              label: b.le_ms === null ? `> ${all[i - 1]?.le_ms ?? 0} ms` : `≤ ${b.le_ms} ms`,
+              value: b.requests,
+            })),
+          )
+        : null,
     ),
     h('h2', null, 'By service'),
     serviceTable(ov.services, range),
@@ -804,8 +829,14 @@ export async function traceDialog(/** @type {string} */ id) {
       walk(s.span_id, depth + 1);
     }
   };
-  walk(null, 0);
-  // Spans whose parent is outside this trace (e.g. a function's) are shown at the top level.
+  // Roots: spans without a parent, or whose parent is outside this trace (the caller's span, when
+  // the request continued an outside trace; a function's), each with its children under it.
+  const ids = new Set(spans.map((/** @type {any} */ s) => s.span_id));
+  for (const s of spans)
+    if (!s.parent_id || !ids.has(s.parent_id)) {
+      ordered.push({ ...s, depth: 0 });
+      walk(s.span_id, 1);
+    }
   for (const s of spans) if (!ordered.some((o) => o.span_id === s.span_id)) ordered.push({ ...s, depth: 0 });
   await dialog(`Trace ${t.trace_id ?? id}`, () =>
     h(
@@ -860,9 +891,12 @@ async function services() {
   const q = query();
   const range = q.get('range') ?? '24h';
   const service = q.get('service') ?? 'api';
-  const [d, st] = await Promise.all([
+  const by = q.get('by') ?? 'table';
+  const hours = Math.max(1, Math.round((RANGE_MS[range] ?? 864e5) / 36e5));
+  const [d, st, bd] = await Promise.all([
     api.get(`/admin/v1/observability/services/${encodeURIComponent(service)}`, { range }),
     service === 'storage' ? api.get('/admin/v1/observability/storage', { range }) : null,
+    api.get('/admin/v1/observability/breakdown', { by, hours, limit: 50 }),
   ]);
   const t = d.totals;
   return h(
@@ -964,6 +998,95 @@ async function services() {
         h('span', { class: 'badge' }, `${s.class}: ${s.requests.toLocaleString()}`),
       ),
     ),
+    breakdownPanel(bd, by, range, service),
+  );
+}
+
+/** Milliseconds in each range of the range picker. */
+const RANGE_MS = /** @type {Record<string, number>} */ ({
+  '10m': 6e5,
+  '30m': 18e5,
+  '1h': 36e5,
+  '3h': 108e5,
+  '6h': 216e5,
+  '24h': 864e5,
+  '7d': 6048e5,
+  '14d': 12096e5,
+  '28d': 24192e5,
+  '30d': 2592e6,
+});
+
+/**
+ * Requests of every service by table, credential or client (M3.5), counted per minute (so a
+ * range shorter than an hour shows the last hour).
+ * @param {any[]} rows @param {string} by @param {string} range @param {string} service
+ */
+function breakdownPanel(rows, by, range, service) {
+  const KINDS = [
+    ['table', 'Table'],
+    ['key', 'Credential'],
+    ['client', 'Client'],
+  ];
+  return h(
+    'section',
+    null,
+    h('h2', null, 'Breakdown, all services'),
+    h(
+      'div',
+      { class: 'segmented', role: 'group', 'aria-label': 'Break down by' },
+      KINDS.map(([k, label]) =>
+        h(
+          'a',
+          { href: tabLink('api', { range, service, by: k }), 'aria-current': k === by ? 'true' : undefined },
+          label,
+        ),
+      ),
+    ),
+    rows.length
+      ? h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid compact' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                [KINDS.find(([k]) => k === by)?.[1] ?? by, 'Requests', 'Server errors', 'Average', 'Data out'].map(
+                  (x) => h('th', null, x),
+                ),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              rows.map((/** @type {any} */ r) =>
+                h(
+                  'tr',
+                  null,
+                  h(
+                    'td',
+                    null,
+                    h('code', null, r.value),
+                    r.label ? h('span', { class: 'muted' }, ` ${r.label}`) : null,
+                  ),
+                  h('td', null, r.requests.toLocaleString()),
+                  h(
+                    'td',
+                    null,
+                    r.errors ? h('span', { class: 'badge bad' }, `${r.errors} (${r.error_percent}%)`) : '0',
+                  ),
+                  h('td', null, ms(r.avg_ms)),
+                  h('td', null, bytes(r.bytes_out)),
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty('No requests counted in this period.'),
   );
 }
 
@@ -1238,6 +1361,13 @@ async function database() {
       series('db_lock_waits', 'Queries waiting for locks', (n) => String(Math.round(n))),
       series('db_longest_query_seconds', 'Longest running query (s)', (n) => `${n} s`),
       series('db_size_bytes', 'Database size', bytes),
+      series('db_wal_bytes_per_min', 'WAL written per minute', bytes),
+      series('db_checkpoints_requested_per_min', 'Checkpoints forced by WAL volume per minute', (n) => n.toFixed(2)),
+      series('db_io_read_bytes_per_min', 'Disk reads per minute', bytes),
+      series('db_io_write_bytes_per_min', 'Disk writes per minute', bytes),
+      series('db_temp_bytes_per_min', 'Temporary files per minute (queries spilling to disk)', bytes),
+      series('db_dead_rows_percent', 'Dead rows awaiting vacuum (%)', (n) => `${n}%`),
+      series('db_xid_wraparound_percent', 'Transaction ID age (% of wraparound)', (n) => `${n}%`),
       ...((d.series.pooler_clients ?? []).length
         ? [
             series('pooler_clients', 'Pooler clients', (n) => String(Math.round(n))),
@@ -1676,6 +1806,7 @@ async function alerts() {
     api.get('/admin/v1/alerts/kinds'),
   ]);
   const channelNames = new Map(channels.map((/** @type {any} */ c) => [c.id, c.name]));
+  const silences = await silencesPanel(rules);
   const ruleForm = async (/** @type {any} */ r) => {
     const kindOptions = Object.keys(kinds.rules);
     const v = await formDialog(
@@ -1723,6 +1854,7 @@ async function alerts() {
           type: 'checkbox',
           value: r?.public ?? false,
         },
+        { name: 'runbook_url', label: 'Runbook link (copied onto its incidents)', value: r?.runbook_url ?? '' },
         { name: 'enabled', label: 'Enabled', type: 'checkbox', value: r?.enabled ?? true },
       ],
       r ? 'Save' : 'Create',
@@ -1743,8 +1875,18 @@ async function alerts() {
       channels: ids,
       public: v.public,
       enabled: v.enabled,
+      runbook_url: v.runbook_url.trim() || null,
       params:
-        v.kind === 'audit_actions' ? (v.action ? { action: v.action } : {}) : v.service ? { service: v.service } : {},
+        // SLO burn-rate rules are made from the SLOs tab and keep their SLO.
+        v.kind === 'slo_burn_rate'
+          ? { slo: r?.params?.slo ?? '' }
+          : v.kind === 'audit_actions'
+            ? v.action
+              ? { action: v.action }
+              : {}
+            : v.service
+              ? { service: v.service }
+              : {},
     };
     try {
       if (r) await api.put(`/admin/v1/alerts/rules/${r.id}`, body);
@@ -1823,8 +1965,16 @@ async function alerts() {
               null,
               h('span', { class: ['badge', i.severity === 'critical' ? 'bad' : 'warn'] }, i.severity),
               ' ',
-              i.message,
-              h('small', { class: 'muted' }, ` since ${when(i.started_at)}`),
+              h(
+                'a',
+                { href: '#', onclick: (/** @type {Event} */ e) => (e.preventDefault(), void incidentDialog(i.id)) },
+                i.message,
+              ),
+              h(
+                'small',
+                { class: 'muted' },
+                ` since ${when(i.started_at)}${i.acknowledged_at ? ` · acknowledged by ${i.acknowledged_by}` : ' · not acknowledged'}${i.assignee ? ` · ${i.assignee}` : ''}`,
+              ),
             ),
           ),
         )
@@ -1973,6 +2123,7 @@ async function alerts() {
           ),
         )
       : empty('No channels. Alerts can go to e-mail, a signed webhook, Slack, Discord, Microsoft Teams or PagerDuty.'),
+    silences,
     h('h2', null, 'History'),
     incidents.length
       ? h(
@@ -1984,24 +2135,35 @@ async function alerts() {
             h(
               'tr',
               null,
-              ['Started', 'Resolved', 'Severity', 'What'].map((x) => h('th', null, x)),
+              ['Started', 'Resolved', 'Severity', 'What', 'Assignee'].map((x) => h('th', null, x)),
             ),
           ),
           h(
             'tbody',
             null,
-            incidents
-              .slice(0, 50)
-              .map((/** @type {any} */ i) =>
+            incidents.slice(0, 50).map((/** @type {any} */ i) =>
+              h(
+                'tr',
+                null,
+                h('td', null, when(i.started_at)),
+                h('td', null, i.resolved_at ? when(i.resolved_at) : 'ongoing'),
+                h('td', null, i.severity),
                 h(
-                  'tr',
+                  'td',
                   null,
-                  h('td', null, when(i.started_at)),
-                  h('td', null, i.resolved_at ? when(i.resolved_at) : 'ongoing'),
-                  h('td', null, i.severity),
-                  h('td', null, i.message),
+                  h(
+                    'a',
+                    {
+                      href: '#',
+                      onclick: (/** @type {Event} */ e) => (e.preventDefault(), void incidentDialog(i.id)),
+                    },
+                    i.message,
+                  ),
+                  i.notes?.length ? h('small', { class: 'muted' }, ` · ${i.notes.length} notes`) : null,
                 ),
+                h('td', null, i.assignee ?? ''),
               ),
+            ),
           ),
         )
       : h('p', { class: 'muted' }, 'No incidents yet.'),
@@ -2204,7 +2366,15 @@ async function drains() {
 
 // ---------------------------------------------------------------------------- usage
 
-async function usage() {
+/**
+ * Usage (M4.1): its own page under Administration. The old address, #/observability/~usage, still
+ * opens it, inside Observability. @param {boolean} [standalone]
+ */
+export async function usagePage(standalone = true) {
+  return usage(standalone);
+}
+
+async function usage(standalone = false) {
   const month = query().get('month') ?? new Date().toISOString().slice(0, 7);
   const u = await api.get('/admin/v1/usage', { month });
   const bundle = async () => {
@@ -2230,13 +2400,13 @@ async function usage() {
     'div',
     null,
     pageHeader(
-      'Observability',
+      standalone ? 'Usage' : 'Observability',
       api.can('security:read')
         ? h('button', { class: 'secondary', onclick: bundle }, icon('download'), 'Support bundle')
         : null,
       'What the project used this month',
     ),
-    tabs('usage'),
+    standalone ? null : tabs('usage'),
     h(
       'div',
       { class: 'toolbar filters' },
@@ -2244,7 +2414,10 @@ async function usage() {
         'select',
         {
           'aria-label': 'Month',
-          onchange: (/** @type {any} */ e) => (location.hash = tabLink('usage', { month: e.target.value })),
+          onchange: (/** @type {any} */ e) =>
+            (location.hash = standalone
+              ? `#/usage?${new URLSearchParams({ month: e.target.value })}`
+              : tabLink('usage', { month: e.target.value })),
         },
         months.map((m) => h('option', { value: m, selected: m === month }, m)),
       ),

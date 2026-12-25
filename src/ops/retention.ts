@@ -8,6 +8,7 @@ import { createGzip, gzipSync } from 'node:zlib';
 import type { Database } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
 import { CHAIN_SELECT, chainHead, entryHash, GENESIS, type ChainEntry } from '../sentinel/audit-chain.js';
+import { sealAuthAudit } from '../auth/audit-chain.js';
 import { toNdjson, verifyExport, type AuditSigner } from '../sentinel/audit-proof.js';
 
 /**
@@ -57,6 +58,8 @@ interface Policy {
   audit: boolean;
   /** Hash-chained: pruned only through a signed archive. */
   chain?: boolean;
+  /** The Auth audit trail's chain (0081): pruned only as its oldest chained entries, which moves its base. */
+  authChain?: boolean;
 }
 
 interface Override {
@@ -149,6 +152,7 @@ export class Retention {
         envArchive: false,
         where: 'true',
         audit: true,
+        authChain: true,
       },
       {
         name: 'opalava_decisions',
@@ -322,6 +326,43 @@ export class Retention {
     return { name: path.basename(r.file), body, record: { ...r, file: path.basename(r.file) } };
   }
 
+  /**
+   * The Auth audit trail: chain what's new, then delete the oldest chained entries, as long as they
+   * are all older than the cutoff (an entry chained late keeps the ones after it until the next run).
+   * The trail's trigger allows exactly this, and moves the chain's base past what was deleted.
+   */
+  private async pruneAuthChain(cutoff: Date) {
+    await sealAuthAudit(this.db);
+    let total = 0;
+    for (;;) {
+      const c = await this.db.pool.connect();
+      let n = 0;
+      try {
+        await c.query('BEGIN');
+        await c.query(`SELECT set_config('bauta.audit_prune', 'auth_retention', true)`);
+        const r = await c.query(
+          `DELETE FROM auth.audit_log_entries WHERE chain_pos IN (
+             SELECT chain_pos FROM auth.audit_log_entries
+              WHERE chain_pos IS NOT NULL
+                AND chain_pos < coalesce(
+                      (SELECT min(chain_pos) FROM auth.audit_log_entries WHERE chain_pos IS NOT NULL AND created_at >= $1),
+                      (SELECT last_pos FROM auth.audit_chain_head WHERE one))
+              ORDER BY chain_pos LIMIT ${BATCH})`,
+          [cutoff],
+        );
+        await c.query('COMMIT');
+        n = r.rowCount ?? 0;
+      } catch (e) {
+        await c.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        c.release();
+      }
+      total += n;
+      if (n < BATCH) return total;
+    }
+  }
+
   /** Apply every policy now. */
   async run() {
     const deleted: Record<string, number> = {};
@@ -340,6 +381,15 @@ export class Retention {
           const r = await this.pruneChain(cutoff);
           archived.push(...r.files);
           if (r.entries) deleted[p.name] = r.entries;
+          continue;
+        }
+        if (p.authChain) {
+          if (e.archive) {
+            const file = await this.archive(p, cutoff);
+            if (file) archived.push(file);
+          }
+          const n = await this.pruneAuthChain(cutoff);
+          if (n) deleted[p.name] = n;
           continue;
         }
         if (e.archive) {

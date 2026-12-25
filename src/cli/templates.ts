@@ -364,7 +364,7 @@ bauta = create_client(os.environ["BAUTA_URL"], os.environ["BAUTA_ANON_KEY"])
 export function githubWorkflow(opts: { previewBranches: boolean }) {
   return `# Bauta: check migrations on pull requests, deploy on merge.
 # Secrets: BAUTA_URL (your server) and BAUTA_TOKEN (an access token with
-# project:read, sql:read, sql:write${opts.previewBranches ? '' : ''} and functions:write; create one in Studio → Access).
+# project:read, sql:read, sql:owner (to apply migrations) and functions:write; create one in Studio → Access).
 name: bauta
 
 on:
@@ -431,7 +431,7 @@ ${
 export function gitlabPipeline(opts: { previewBranches: boolean }) {
   return `# Bauta: check migrations on merge requests, deploy on the default branch.
 # CI/CD variables (masked): BAUTA_URL and BAUTA_TOKEN (an access token with project:read,
-# sql:read, sql:write and functions:write; create one in Studio → Access).
+# sql:read, sql:owner (to apply migrations) and functions:write; create one in Studio → Access).
 stages: [check, deploy, cleanup]
 
 default:

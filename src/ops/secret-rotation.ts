@@ -25,6 +25,8 @@ export interface SealedStore {
   where?: string;
   /** What it holds, for the report. */
   label: string;
+  /** Sealed with a key of its own when this setting is set (then a JWT rotation leaves it alone). */
+  ownKey?: 'FUNCTION_SECRETS_KEY';
 }
 
 /**
@@ -82,6 +84,14 @@ export const SEALED_STORES: SealedStore[] = [
     label: 'Team SSO sign-ins in progress',
   },
   {
+    table: 'bauta.webhooks',
+    key: ['id'],
+    column: 'secret_enc',
+    purpose: 'webhook-signing-secret',
+    master: 'jwt',
+    label: 'Database webhook signing secrets',
+  },
+  {
     table: 'bauta.project_webhooks',
     key: ['id'],
     column: 'secret_enc',
@@ -120,6 +130,7 @@ export const SEALED_STORES: SealedStore[] = [
     purpose: 'function-secret-encryption',
     master: 'jwt',
     label: 'Edge Function secrets',
+    ownKey: 'FUNCTION_SECRETS_KEY',
   },
   {
     table: 'bauta.function_secret_versions',
@@ -128,6 +139,7 @@ export const SEALED_STORES: SealedStore[] = [
     purpose: 'function-secret-encryption',
     master: 'jwt',
     label: 'Edge Function secret history',
+    ownKey: 'FUNCTION_SECRETS_KEY',
   },
   {
     table: 'bauta.read_replicas',
@@ -288,9 +300,15 @@ const ident = (s: string) =>
     .join('.');
 
 /** Re-seals every store of one database inside the client's open transaction. */
-async function resealDatabase(c: pg.ClientBase, sealer: Sealer, keys: Record<Master, Keys | undefined>, name: string) {
+async function resealDatabase(
+  c: pg.ClientBase,
+  sealer: Sealer,
+  keys: Record<Master, Keys | undefined>,
+  name: string,
+  stores: SealedStore[],
+) {
   const out: DatabaseResult = { database: name, stores: [], vault: null };
-  for (const s of SEALED_STORES) {
+  for (const s of stores) {
     if (!keys[s.master]) continue;
     const exists = await c.query(`SELECT to_regclass($1) IS NOT NULL AS ok`, [s.table]);
     if (!exists.rows[0].ok) continue;
@@ -363,6 +381,8 @@ export async function rotateSecrets(
       'Nothing to rotate: set BAUTA_JWT_SECRET to the new secret and BAUTA_JWT_SECRET_PREVIOUS to the old one (or VAULT_KEY_PREVIOUS), then run this again',
     );
   const sealer = new Sealer(keys);
+  // Stores with a key of their own (FUNCTION_SECRETS_KEY) are not sealed with the JWT secret.
+  const stores = SEALED_STORES.filter((st) => !(st.ownKey === 'FUNCTION_SECRETS_KEY' && cfg.functionSecretsKey));
   const graceUntil = new Date(Date.now() + opts.graceDays * 86_400_000);
   const report: RotationReport = { dryRun: opts.dryRun, databases: [], failed: [], graceUntil };
 
@@ -372,7 +392,7 @@ export async function rotateSecrets(
     await c.connect();
     try {
       await c.query('BEGIN');
-      const r = await resealDatabase(c, sealer, keys, name);
+      const r = await resealDatabase(c, sealer, keys, name, stores);
       const unreadable = r.stores.reduce((n, s) => n + s.unreadable, 0);
       if (unreadable && !opts.force) {
         await c.query('ROLLBACK');

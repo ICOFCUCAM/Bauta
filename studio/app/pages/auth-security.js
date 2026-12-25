@@ -321,6 +321,7 @@ async function templatesPage() {
     identity_unlinked_notification: 'Identity unlinked',
     mfa_factor_enrolled_notification: 'MFA factor added',
     mfa_factor_unenrolled_notification: 'MFA factor removed',
+    mfa_recovery_code_used_notification: 'Recovery code used',
     new_sign_in_notification: 'New sign-in',
   });
   const notice = t.kind.endsWith('_notification');

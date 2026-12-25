@@ -1,6 +1,7 @@
 // @ts-check
 import { api } from '../api.js';
 import { h, icon, pageHeader, replace, copyText } from '../dom.js';
+import { highlight } from '../highlight.js';
 
 /**
  * Connect (design 09): from "I have a project" to a running app. Pick a framework or language;
@@ -52,7 +53,7 @@ dependencies { implementation("io.github.icofcucam:bauta-kotlin:0.10.0") }`;
 /**
  * Each target: how to install, which environment variables (with the framework's public prefix),
  * the file they go in, and the code.
- * @type {Record<string, { label: string; group: string; install: string; envFile: string; env: (url: string, key: string) => string; dbEnv?: (databaseUrl: string) => string; code: string; lang: string }>}
+ * @type {Record<string, { label: string; group: string; note?: string; install: string; envFile: string; env: (url: string, key: string) => string; dbEnv?: (databaseUrl: string) => string; code: string; lang: string }>}
  */
 export const TARGETS = {
   nextjs: {
@@ -134,14 +135,25 @@ onMounted(async () => {
     envFile: '.env',
     env: (u, k) => `PUBLIC_BAUTA_URL=${u}\nPUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'ts',
-    code: `// src/lib/bauta.ts
+    code: `// SvelteKit 3. On SvelteKit 2 leave out src/env.ts and import from '$env/static/public'
+// and '$lib/bauta' instead.
+
+// src/env.ts
+import { defineEnvVars } from '@sveltejs/kit/env';
+
+export const variables = defineEnvVars({
+  PUBLIC_BAUTA_URL: { public: true, static: true },
+  PUBLIC_BAUTA_ANON_KEY: { public: true, static: true },
+});
+
+// src/lib/bauta.ts
 import { createClient } from '@bauta/client';
-import { PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY } from '$env/static/public';
+import { PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY } from '$app/env/public';
 
 export const bauta = createClient(PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY);
 
 // src/routes/+page.ts
-import { bauta } from '$lib/bauta';
+import { bauta } from '#lib/bauta';
 
 export async function load() {
   const { data: todos } = await bauta.from('todos').select('id, title');
@@ -474,6 +486,44 @@ const { data: todos } = await bauta.from('todos').select('id, title');
 ---
 <ul>{todos?.map((t) => <li>{t.title}</li>)}</ul>`,
   },
+  angular: {
+    label: 'Angular',
+    group: 'Frameworks',
+    install: JS_INSTALL,
+    envFile: 'src/environments/environment.ts',
+    env: (u, k) => `export const environment = {\n  bautaUrl: '${u}',\n  bautaAnonKey: '${k}',\n};`,
+    lang: 'ts',
+    code: `// src/app/bauta.service.ts
+import { Injectable } from '@angular/core';
+import { createClient } from '@bauta/client';
+import { environment } from '../environments/environment';
+
+@Injectable({ providedIn: 'root' })
+export class BautaService {
+  readonly client = createClient(environment.bautaUrl, environment.bautaAnonKey);
+
+  async todos() {
+    const { data } = await this.client.from('todos').select('id, title');
+    return data ?? [];
+  }
+}
+
+// src/app/todos.component.ts
+import { Component, inject, signal, type OnInit } from '@angular/core';
+import { BautaService } from './bauta.service';
+
+@Component({
+  selector: 'app-todos',
+  template: \`<ul>@for (t of todos(); track t.id) {<li>{{ t.title }}</li>}</ul>\`,
+})
+export class TodosComponent implements OnInit {
+  private bauta = inject(BautaService);
+  todos = signal<{ id: number; title: string }[]>([]);
+  async ngOnInit() {
+    this.todos.set(await this.bauta.todos());
+  }
+}`,
+  },
   solid: {
     label: 'Solid.js',
     group: 'Frameworks',
@@ -530,6 +580,7 @@ export const Route = createFileRoute('/')({
   refine: {
     label: 'Refine',
     group: 'Frameworks',
+    note: 'Refine has no Bauta data provider. This setup uses Refine’s own Supabase data provider (@refinedev/supabase, a third-party package, not a Bauta SDK), which works because Bauta’s REST and Realtime APIs are Supabase-compatible.',
     install: 'npm install @refinedev/core @refinedev/supabase',
     envFile: '.env.local',
     env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
@@ -1330,58 +1381,352 @@ function mcpPicker(configs) {
   return h('div', null, h('label', { class: 'inline' }, h('span', null, 'Client '), select), body);
 }
 
-export async function connectPage() {
-  const c = await api.get('/admin/v1/connect');
-  const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
-  const current = TARGETS[q.get('target') ?? ''] ? /** @type {string} */ (q.get('target')) : 'nextjs';
-  const t = TARGETS[current];
-  const groups = [...new Set(Object.values(TARGETS).map((x) => x.group))];
-  const isOrm = t.group.startsWith('ORMs') || t.group === 'Direct database drivers';
-  const dbEnv = [
-    `DATABASE_URL=${c.database.pooler ? c.database.pooler.url : c.database.direct}`,
-    c.database.pooler ? `DIRECT_URL=${c.database.direct}` : null,
+/** The five ways to connect (M4.C4), each its own tab with a guided setup. */
+const KINDS = /** @type {const} */ ([
+  ['framework', 'Framework', 'A web or mobile app, with the Bauta client library.', 'nextjs'],
+  ['server', 'Server', 'Server code and scripts, with the Bauta client library.', 'node'],
+  ['direct', 'Direct', 'A PostgreSQL driver or psql, straight to the database.', 'psql'],
+  ['orm', 'ORM', 'An ORM over a direct database connection.', 'prisma'],
+  ['mcp', 'MCP', 'AI coding agents, through Bauta’s MCP server.', ''],
+]);
+/** @typedef {typeof KINDS[number][0]} Kind */
+const SERVER_TARGETS = new Set(['node', 'flask', 'aspnet', 'python', 'csharp', 'javascript']);
+/** Which tab a target belongs to. @param {string} id @returns {Kind} */
+export function kindOf(id) {
+  const t = TARGETS[id];
+  if (!t) return 'framework';
+  if (t.group === 'Direct database drivers' || id === 'psql') return 'direct';
+  if (t.group.startsWith('ORMs')) return 'orm';
+  return SERVER_TARGETS.has(id) ? 'server' : 'framework';
+}
+
+/** The JavaScript package managers, and how each adds a package or runs a tool. */
+const PMS = /** @type {const} */ (['npm', 'pnpm', 'yarn', 'bun']);
+/**
+ * An npm install line for another package manager: `npm install x` adds, `npx` runs. Steps that
+ * build the client from a clone (`npm install --prefix …`, `npm pack`) stay npm, which ships with Node.
+ * @param {string} cmd @param {string} pm
+ */
+export function forPackageManager(cmd, pm) {
+  if (pm === 'npm') return cmd;
+  const add = { pnpm: 'pnpm add', yarn: 'yarn add', bun: 'bun add' }[pm];
+  const run = { pnpm: 'pnpm dlx', yarn: 'yarn dlx', bun: 'bunx' }[pm];
+  return cmd.replace(/\bnpm (?:install|i) (?!--prefix)(?=\S)/g, `${add} `).replace(/\bnpx (?=\S)/g, `${run} `);
+}
+const usesNpm = (/** @type {string} */ install) => /\bnpm (?:install|i) |\bnpx /.test(install);
+
+const EXT = /** @type {Record<string, string>} */ ({
+  ts: 'index.ts',
+  tsx: 'App.tsx',
+  js: 'index.js',
+  python: 'main.py',
+  dart: 'main.dart',
+  kotlin: 'Main.kt',
+  swift: 'main.swift',
+  csharp: 'Program.cs',
+  go: 'main.go',
+  java: 'Main.java',
+  php: 'index.php',
+  sql: 'query.sql',
+  sh: 'commands.sh',
+  bash: 'commands.sh',
+  vue: 'App.vue',
+  svelte: '+page.svelte',
+});
+/** The file a target's code goes in: the path its first comment names, else one for the language. @param {{ code: string; lang: string }} t */
+export function codeFile(t) {
+  const m = /^\s*(?:\/\/|#|--|<!--)\s*([\w@.[\]/+-]+\.[a-z]{1,6})\b/.exec(t.code);
+  return m ? m[1] : (EXT[t.lang] ?? `main.${t.lang}`);
+}
+
+/**
+ * The output panel: Files, Env and Commands tabs, copy and copy-all. Files show each file with its
+ * name; everything is highlighted.
+ * @param {{ files: { name: string; text: string; lang: string }[]; env: { name: string; text: string } | null; commands: { label: string; text: string; lang: string }[] }} out
+ */
+function outputPanel(out) {
+  /** @type {[string, string][]} */
+  const tabs = [
+    ['files', 'Files'],
+    ['env', 'Env'],
+    ['commands', 'Commands'],
+  ];
+  let current = 'files';
+  const body = h('div', { class: 'out-body' });
+  const textOf = (/** @type {string} */ tab) =>
+    tab === 'files'
+      ? out.files.map((f) => `// ${f.name}\n${f.text}`).join('\n\n')
+      : tab === 'env'
+        ? (out.env?.text ?? '')
+        : out.commands.map((c) => c.text).join('\n');
+  const all = [
+    out.commands.map((c) => c.text).join('\n'),
+    out.env ? `# ${out.env.name}\n${out.env.text}` : '',
+    ...out.files.filter((f) => f.name !== out.env?.name).map((f) => `// ${f.name}\n${f.text}`),
   ]
     .filter(Boolean)
-    .join('\n');
-  const dbUrl = c.database.pooler ? c.database.pooler.url : c.database.direct;
-  const env = isOrm ? (t.dbEnv ? t.dbEnv(dbUrl) : dbEnv) : t.env(c.api_url, c.anon_key);
-  const all = [
-    `# Bauta: ${c.api_url}`,
-    `BAUTA_URL=${c.api_url}`,
-    `BAUTA_ANON_KEY=${c.anon_key}`,
-    `# Direct database access (replace [YOUR-PASSWORD]; prefer a dedicated role per app)`,
-    dbEnv,
-  ].join('\n');
-
-  const picker = h(
-    'nav',
-    { class: 'connect-picker', 'aria-label': 'Framework or language' },
-    groups.map((g) =>
+    .join('\n\n');
+  /** @param {string} name @param {string} text @param {string} lang */
+  const file = (name, text, lang) =>
+    h(
+      'div',
+      { class: 'code-block out-file', 'data-file': name },
       h(
         'div',
-        null,
-        h('small', { class: 'muted' }, g),
+        { class: 'row-between' },
+        h('code', { class: 'file-name' }, name),
         h(
-          'div',
-          { class: 'chips' },
-          Object.entries(TARGETS)
-            .filter(([, x]) => x.group === g)
-            .map(([id, x]) =>
-              h(
-                'a',
-                {
-                  class: ['chip', id === current ? 'active' : ''],
-                  href: `#/connect?target=${id}`,
-                  'aria-current': id === current ? 'page' : undefined,
-                },
-                x.label,
-              ),
-            ),
+          'button',
+          { type: 'button', class: 'ghost small', onclick: () => copy(text), 'aria-label': `Copy ${name}` },
+          icon('copy'),
+          ' Copy',
+        ),
+      ),
+      highlight(text, lang),
+    );
+  const draw = () => {
+    for (const b of bar.querySelectorAll('[role=tab]')) {
+      const on = b.getAttribute('data-tab') === current;
+      b.setAttribute('aria-selected', String(on));
+      b.setAttribute('tabindex', on ? '0' : '-1');
+    }
+    replace(
+      body,
+      current === 'files'
+        ? out.files.map((f) => file(f.name, f.text, f.lang))
+        : current === 'env'
+          ? out.env
+            ? [
+                file(out.env.name, out.env.text, 'env'),
+                h(
+                  'p',
+                  { class: 'fine muted' },
+                  'Commit a copy without values (',
+                  h('code', null, '.env.example'),
+                  '); keep the real file out of git and in your platform’s secret settings.',
+                ),
+              ]
+            : h('p', { class: 'muted' }, 'This setup needs no environment variables.')
+          : out.commands.map((c) => file(c.label, c.text, c.lang)),
+    );
+  };
+  const bar = h(
+    'div',
+    {
+      class: 'segmented',
+      role: 'tablist',
+      'aria-label': 'Output',
+      onkeydown: (/** @type {KeyboardEvent} */ e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        const i = tabs.findIndex(([id]) => id === current);
+        current = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length][0];
+        draw();
+        /** @type {HTMLElement | null} */ (bar.querySelector(`[data-tab="${current}"]`))?.focus();
+      },
+    },
+    tabs.map(([id, label]) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          'data-tab': id,
+          onclick: () => {
+            current = id;
+            draw();
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  draw();
+  const panel = h(
+    'section',
+    { class: 'card connect-out', 'aria-label': 'Generated setup' },
+    h(
+      'div',
+      { class: 'row-between' },
+      bar,
+      h(
+        'div',
+        { class: 'row' },
+        h('button', { type: 'button', class: 'secondary small', onclick: () => copy(textOf(current)) }, 'Copy tab'),
+        h('button', { type: 'button', class: 'secondary small', onclick: () => copy(all) }, icon('copy'), ' Copy all'),
+      ),
+    ),
+    body,
+  );
+  /** Open a tab from a step. @param {string} tab */
+  const show = (tab) => {
+    current = tab;
+    draw();
+    panel.scrollIntoView({ block: 'nearest' });
+  };
+  return { panel, show };
+}
+
+/**
+ * Check from the browser that the project answers with this key: /auth/v1/settings validates the
+ * key and returns only public settings. Only when Studio and the API share an origin (the page's
+ * Content-Security-Policy allows only that); otherwise the curl command does the same from a shell.
+ * @param {any} c
+ */
+function verifyStep(c) {
+  const out = h('div', { 'aria-live': 'polite' });
+  const curl = `curl -s -o /dev/null -w "%{http_code}\\n" -H "apikey: $BAUTA_ANON_KEY" ${c.api_url}/auth/v1/settings   # 200: the key works`;
+  let sameOrigin = false;
+  try {
+    sameOrigin = new URL(c.api_url).origin === location.origin;
+  } catch {
+    /* not a URL: show the command only */
+  }
+  const button = sameOrigin
+    ? h(
+        'button',
+        {
+          type: 'button',
+          class: 'secondary small',
+          onclick: async () => {
+            replace(out, h('span', { class: 'muted' }, 'Checking…'));
+            try {
+              const r = await fetch(`${c.api_url}/auth/v1/settings`, { headers: { apikey: c.anon_key } });
+              await r.text();
+              replace(
+                out,
+                r.ok
+                  ? h(
+                      'span',
+                      { class: 'badge good', 'data-verify': 'ok' },
+                      `Connected: the project accepted the key (HTTP ${r.status})`,
+                    )
+                  : h(
+                      'span',
+                      { class: 'badge bad', 'data-verify': 'failed' },
+                      `The project answered HTTP ${r.status}: check the key`,
+                    ),
+              );
+            } catch (e) {
+              replace(
+                out,
+                h(
+                  'span',
+                  { class: 'badge bad', 'data-verify': 'failed' },
+                  `No answer: ${/** @type {Error} */ (e).message}`,
+                ),
+              );
+            }
+          },
+        },
+        'Test the connection',
+      )
+    : null;
+  return h('div', null, button, out, h('p', { class: 'fine muted' }, 'From your machine:'), highlight(curl, 'sh'));
+}
+
+/** What to keep safe, for each kind of connection. @param {Kind} kind @param {any} c */
+function securityList(kind, c) {
+  const items =
+    kind === 'direct' || kind === 'orm'
+      ? [
+          'Give each app its own database role with only the rights it needs; never use the postgres superuser in an app.',
+          'Row level security applies only if that role is subject to it. The REST API applies it per signed-in user.',
+          c.database?.ssl?.server
+            ? 'Use sslmode=require (or verify-full with the CA) on every connection.'
+            : 'TLS is off on this server: connect only over a private network.',
+          'Keep the connection string, with its password, in a secret store, never in git.',
+        ]
+      : [
+          'The public key identifies your project and is safe in client code. Row level security decides what each user may do, so turn it on for every table.',
+          'Never ship the service key or a secret key in an app or a browser. Server code that must bypass row level security reads it from a secret store.',
+          'Keep the environment file out of git; commit an example without values.',
+        ];
+  return h(
+    'div',
+    null,
+    !(kind === 'direct' || kind === 'orm') && c.key_kind !== 'publishable'
+      ? h(
+          'p',
+          { class: 'callout warn', 'data-part': 'key-kind' },
+          c.key_kind === 'none'
+            ? 'Legacy API keys are off and there is no publishable key: '
+            : 'This uses the legacy anon key, which stops working when legacy keys are turned off. ',
+          h('a', { href: '#/api' }, 'Create a publishable key'),
+          ' and Connect uses it.',
+        )
+      : null,
+    h(
+      'ul',
+      { class: 'checklist' },
+      items.map((t) => h('li', null, t)),
+    ),
+  );
+}
+
+/** The database connection details and methods (Direct and ORM). @param {any} c */
+function databaseCard(c) {
+  return h(
+    'section',
+    { class: 'card' },
+    h('h2', null, 'Database connection'),
+    h(
+      'dl',
+      { class: 'kv' },
+      h('dt', null, 'Host'),
+      h('dd', null, `${c.database.host}:${c.database.port}`),
+      h('dt', null, 'Database'),
+      h('dd', null, c.database.name),
+      h('dt', null, 'User'),
+      h('dd', null, c.database.user),
+      h('dt', null, 'SSL'),
+      h(
+        'dd',
+        null,
+        c.database.ssl.server
+          ? h('span', { class: 'badge good' }, 'available: use sslmode=require (or verify-full with the CA)')
+          : h('span', { class: 'badge warn' }, 'off on this server: only connect over a private network'),
+      ),
+      h('dt', null, 'PostgreSQL'),
+      h('dd', null, `${c.database.version} · up to ${c.database.max_connections} connections`),
+    ),
+    c.database.reachable_hint ? h('p', { class: 'warn-text' }, c.database.reachable_hint) : null,
+    connectionMethods(c.database),
+    h(
+      'p',
+      { class: 'muted' },
+      '[YOUR-PASSWORD] is the database role’s password. Studio never shows it; give each app its own role with only the rights it needs.',
+    ),
+  );
+}
+
+/** The same variables per environment (Framework and Server). @param {any} c */
+function environmentsCard(c) {
+  return h(
+    'section',
+    { class: 'card' },
+    h('h2', null, 'Environments'),
+    h(
+      'p',
+      { class: 'muted' },
+      'The same variables, with each environment’s values. Commit an example file without values; keep real ones in your platform’s secret settings.',
+    ),
+    h(
+      'div',
+      { class: 'grid compact' },
+      ['Local', 'Staging', 'Production'].map((name) =>
+        block(
+          name,
+          name === 'Local'
+            ? `# bauta start prints these\nBAUTA_URL=http://localhost:54321\nBAUTA_ANON_KEY=<from bauta status>`
+            : `BAUTA_URL=${name === 'Production' ? c.api_url : '<your staging server URL>'}\nBAUTA_ANON_KEY=${name === 'Production' ? c.anon_key : '<staging anon key>'}`,
         ),
       ),
     ),
   );
+}
 
+/** MCP: tokens, client setup, and instructions for coding agents. @param {any} c */
+function mcpTab(c) {
   const mcpTokenOut = h('div', { 'aria-live': 'polite' });
   const mcpTokenButton = h(
     'button',
@@ -1413,100 +1758,7 @@ export async function connectPage() {
     },
     'Create a read-only token',
   );
-  const envTabs = ['Local', 'Staging', 'Production'];
-  return h(
-    'div',
-    null,
-    pageHeader(
-      'Connect',
-      h('button', { class: 'secondary', onclick: () => copy(all) }, icon('download'), ' Copy all configuration'),
-      'Connect an app in three steps',
-    ),
-    h('section', { class: 'card' }, h('h2', null, '1. Pick your framework or language'), picker),
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', null, `2. Install and configure (${t.label})`),
-      block('Install', t.install),
-      env ? block(`Environment${t.envFile ? ` (${t.envFile})` : ''}`, env) : null,
-      !isOrm && c.key_kind !== 'publishable'
-        ? h(
-            'p',
-            { class: 'callout warn', 'data-part': 'key-kind' },
-            c.key_kind === 'none'
-              ? 'Legacy API keys are off and there is no publishable key: '
-              : 'This uses the legacy anon key, which stops working when legacy keys are turned off. ',
-            h('a', { href: '#/api' }, 'Create a publishable key'),
-            ' and Connect uses it.',
-          )
-        : null,
-      isOrm
-        ? h(
-            'p',
-            { class: 'muted' },
-            'ORMs connect to PostgreSQL directly, as a database role. Row level security applies only if that role is subject to it; the REST API applies it per signed-in user.',
-          )
-        : h(
-            'p',
-            { class: 'muted' },
-            'The anon key is public by design: it identifies your project, and row level security decides what each user may do. Never ship the service key.',
-          ),
-    ),
-    h('section', { class: 'card' }, h('h2', null, '3. Use it'), block(t.label, t.code)),
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', null, 'Database connection'),
-      h(
-        'dl',
-        { class: 'kv' },
-        h('dt', null, 'Host'),
-        h('dd', null, `${c.database.host}:${c.database.port}`),
-        h('dt', null, 'Database'),
-        h('dd', null, c.database.name),
-        h('dt', null, 'User'),
-        h('dd', null, c.database.user),
-        h('dt', null, 'SSL'),
-        h(
-          'dd',
-          null,
-          c.database.ssl.server
-            ? h('span', { class: 'badge good' }, 'available: use sslmode=require (or verify-full with the CA)')
-            : h('span', { class: 'badge warn' }, 'off on this server: only connect over a private network'),
-        ),
-        h('dt', null, 'PostgreSQL'),
-        h('dd', null, `${c.database.version} · up to ${c.database.max_connections} connections`),
-      ),
-      c.database.reachable_hint ? h('p', { class: 'warn-text' }, c.database.reachable_hint) : null,
-      connectionMethods(c.database),
-      h(
-        'p',
-        { class: 'muted' },
-        '[YOUR-PASSWORD] is the database role’s password. Studio never shows it; give each app its own role with only the rights it needs.',
-      ),
-    ),
-    h(
-      'section',
-      { class: 'card' },
-      h('h2', null, 'Environments'),
-      h(
-        'p',
-        { class: 'muted' },
-        'The same variables, with each environment’s values. Commit an example file without values; keep real ones in your platform’s secret settings.',
-      ),
-      h(
-        'div',
-        { class: 'grid compact' },
-        envTabs.map((name) =>
-          block(
-            name,
-            name === 'Local'
-              ? `# bauta start prints these\nBAUTA_URL=http://localhost:54321\nBAUTA_ANON_KEY=<from bauta status>`
-              : `BAUTA_URL=${name === 'Production' ? c.api_url : '<your staging server URL>'}\nBAUTA_ANON_KEY=${name === 'Production' ? c.anon_key : '<staging anon key>'}`,
-          ),
-        ),
-      ),
-    ),
+  return [
     h(
       'section',
       { class: 'card mcp-setup' },
@@ -1514,28 +1766,28 @@ export async function connectPage() {
       h(
         'p',
         { class: 'muted' },
-        'Let coding agents (Claude Code, Cursor, VS Code...) read your schema, run read-only SQL, explain queries, read the advisor and logs, and generate types, through Bauta’s MCP server. Each agent uses its own access token, so it can do only what the token allows, and everything it does is in the audit log.',
+        'Let coding agents (Claude Code, Cursor, VS Code...) read your schema, run read-only SQL, explain queries, read the advisor and logs, and generate types, through Bauta’s MCP server. Each agent uses its own access token, and the server checks that token’s permissions on every call: an agent can do only what its token allows, and everything it does is in the audit log.',
       ),
       h(
         'ol',
-        null,
+        { class: 'connect-steps' },
         h(
           'li',
           null,
-          'Create a token for the agent. Read-only is recommended; database changes over MCP also need MCP_ALLOW_WRITES=true on the server and a token with sql:write. ',
+          h('strong', null, 'Create a token for the agent. '),
+          'Read-only is recommended; database changes over MCP also need MCP_ALLOW_WRITES=true on the server and a token with sql:write. ',
           mcpTokenButton,
           mcpTokenOut,
         ),
         h(
           'li',
           null,
-          'Put it in your environment: ',
+          h('strong', null, 'Put it in your environment: '),
           h('code', null, 'export BAUTA_MCP_TOKEN=stp_pat_…'),
           ' (never commit it).',
         ),
-        h('li', null, 'Add the server to your agent:'),
+        h('li', null, h('strong', null, 'Add the server to your agent:'), mcpPicker(mcpConfigs(c.api_url))),
       ),
-      mcpPicker(mcpConfigs(c.api_url)),
     ),
     h(
       'section',
@@ -1548,5 +1800,161 @@ export async function connectPage() {
       ),
       block('AGENTS.md', agentInstructions(c)),
     ),
+  ];
+}
+
+export async function connectPage() {
+  const c = await api.get('/admin/v1/connect');
+  const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  const asked = q.get('target') ?? '';
+  // #/mcp is the MCP module's own address; #/connect?method=mcp opens the same tab.
+  const askedKind = location.hash.startsWith('#/mcp') ? 'mcp' : KINDS.find(([id]) => id === q.get('method'))?.[0];
+  /** @type {Kind} */
+  const kind = askedKind ?? (TARGETS[asked] ? kindOf(asked) : 'framework');
+  const spec = /** @type {typeof KINDS[number]} */ (KINDS.find(([id]) => id === kind));
+  const current = TARGETS[asked] && kindOf(asked) === kind ? asked : spec[3];
+  const link = (/** @type {Record<string, string>} */ p) => `#/connect?${new URLSearchParams(p)}`;
+
+  const tabs = h(
+    'nav',
+    // While the module sidebar shows these, the shell folds this bar away.
+    { class: 'tabs connect-kinds', 'aria-label': 'How you connect' },
+    KINDS.map(([id, label]) =>
+      h(
+        'a',
+        {
+          href: id === 'mcp' ? '#/mcp' : link({ method: id }),
+          class: id === kind ? 'active' : '',
+          'aria-current': id === kind ? 'page' : undefined,
+        },
+        label,
+      ),
+    ),
+  );
+  const header = pageHeader(
+    'Connect',
+    null,
+    'Connect an app, a server, a database tool or an AI agent to this project, step by step.',
+  );
+  if (kind === 'mcp') return h('div', { class: 'page connect' }, header, tabs, ...mcpTab(c));
+
+  const t = TARGETS[current];
+  const isDb = kind === 'direct' || kind === 'orm';
+  const pmChoice = PMS.find((p) => p === q.get('pm')) ?? 'npm';
+  const npmish = usesNpm(t.install);
+  const install = npmish ? forPackageManager(t.install, pmChoice) : t.install;
+  const dbUrl = c.database.pooler ? c.database.pooler.url : c.database.direct;
+  const dbEnv = [`DATABASE_URL=${dbUrl}`, c.database.pooler ? `DIRECT_URL=${c.database.direct}` : null]
+    .filter(Boolean)
+    .join('\n');
+  const envText = isDb ? (t.dbEnv ? t.dbEnv(dbUrl) : dbEnv) : t.env(c.api_url, c.anon_key);
+  const envName = t.envFile || '.env';
+  const verifyCmd = isDb
+    ? `psql "$DATABASE_URL" -c "select version()"   # prints the server version: the connection works`
+    : `curl -s -o /dev/null -w "%{http_code}\\n" -H "apikey: $BAUTA_ANON_KEY" ${c.api_url}/auth/v1/settings   # 200: the key works`;
+  const out = outputPanel({
+    files: [
+      ...(envText ? [{ name: envName, text: envText, lang: 'env' }] : []),
+      { name: codeFile(t), text: t.code, lang: t.lang },
+    ],
+    env: envText ? { name: envName, text: envText } : null,
+    commands: [
+      { label: 'Install', text: install, lang: 'sh' },
+      { label: 'Check the connection', text: verifyCmd, lang: 'sh' },
+    ],
+  });
+
+  const picker = h(
+    'div',
+    { class: 'chips', role: 'list' },
+    Object.entries(TARGETS)
+      .filter(([id]) => kindOf(id) === kind)
+      .map(([id, x]) =>
+        h(
+          'a',
+          {
+            role: 'listitem',
+            class: ['chip', id === current ? 'active' : ''],
+            href: link({ method: kind, target: id, ...(q.get('pm') ? { pm: pmChoice } : {}) }),
+            'aria-current': id === current ? 'page' : undefined,
+          },
+          x.label,
+        ),
+      ),
+  );
+  /** @param {string} label @param {string} tab */
+  const open = (label, tab) =>
+    h('button', { type: 'button', class: 'ghost small', onclick: () => out.show(tab) }, label);
+  /** @param {number} n @param {string} title @param {...any} body */
+  const step = (n, title, ...body) => h('li', { 'data-step': String(n) }, h('h3', null, title), ...body);
+  const pick = { framework: 'framework', server: 'language or framework', direct: 'driver', orm: 'ORM' }[kind];
+
+  const steps = h(
+    'ol',
+    { class: 'connect-steps' },
+    step(1, 'How you connect', h('p', { class: 'muted' }, spec[2])),
+    step(2, `Pick your ${pick}`, picker),
+    step(
+      3,
+      'Package manager',
+      npmish
+        ? h(
+            'div',
+            { class: 'segmented', 'aria-label': 'Package manager' },
+            PMS.map((p) =>
+              h(
+                'a',
+                {
+                  href: link({ method: kind, target: current, pm: p }),
+                  'aria-current': p === pmChoice ? 'true' : undefined,
+                },
+                p,
+              ),
+            ),
+          )
+        : h('p', { class: 'muted' }, `${t.label} uses its own tooling; the install step shows it.`),
+    ),
+    step(
+      4,
+      'Install',
+      h('p', { class: 'muted' }, 'One command, or a dependency for your project file. '),
+      open('Show commands', 'commands'),
+    ),
+    step(
+      5,
+      'Configure the environment',
+      envText
+        ? h('p', { class: 'muted' }, 'Put these in ', h('code', null, envName), '. ', open('Show env', 'env'))
+        : h('p', { class: 'muted' }, 'Nothing to set for this setup.'),
+    ),
+    step(
+      6,
+      'Add the code',
+      h('p', { class: 'muted' }, 'Start from ', h('code', null, codeFile(t)), '. '),
+      open('Show files', 'files'),
+    ),
+    step(7, 'Keep it secure', securityList(kind, c)),
+    step(
+      8,
+      'Check it works',
+      isDb
+        ? h(
+            'div',
+            null,
+            h('p', { class: 'muted' }, 'From a machine that can reach the database:'),
+            highlight(verifyCmd, 'sh'),
+          )
+        : verifyStep(c),
+    ),
+  );
+  const note = /** @type {{ note?: string }} */ (t).note;
+  return h(
+    'div',
+    { class: 'page connect' },
+    header,
+    tabs,
+    note ? h('p', { class: 'callout info', 'data-part': 'target-note' }, note) : null,
+    h('div', { class: 'connect-flow' }, h('section', { class: 'card' }, h('h2', null, t.label), steps), out.panel),
+    isDb ? databaseCard(c) : environmentsCard(c),
   );
 }

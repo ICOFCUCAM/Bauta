@@ -21,6 +21,8 @@ WORKDIR /app
 # (`pg-upgrade --data-dir`, which needs both versions' binaries; no cluster is created or run here).
 # From the PostgreSQL project's own repository; Debian's are too old.
 # ffmpeg: video thumbnails and media metadata (local files only, time-limited; see src/images/video.ts).
+# bubblewrap: the OS sandbox around Edge Function processes (src/functions/sandbox.ts); prlimit and
+# setpriv come with util-linux, which the base image already has.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && install -d /usr/share/postgresql-common/pgdg /etc/postgresql-common \
@@ -28,7 +30,7 @@ RUN apt-get update \
   && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
   && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf \
   && apt-get update \
-  && apt-get install -y --no-install-recommends postgresql-client-17 postgresql-16 postgresql-17 ffmpeg \
+  && apt-get install -y --no-install-recommends postgresql-client-17 postgresql-16 postgresql-17 ffmpeg bubblewrap \
   && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     STORAGE_DIR=/data/storage \
@@ -50,6 +52,10 @@ COPY clients/csharp/LICENSE ./clients/csharp/LICENSE
 COPY clients/dart/LICENSE ./clients/dart/LICENSE
 COPY clients/kotlin/LICENSE ./clients/kotlin/LICENSE
 COPY clients/swift/LICENSE ./clients/swift/LICENSE
+# Nothing runs npm or corepack in the image (dependencies are installed in the build stage, and
+# Edge Functions use Deno): remove them, and the vulnerabilities their bundled packages bring.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 RUN mkdir -p /data/storage /data/functions /data/backups && chown -R node:node /data
 USER node
 EXPOSE 8000 6543 5433

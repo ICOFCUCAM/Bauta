@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { cliReference } from '../cli/help.js';
 import { randomBytes } from 'node:crypto';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { AlertEngine, CHANNEL_KINDS, RULE_KINDS, type AlertRule } from './alerts.js';
 import {
   authDashboard,
+  serviceKpis,
   databaseDashboard,
   functionsDashboard,
   infraDashboard,
@@ -92,6 +94,12 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     return overview(db, range(req));
   });
 
+  // The Overview's service tiles (M4.4): functions, realtime, events, sign-ins, database health.
+  app.get('/admin/v1/observability/kpis', async (req) => {
+    await requireService(ctx, req);
+    return serviceKpis(db, range(req));
+  });
+
   app.get('/admin/v1/observability/services/:service', async (req) => {
     await requireService(ctx, req);
     const s = (req.params as { service: string }).service;
@@ -115,16 +123,25 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     });
 
   // Workload index advisor (phase C1): measured index suggestions.
+  // A GET never builds an index (M6.2): it measures with hypopg's hypothetical indexes when the
+  // extension is installed, and otherwise suggests without measuring. Trial indexes, which lock
+  // writes to the table while they build, are only built for a POST.
+  const hypopg = async () =>
+    (await db.query(`SELECT 1 FROM pg_extension WHERE extname = 'hypopg'`).catch(() => ({ rowCount: 0 }))).rowCount ===
+    1;
   app.get('/admin/v1/advisors/indexes', async (req) => {
     await requireService(ctx, req);
-    return indexAdvisor(db);
+    return indexAdvisor(db, { measure: (await hypopg()) ? 'hypothetical' : 'none' });
   });
   app.post('/admin/v1/advisors/indexes', async (req) => {
     await requireService(ctx, req);
-    const q = (req.body as { query?: unknown } | undefined)?.query;
+    const b = (req.body ?? {}) as { query?: unknown; measure?: unknown };
+    const q = b.query;
+    if (q === undefined && b.measure === true)
+      return indexAdvisor(db, { measure: (await hypopg()) ? 'hypothetical' : 'trial' });
     if (typeof q !== 'string' || !q.trim() || q.length > 100_000)
-      throw new ApiError(400, 'query must be the SELECT statement to analyse');
-    return indexAdvisor(db, { query: q });
+      throw new ApiError(400, 'query must be the SELECT statement to analyse, or send measure: true for the workload');
+    return indexAdvisor(db, { query: q, measure: (await hypopg()) ? 'hypothetical' : 'trial' });
   });
   app.get('/admin/v1/observability/performance', async (req) => {
     await requireService(ctx, req);
@@ -162,6 +179,12 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.get('/admin/v1/health', async (req) => {
     await requireService(ctx, req);
     return healthReport(db, deps.health);
+  });
+
+  /** The CLI's command reference, from the same text `bauta help` prints (Studio's CLI page). */
+  app.get('/admin/v1/cli', async (req) => {
+    await requireService(ctx, req);
+    return cliReference();
   });
 
   /** A live map of this installation: each part with its measured status and traffic. */
@@ -247,6 +270,11 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
             'action',
             'actor',
             'target',
+            'slo',
+            'source',
+            'queue',
+            'workflow',
+            'min_runs',
           ].includes(k) ||
           (typeof v !== 'string' && typeof v !== 'number')
         )
@@ -263,6 +291,11 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     }
     if (b.enabled !== undefined) out.enabled = b.enabled === true;
     if (b.public !== undefined) out.public = b.public === true;
+    if (b.runbook_url !== undefined) {
+      if (b.runbook_url !== null && (typeof b.runbook_url !== 'string' || !/^https?:\/\/\S+$/.test(b.runbook_url)))
+        throw new ApiError(400, 'runbook_url must be an http(s) URL');
+      out.runbook_url = b.runbook_url;
+    }
     return out;
   };
 

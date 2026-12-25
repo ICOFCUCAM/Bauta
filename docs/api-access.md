@@ -68,7 +68,7 @@ With **Revoke secret keys a scanner reports** (`API_KEYS_REVOKE_LEAKED=true`), a
 
 The anon and service_role JWTs keep working until you turn them off. Use the **Legacy JWT API keys** switch in Studio → Settings → API, or set `API_LEGACY_KEYS_ENABLED=false`.
 
-Once they're off, requests that use them are refused with `401 legacy_api_keys_disabled`. Tokens of signed-in users are not affected.
+Once they're off, requests that use them are refused with `401 legacy_api_keys_disabled`. Tokens of signed-in users are not affected. Deployments made with `bauta deploy init` or `bauta deploy add-project` start with them off: create a secret key on the API page for your servers. Existing deployments keep theirs until you turn them off. Bauta's own callers (Edge Functions, workflow steps, Studio's channel inspector, `bauta upgrade`) use the server's own keys, so they keep working either way.
 
 While they're on, an owner who signed in with two-factor authentication can reveal the service_role JWT on the API page (`POST /admin/v1/api-keys/legacy/service-role` with `{"confirm": "reveal"}`). Admins, members without a second factor and access tokens can't, and every reveal is in the audit log (`api_key.reveal_service_role`).
 

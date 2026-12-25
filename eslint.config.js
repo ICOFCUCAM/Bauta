@@ -91,6 +91,8 @@ export default tseslint.config(
           'HTMLElement',
           'HTMLInputElement',
           'IntersectionObserver',
+          'MutationObserver',
+          'requestAnimationFrame',
           'HTMLSelectElement',
           'HTMLTextAreaElement',
           'HTMLDialogElement',

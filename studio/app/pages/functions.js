@@ -34,10 +34,59 @@ function egressLabel(f) {
 }
 
 export async function functionsPage() {
-  const [{ available, functions }, secrets] = await Promise.all([
+  const [{ available, functions, sandbox }, secrets, variables] = await Promise.all([
     api.get('/admin/v1/functions'),
     api.get('/admin/v1/function-secrets'),
+    api.get('/admin/v1/function-variables'),
   ]);
+
+  const scopeOf = (/** @type {string} */ text) =>
+    text.trim()
+      ? text
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)
+      : null;
+  /** @param {any} [current] */
+  const setVariable = async (current) => {
+    const v = await formDialog(
+      current ? `Edit ${current.name}` : 'Add variable',
+      [
+        ...(current
+          ? []
+          : [
+              {
+                name: 'name',
+                label: 'Name',
+                required: true,
+                placeholder: 'APP_REGION',
+                hint: 'A-Z, 0-9 and _. Available as an environment variable.',
+              },
+            ]),
+        { name: 'value', label: 'Value', required: true, value: current?.value ?? '' },
+        { name: 'description', label: 'Description', value: current?.description ?? '' },
+        {
+          name: 'functions',
+          label: 'Only for these functions (comma-separated; empty = all)',
+          value: (current?.functions ?? []).join(', '),
+        },
+      ],
+      'Save',
+    );
+    if (!v) return;
+    const name = current?.name ?? v.name;
+    try {
+      await api.put(`/admin/v1/function-variables/${encodeURIComponent(name)}`, {
+        value: v.value,
+        description: v.description,
+        functions: scopeOf(v.functions),
+      });
+      toast(`Variable ${name} saved`);
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
 
   const create = async () => {
     const v = await newFunctionDialog();
@@ -120,7 +169,22 @@ export async function functionsPage() {
       ? h(
           'div',
           { class: 'callout bad' },
-          'Deno was not found on this server, so functions are disabled. Install the `deno` npm package or set DENO_PATH.',
+          sandbox?.mode === 'bubblewrap' && !sandbox.active
+            ? `FUNCTIONS_SANDBOX=bubblewrap, but the OS sandbox does not work here (${sandbox.reason}), so functions are disabled.`
+            : 'Deno was not found on this server, so functions are disabled. Install the `deno` npm package or set DENO_PATH.',
+        )
+      : sandbox && !sandbox.active && sandbox.mode !== 'off'
+        ? h(
+            'div',
+            { class: 'callout warn' },
+            `Functions run without the OS sandbox (Deno's permissions only): ${sandbox.reason}. See docs/functions.md, "OS sandbox".`,
+          )
+        : null,
+    sandbox?.active
+      ? h(
+          'p',
+          { class: 'fine' },
+          `OS sandbox: on (bubblewrap, user ${sandbox.uid}, at most ${sandbox.rlimits.open_files} open files and ${sandbox.rlimits.file_size_mb} MB files).`,
         )
       : null,
     functions.length === 0
@@ -272,6 +336,88 @@ export async function functionsPage() {
                           try {
                             await api.del(`/admin/v1/function-secrets/${encodeURIComponent(s.name)}`);
                             toast('Secret deleted');
+                            refresh();
+                          } catch (e) {
+                            reportError(e);
+                          }
+                        },
+                      },
+                      icon('trash'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Variables'),
+      h('button', { class: 'secondary', onclick: () => setVariable() }, icon('plus'), 'Add variable'),
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      'Configuration that is not secret, such as a region or a feature flag: stored and shown in clear. Put keys and passwords in Secrets.',
+    ),
+    variables.length === 0
+      ? empty('No variables.')
+      : h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid', 'aria-label': 'Variables' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Variable', 'Value', 'Available to', 'Changed', ''].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              variables.map((/** @type {any} */ v) =>
+                h(
+                  'tr',
+                  null,
+                  h(
+                    'td',
+                    null,
+                    h('code', null, v.name),
+                    v.description ? h('div', { class: 'muted fine' }, v.description) : null,
+                  ),
+                  h('td', null, h('code', null, v.value)),
+                  h(
+                    'td',
+                    null,
+                    v.functions
+                      ? v.functions.map((/** @type {string} */ f) => h('span', { class: 'badge' }, f))
+                      : 'all functions',
+                  ),
+                  h('td', null, when(v.updated_at)),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    h(
+                      'button',
+                      { class: 'ghost small', 'aria-label': `Edit variable ${v.name}`, onclick: () => setVariable(v) },
+                      'Edit',
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'ghost small',
+                        'aria-label': `Delete variable ${v.name}`,
+                        onclick: async () => {
+                          if (!(await confirmDialog(`Delete variable ${v.name}?`))) return;
+                          try {
+                            await api.del(`/admin/v1/function-variables/${encodeURIComponent(v.name)}`);
+                            toast('Variable deleted');
                             refresh();
                           } catch (e) {
                             reportError(e);
@@ -475,6 +621,89 @@ export async function functionPage(params) {
     }
   };
 
+  // Tabs (M4.7): each part of the function has its own address (?tab=), and switching only shows
+  // and hides, so unsaved code in the editor is kept.
+  const TABS = [
+    ['code', 'Code and test'],
+    ['metrics', 'Metrics'],
+    ['schedules', 'Schedules'],
+    ['versions', 'Versions'],
+    ['previews', 'Previews and tests'],
+    ['dependencies', 'Dependencies'],
+    ['settings', 'Settings'],
+  ];
+  const wanted = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') ?? 'code';
+  let current = TABS.some(([id]) => id === wanted) ? wanted : 'code';
+  const base = `#/functions/${encodeURIComponent(name)}`;
+  /** @type {HTMLElement[]} */
+  const panes = [];
+  /** @param {string} id @param {...any} kids */
+  const tab = (id, ...kids) => {
+    const el = h(
+      'section',
+      { class: 'fn-pane stack', 'data-tab': id, role: 'tabpanel', hidden: id !== current },
+      ...kids,
+    );
+    panes.push(el);
+    return el;
+  };
+  const show = (/** @type {string} */ id) => {
+    current = id;
+    for (const p of panes) p.hidden = p.dataset.tab !== id;
+    for (const a of tabBar.querySelectorAll('a'))
+      a.setAttribute('aria-selected', String(a.getAttribute('data-tab') === id));
+    window.history.replaceState(null, '', id === 'code' ? base : `${base}?tab=${id}`);
+  };
+  const tabBar = h(
+    'nav',
+    { class: 'tabs fn-tabs', role: 'tablist', 'aria-label': `${name} sections` },
+    TABS.map(([id, label]) =>
+      h(
+        'a',
+        {
+          href: id === 'code' ? base : `${base}?tab=${id}`,
+          role: 'tab',
+          'data-tab': id,
+          'aria-selected': String(id === current),
+          onclick: (/** @type {MouseEvent} */ ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+            ev.preventDefault();
+            show(id);
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  /** The function's configuration, read-only, with the button that edits it. */
+  const settingsCard = () =>
+    h(
+      'section',
+      { class: 'card' },
+      h('h2', null, 'Settings'),
+      h(
+        'dl',
+        { class: 'kv' },
+        h('dt', null, 'Address'),
+        h('dd', null, h('code', null, `${location.origin}/functions/v1/${name}`)),
+        h('dt', null, 'Callers'),
+        h('dd', null, fn.verify_jwt ? 'Need a key or a signed-in user' : 'Public'),
+        h('dt', null, 'Service key'),
+        h('dd', null, fn.service_key ? 'Given to the function' : 'Not given'),
+        h('dt', null, 'Outbound'),
+        h('dd', null, egressLabel(fn)),
+        h('dt', null, 'CPU per run'),
+        h('dd', null, `${fn.effective_cpu_ms} ms`),
+        fn.timeout_ms ? h('dt', null, 'Time limit') : null,
+        fn.timeout_ms ? h('dd', null, `${fn.timeout_ms} ms`) : null,
+        h('dt', null, 'Warm instances'),
+        h('dd', null, String(fn.warm_instances ?? 0)),
+        fn.memory_mb ? h('dt', null, 'Memory') : null,
+        fn.memory_mb ? h('dd', null, `${fn.memory_mb} MB`) : null,
+      ),
+      h('button', { class: 'secondary', onclick: settings }, 'Edit settings'),
+    );
+
   return h(
     'div',
     null,
@@ -516,45 +745,50 @@ export async function functionPage(params) {
           : '',
       ),
     ),
-    h(
-      'div',
-      { class: 'card sql-card' },
-      editor,
+    tabBar,
+    tab(
+      'code',
       h(
         'div',
-        { class: 'toolbar' },
-        h('button', { onclick: deploy }, icon('upload'), 'Deploy'),
-        h('span', { class: 'spacer' }),
-        status,
-      ),
-    ),
-    h(
-      'div',
-      { class: 'grid-2' },
-      h(
-        'div',
-        { class: 'card' },
-        h('h2', null, 'Test'),
+        { class: 'card sql-card' },
+        editor,
         h(
           'div',
-          { class: 'stack' },
-          h(
-            'div',
-            { class: 'toolbar' },
-            method,
-            h('button', { class: 'secondary', onclick: invoke }, icon('play'), 'Invoke'),
-          ),
-          body,
-          result,
+          { class: 'toolbar' },
+          h('button', { onclick: deploy }, icon('upload'), 'Deploy'),
+          h('span', { class: 'spacer' }),
+          status,
         ),
       ),
-      h('div', { class: 'card' }, h('h2', null, 'Invocations'), inv.toolbar, logPanel, inv.more),
+      h(
+        'div',
+        { class: 'grid-2' },
+        h(
+          'div',
+          { class: 'card' },
+          h('h2', null, 'Test'),
+          h(
+            'div',
+            { class: 'stack' },
+            h(
+              'div',
+              { class: 'toolbar' },
+              method,
+              h('button', { class: 'secondary', onclick: invoke }, icon('play'), 'Invoke'),
+            ),
+            body,
+            result,
+          ),
+        ),
+        h('div', { class: 'card' }, h('h2', null, 'Invocations'), inv.toolbar, logPanel, inv.more),
+      ),
     ),
-    metricsCard(name),
-    schedulesCard(name, schedules),
-    previewsCard(name),
-    dependenciesCard(name),
-    versionsCard(name),
+    tab('metrics', metricsCard(name)),
+    tab('schedules', schedulesCard(name, schedules)),
+    tab('versions', versionsCard(name)),
+    tab('previews', previewsCard(name)),
+    tab('dependencies', dependenciesCard(name)),
+    tab('settings', settingsCard()),
   );
 }
 
@@ -696,6 +930,13 @@ function metricsCard(name) {
       : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   };
   const ms = (/** @type {number | null} */ n) => (n === null || n === undefined ? '–' : `${Math.round(n)} ms`);
+  /** Memory, measured in KB: "–" where it was not measured. */
+  const kb = (/** @type {number | null} */ n) =>
+    n === null || n === undefined
+      ? '–'
+      : n >= 1024
+        ? `${(n / 1024).toFixed(n >= 10240 ? 0 : 1)} MB`
+        : `${Math.round(n)} KB`;
   // With several servers: which one ran the invocations (the self-hosted counterpart of regions).
   const server = /** @type {HTMLSelectElement} */ (
     h('select', { 'aria-label': 'Server', hidden: true }, h('option', { value: '' }, 'All servers'))
@@ -753,6 +994,10 @@ function metricsCard(name) {
           stat('CPU time', ms(t.cpu_ms)),
           stat('CPU, 95th percentile', ms(t.p95_cpu_ms)),
           stat('Stopped at CPU limit', count(t.cpu_limited), t.cpu_limited ? 'bad' : undefined),
+          stat('95th percentile, cold', ms(t.p95_cold_ms)),
+          stat('95th percentile, warm', ms(t.p95_warm_ms)),
+          stat('Memory, average', kb(t.avg_memory_kb)),
+          stat('Memory, peak', kb(t.max_memory_kb)),
         ),
         t.invocations === 0
           ? empty('No invocations in this period.')
@@ -764,6 +1009,7 @@ function metricsCard(name) {
               chart('Duration, 95th percentile', 'p95_ms', (n) => `${Math.round(n)} ms`),
               chart('Cold starts', 'cold_starts', count),
               chart('CPU time', 'cpu_ms', (n) => `${Math.round(n)} ms`),
+              chart('Memory, peak', 'max_memory_kb', (n) => kb(n)),
             ),
         r.statuses.length
           ? h(
@@ -881,6 +1127,20 @@ function schedulesCard(fnName, schedules) {
           type: 'textarea',
           value: s?.body ? JSON.stringify(s.body, null, 2) : '',
         },
+        {
+          name: 'max_retries',
+          label: 'Retries after a failure',
+          type: 'number',
+          value: s?.max_retries ?? 0,
+          hint: '0 to 10. Each retry gets the same idempotency-key header as the first attempt.',
+        },
+        {
+          name: 'retry_backoff_sec',
+          label: 'First retry after (seconds)',
+          type: 'number',
+          value: s?.retry_backoff_sec ?? 30,
+          hint: 'Doubles for each retry after that, up to a day',
+        },
       ],
       s ? 'Save' : 'Create',
     );
@@ -889,6 +1149,8 @@ function schedulesCard(fnName, schedules) {
     const out = /** @type {Record<string, any>} */ ({ cron: v.cron.trim() });
     if (v.name) out.name = v.name.trim();
     out.body = v.body?.trim() ? JSON.parse(v.body) : null;
+    out.max_retries = Number(v.max_retries || 0);
+    out.retry_backoff_sec = Number(v.retry_backoff_sec || 30);
     return out;
   };
   const create = async () => {

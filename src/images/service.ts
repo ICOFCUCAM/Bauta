@@ -1,7 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ApiError } from '../rest/query.js';
@@ -143,8 +143,20 @@ export class ImageService {
   private queue: (() => void)[] = [];
   private seq = 0;
   private cacheRoot: string;
+  /** The cache's total size as last counted plus what was written since; null until counted. */
+  private cacheBytes: number | null = null;
+  private evicting: Promise<void> | null = null;
 
-  constructor(private opts: { storageDir: string; workers: number; maxPixels: number; maxInputBytes: number }) {
+  constructor(
+    private opts: {
+      storageDir: string;
+      workers: number;
+      maxPixels: number;
+      maxInputBytes: number;
+      /** Total size limit of the variant cache (M6.10); default 1 GB. */
+      cacheMaxBytes?: number;
+    },
+  ) {
     this.workers = Array.from({ length: opts.workers }, () => new Worker());
     this.cacheRoot = path.resolve(opts.storageDir, '.transforms');
   }
@@ -203,6 +215,9 @@ export class ImageService {
     const cached = path.join(dir, key);
     try {
       const [body, meta] = await Promise.all([readFile(cached), readFile(`${cached}.type`, 'utf8')]);
+      // The file's time is when it was last used, so eviction removes the least recently used.
+      const now = new Date();
+      void utimes(cached, now, now).catch(() => {});
       return { body, mime: meta, etag: key, cached: true };
     } catch {
       /* not cached */
@@ -228,7 +243,68 @@ export class ImageService {
     await writeFile(`${cached}.type`, mime);
     await rename(tmp, cached);
     void this.prune(dir);
+    if (this.cacheBytes !== null) this.cacheBytes += r.output.length;
+    if (this.cacheBytes === null || this.cacheBytes > this.maxCacheBytes) void this.evict();
     return { body: r.output, mime, etag: key, cached: false };
+  }
+
+  get maxCacheBytes() {
+    return this.opts.cacheMaxBytes ?? 1024 * 1024 * 1024;
+  }
+
+  /**
+   * Count the cache and, when it is over its limit, remove the least recently used variants until it
+   * is at 90% of it (so it isn't trimmed again on the next write). One run at a time.
+   */
+  evict(): Promise<void> {
+    this.evicting ??= this.evictNow().finally(() => {
+      this.evicting = null;
+    });
+    return this.evicting;
+  }
+
+  /** The cache's size, counted now, and its limit. */
+  async cacheUsage(): Promise<{ bytes: number; files: number; max_bytes: number }> {
+    const files = await this.variants();
+    return { bytes: files.reduce((t, f) => t + f.size, 0), files: files.length, max_bytes: this.maxCacheBytes };
+  }
+
+  private async variants(): Promise<{ file: string; size: number; t: number }[]> {
+    const out: { file: string; size: number; t: number }[] = [];
+    const list = async (dir: string) => (await readdir(dir, { withFileTypes: true }).catch(() => [])) ?? [];
+    for (const b of await list(this.cacheRoot)) {
+      if (!b.isDirectory()) continue;
+      for (const o of await list(path.join(this.cacheRoot, b.name))) {
+        if (!o.isDirectory()) continue;
+        const dir = path.join(this.cacheRoot, b.name, o.name);
+        for (const f of await list(dir)) {
+          if (!/^[0-9a-f]{40}$/.test(f.name)) continue;
+          const st = await stat(path.join(dir, f.name)).catch(() => null);
+          if (st) out.push({ file: path.join(dir, f.name), size: st.size, t: st.mtimeMs });
+        }
+      }
+    }
+    return out;
+  }
+
+  private async evictNow() {
+    try {
+      const files = await this.variants();
+      let total = files.reduce((t, f) => t + f.size, 0);
+      if (total > this.maxCacheBytes) {
+        const target = this.maxCacheBytes * 0.9;
+        files.sort((a, b) => a.t - b.t);
+        for (const f of files) {
+          if (total <= target) break;
+          await rm(f.file, { force: true });
+          await rm(`${f.file}.type`, { force: true });
+          total -= f.size;
+        }
+      }
+      this.cacheBytes = total;
+    } catch {
+      this.cacheBytes = null; // count again next time
+    }
   }
 
   /** Keep at most VARIANTS_PER_OBJECT variants per object (oldest removed). */

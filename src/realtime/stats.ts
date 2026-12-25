@@ -22,4 +22,8 @@ export const realtimeStats = {
   quotaRejections: 0,
   /** Database changes captured for Postgres Changes subscribers (gap batch 9). */
   changes: 0,
+  /** RLS checks run for changes: one per group of subscribers with the same claims (M6.11). */
+  rlsChecks: 0,
+  /** The most changes waiting to be delivered at once on this server. */
+  changesQueued: 0,
 };

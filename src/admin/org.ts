@@ -287,7 +287,7 @@ export function orgRoutes(app: FastifyInstance, ctx: Ctx) {
     await manager(req);
     const rows = (
       await db.query(
-        `SELECT id, name, url, client_id, redirect_uri, roles, created_by, created_at, last_used_at
+        `SELECT id, name, url, client_id, redirect_uri, roles, environment, created_by, created_at, last_used_at
            FROM bauta.org_projects WHERE revoked_at IS NULL ORDER BY created_at`,
       )
     ).rows;

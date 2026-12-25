@@ -18,15 +18,15 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 
 ## Progress
 
-| Phase                              | Items | Done | Pushed in   |
-| ---------------------------------- | ----- | ---- | ----------- |
-| A. Command centre                  | 3     | 3    | `53f1b93`   |
-| B. Privileged access               | 4     | 4    | `53f1b93`   |
-| C. Intelligence                    | 2     | 2    | `1cf08a8`   |
-| D. Organisation layer              | 2     | 2    | `587944e`   |
-| E. Developer platform              | 3     | 3    | `fe28792`   |
-| F. Studio information architecture | 2     | 2    | (this push) |
-| Needs the owner's approval         | 5     | ⏸    |             |
+| Phase                              | Items | Done      | Pushed in        |
+| ---------------------------------- | ----- | --------- | ---------------- |
+| A. Command centre                  | 3     | 3         | `53f1b93`        |
+| B. Privileged access               | 4     | 4         | `53f1b93`        |
+| C. Intelligence                    | 2     | 2         | `1cf08a8`        |
+| D. Organisation layer              | 2     | 2         | `587944e`        |
+| E. Developer platform              | 3     | 3         | `fe28792`        |
+| F. Studio information architecture | 2     | 2         | (this push)      |
+| N1–N5 (decided 2026-12-25)         | 5     | see below | planned after M6 |
 
 ## Phase A — Command centre
 
@@ -76,15 +76,15 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 | F1  | ✅     | New navigation    | Command · Build · Intelligence · Operations groups in `studio/app/main.js`; every route unchanged                                                                                                                |
 | F2  | ✅     | Palette and links | Command menu actions and deep links (`?new=true`, explorer `?method&path`) for the new pages; cross-links between API docs, explorer, Functions, Webhooks, Workflows, Access, Privileged access and Organisation |
 
-## Needs the owner's approval
+## Owner decisions on N1–N5 (2026-12-25)
 
-| #   | Status | Item                                   | Why it needs approval                |
-| --- | ------ | -------------------------------------- | ------------------------------------ |
-| N1  | ⏸      | Other Edge Function runtimes than Deno | New runtime images                   |
-| N2  | ⏸      | External key management (OpenBao, KMS) | A new service or Docker image        |
-| N3  | ⏸      | Embedding generation for vector data   | A model provider                     |
-| N4  | ⏸      | Multi-region deployment                | More servers                         |
-| N5  | ⏸      | Terraform provider                     | A new package ecosystem and registry |
+| #   | Decision                                            | What follows                                                                                                                                                                                                                                                                                                       | When                                       |
+| --- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| N1  | Approved, phased                                    | Node.js/TypeScript first, then Python; Deno stays the default. Independently versioned, isolated runtime images (never several runtimes in one shared, unrestricted environment); CPU, memory and time limits; per-runtime dependency management; image scanning; execution monitoring                             | Implementation plan after M6               |
+| N2  | Approved, phased                                    | A provider-independent key management interface with adapters for OpenBao, AWS KMS, Google Cloud KMS and Azure Key Vault; envelope encryption, rotation, key versions, audit, keys kept apart from data. Optional: the built-in encryption stays the default, and existing secrets and encrypted data keep working | Implementation plan after M6               |
+| N3  | Approved through M6.16                              | No second subsystem: the local model, background embedding jobs, model versions, re-embedding, hybrid search and permission-aware retrieval are M6.16                                                                                                                                                              | M6.16                                      |
+| N4  | Architecture approved, implementation deferred      | Regional deployment units, replication, data residency, regional routing, failover, disaster recovery, regional storage and control-plane coordination are designed. One central deployment stays the operating model; no regional servers until demand justifies them                                             | Design in the M6.17 control-plane document |
+| N5  | Product direction approved, implementation deferred | The management API is designed for a future provider: stable resource ids, versioned APIs, idempotent operations, state reconciliation, import and deletion semantics. No provider is built until the management API and control plane are stable                                                                  | Design in the M6.17 control-plane document |
 
 # Part 2 — The plan
 

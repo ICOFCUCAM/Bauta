@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { adminTokenOf, SERVICE_KEY_ACTOR as SERVICE, type AdminActor } from './access.js';
+import { clearStudioCookie, setStudioCookie, wantsCookie } from './studio-cookie.js';
 import type { MemberService } from './members.js';
 
 /**
@@ -25,9 +26,14 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx, members: MemberServ
 
   // ------------------------------------------------------------------ signing in
 
-  app.post('/admin/v1/session', async (req) => {
+  app.post('/admin/v1/session', async (req, reply) => {
     const b = body(req);
     const s = await members.signIn(b.email, b.password, req);
+    // Studio keeps the session in an HttpOnly cookie, out of reach of the page's scripts (M1.14).
+    if (wantsCookie(req)) {
+      setStudioCookie(reply, req, s.token);
+      return { cookie: true, expires_at: s.expires_at, mfa: s.mfa };
+    }
     return { access_token: s.token, expires_at: s.expires_at, mfa: s.mfa };
   });
 
@@ -57,6 +63,7 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx, members: MemberServ
   app.delete('/admin/v1/session', async (req, reply) => {
     const { member, token } = await memberOf(req);
     await members.endSession(member.sessionId!, token);
+    if (wantsCookie(req)) clearStudioCookie(reply, req);
     return reply.code(204).send();
   });
 

@@ -11,18 +11,34 @@ export interface FakeS3 {
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
-  objects: Map<string, { body: Buffer; type: string }>;
+  objects: Map<string, { body: Buffer; type: string; lock?: { mode: string; until: string } }>;
   requests: string[];
+  /** Keys whose upload was completed as a multipart upload. */
+  multipartCompleted: string[];
+  /** Multipart uploads started and neither completed nor aborted. */
+  openUploads(): number;
   close(): Promise<void>;
 }
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
+/**
+ * With `objectLock`, the bucket behaves as one created with S3 Object Lock: it reports its lock
+ * configuration, PUTs with retention headers must carry Content-MD5, and an object under retention
+ * can be neither overwritten nor deleted until its date.
+ */
+export async function startFakeS3(bucket = 'bauta-test', opts: { objectLock?: boolean } = {}): Promise<FakeS3> {
   const accessKeyId = 'FAKEACCESSKEY';
   const secretAccessKey = 'fake-secret-key-for-tests';
-  const objects = new Map<string, { body: Buffer; type: string }>();
+  const objects: FakeS3['objects'] = new Map();
+  const lockedNow = (k: string) => {
+    const l = objects.get(k)?.lock;
+    return !!l && new Date(l.until).getTime() > Date.now();
+  };
   const requests: string[] = [];
+  const uploads = new Map<string, { key: string; type: string; parts: Map<number, { body: Buffer; etag: string }> }>();
+  const multipartCompleted: string[] = [];
+  let uploadSeq = 0;
 
   const readBody = (req: IncomingMessage) =>
     new Promise<Buffer>((resolve) => {
@@ -75,6 +91,14 @@ export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
 
     if (!key) {
       if (req.method === 'HEAD') return send(200);
+      if (req.method === 'GET' && url.searchParams.has('object-lock'))
+        return opts.objectLock
+          ? send(
+              200,
+              '<?xml version="1.0"?><ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>',
+              { 'content-type': 'application/xml' },
+            )
+          : error(404, 'ObjectLockConfigurationNotFoundError');
       if (req.method === 'GET' && url.searchParams.get('list-type') === '2') {
         const prefix = url.searchParams.get('prefix') ?? '';
         const max = Number(url.searchParams.get('max-keys') ?? 1000);
@@ -98,6 +122,58 @@ export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
       }
       return error(400, 'NotImplemented');
     }
+    // Multipart uploads, as S3 does them: create, parts, complete (the parts must be listed in
+    // order with their ETags), abort.
+    const uploadId = url.searchParams.get('uploadId');
+    if (req.method === 'POST' && url.searchParams.has('uploads')) {
+      const id = `upload-${++uploadSeq}`;
+      uploads.set(id, {
+        key,
+        type: String(req.headers['content-type'] ?? 'application/octet-stream'),
+        parts: new Map(),
+      });
+      return send(
+        200,
+        `<?xml version="1.0"?><InitiateMultipartUploadResult><Bucket>${xml(bucket)}</Bucket><Key>${xml(key)}</Key><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`,
+        { 'content-type': 'application/xml' },
+      );
+    }
+    if (uploadId !== null) {
+      const u = uploads.get(uploadId);
+      if (!u || u.key !== key) return error(404, 'NoSuchUpload');
+      if (req.method === 'PUT') {
+        const n = Number(url.searchParams.get('partNumber'));
+        if (!Number.isInteger(n) || n < 1 || n > 10000) return error(400, 'InvalidArgument');
+        const etag = `"${createHash('md5').update(body).digest('hex')}"`;
+        u.parts.set(n, { body, etag });
+        return send(200, '', { etag });
+      }
+      if (req.method === 'DELETE') {
+        uploads.delete(uploadId);
+        return send(204);
+      }
+      if (req.method === 'POST') {
+        const listed = [...body.toString().matchAll(/<PartNumber>(\d+)<\/PartNumber>\s*<ETag>([^<]+)<\/ETag>/g)].map(
+          (m) => ({ n: Number(m[1]), etag: m[2].replace(/&quot;/g, '"') }),
+        );
+        if (!listed.length) return error(400, 'MalformedXML');
+        for (let i = 0; i < listed.length; i++) {
+          const part = u.parts.get(listed[i].n);
+          if (!part || part.etag !== listed[i].etag) return error(400, 'InvalidPart');
+          if (i > 0 && listed[i].n <= listed[i - 1].n) return error(400, 'InvalidPartOrder');
+        }
+        if (lockedNow(key)) return error(403, 'AccessDenied');
+        objects.set(key, { body: Buffer.concat(listed.map((p) => u.parts.get(p.n)!.body)), type: u.type });
+        uploads.delete(uploadId);
+        multipartCompleted.push(key);
+        return send(
+          200,
+          `<?xml version="1.0"?><CompleteMultipartUploadResult><Key>${xml(key)}</Key><ETag>"x-${listed.length}"</ETag></CompleteMultipartUploadResult>`,
+          { 'content-type': 'application/xml' },
+        );
+      }
+      return error(405, 'MethodNotAllowed');
+    }
     if (req.method === 'PUT') {
       const source = req.headers['x-amz-copy-source'];
       if (source) {
@@ -107,16 +183,34 @@ export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
         objects.set(key, { ...o });
         return send(200, '<?xml version="1.0"?><CopyObjectResult><ETag>"x"</ETag></CopyObjectResult>');
       }
-      objects.set(key, { body, type: String(req.headers['content-type'] ?? 'application/octet-stream') });
+      if (lockedNow(key)) return error(403, 'AccessDenied');
+      if (req.headers['if-none-match'] === '*' && objects.has(key)) return error(412, 'PreconditionFailed');
+      const mode = req.headers['x-amz-object-lock-mode'];
+      let lock: { mode: string; until: string } | undefined;
+      if (mode) {
+        if (!opts.objectLock) return error(400, 'InvalidRequest');
+        const md5 = req.headers['content-md5'];
+        if (!md5) return error(400, 'InvalidRequest');
+        if (md5 !== createHash('md5').update(body).digest('base64')) return error(400, 'BadDigest');
+        const until = String(req.headers['x-amz-object-lock-retain-until-date'] ?? '');
+        if (!['COMPLIANCE', 'GOVERNANCE'].includes(String(mode)) || Number.isNaN(Date.parse(until)))
+          return error(400, 'InvalidArgument');
+        lock = { mode: String(mode), until };
+      }
+      objects.set(key, { body, type: String(req.headers['content-type'] ?? 'application/octet-stream'), lock });
       return send(200, '', { etag: '"x"' });
     }
     const o = objects.get(key);
     if (req.method === 'DELETE') {
+      if (lockedNow(key)) return error(403, 'AccessDenied');
       objects.delete(key);
       return send(204);
     }
     if (!o) return req.method === 'HEAD' ? send(404) : error(404, 'NoSuchKey');
-    if (req.method === 'HEAD') return send(200, '', { 'content-length': String(o.body.length) });
+    const lockHeaders: Record<string, string> = o.lock
+      ? { 'x-amz-object-lock-mode': o.lock.mode, 'x-amz-object-lock-retain-until-date': o.lock.until }
+      : {};
+    if (req.method === 'HEAD') return send(200, '', { 'content-length': String(o.body.length), ...lockHeaders });
     if (req.method === 'GET') return send(200, o.body as unknown as string, { 'content-type': o.type });
     return error(405, 'MethodNotAllowed');
   });
@@ -129,6 +223,8 @@ export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
     secretAccessKey,
     objects,
     requests,
+    multipartCompleted,
+    openUploads: () => uploads.size,
     close: () => new Promise((r) => server.close(() => r())),
   };
 }

@@ -202,6 +202,36 @@ export function reviewChange(title, sql) {
               )
             : null,
         ),
+        // What the change does to REST, GraphQL and RPC clients (M6.1).
+        r.api_impact?.changes?.length
+          ? h(
+              'section',
+              { 'aria-label': 'API impact' },
+              h(
+                'h4',
+                null,
+                'API impact ',
+                badge(
+                  r.api_impact.breaking ? `${r.api_impact.breaking} breaking` : 'compatible',
+                  r.api_impact.breaking ? 'bad' : 'good',
+                ),
+              ),
+              h(
+                'ul',
+                { class: 'warnings' },
+                r.api_impact.changes.map((/** @type {any} */ c) =>
+                  h(
+                    'li',
+                    { class: c.level === 'breaking' ? 'error-text' : c.level === 'types' ? 'warn-text' : '' },
+                    badge(c.level === 'addition' ? 'added' : c.level === 'types' ? 'types' : 'breaking', ''),
+                    ' ',
+                    code(c.object),
+                    `: ${c.message}`,
+                  ),
+                ),
+              ),
+            )
+          : null,
       );
     };
     const preview = async (/** @type {'scratch' | 'live'} */ mode) => {
@@ -1732,10 +1762,26 @@ async function explainTab() {
       initial,
     )
   );
+  // As an API role (M6.6): the plan with that role's row level security, as the API would run it.
+  const asRole = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      { 'aria-label': 'Plan as' },
+      h('option', { value: '' }, 'As the owner'),
+      h('option', { value: 'anon' }, 'As anon'),
+      h('option', { value: 'authenticated' }, 'As authenticated'),
+    )
+  );
+  const userId = /** @type {HTMLInputElement} */ (
+    h('input', { 'aria-label': 'User id (sub)', placeholder: 'user id (sub), optional', hidden: true, size: 36 })
+  );
+  asRole.addEventListener('change', () => (userId.hidden = asRole.value !== 'authenticated'));
   const run = async (/** @type {boolean} */ analyze) => {
     replace(out, h('p', { class: 'muted' }, analyze ? 'Running the query (rolled back afterwards)…' : 'Planning…'));
     try {
-      const r = await api.post('/admin/v1/database/explain', { query: editor.value, analyze });
+      const role = asRole.value || undefined;
+      const claims = role === 'authenticated' && userId.value.trim() ? { sub: userId.value.trim() } : undefined;
+      const r = await api.post('/admin/v1/database/explain', { query: editor.value, analyze, role, claims });
       replace(
         out,
         r.insights.length
@@ -1747,6 +1793,9 @@ async function explainTab() {
               ),
             )
           : h('p', { class: 'good-text' }, 'Nothing stands out in this plan.'),
+        r.role !== 'owner'
+          ? h('p', { class: 'muted' }, `Planned as ${r.role}, with its row level security policies.`)
+          : null,
         r.analyze
           ? h(
               'p',
@@ -1773,8 +1822,10 @@ async function explainTab() {
     h(
       'div',
       { class: 'toolbar' },
+      asRole,
+      userId,
       h('button', { onclick: () => run(false) }, 'Explain'),
-      api.can('sql:write') ? h('button', { class: 'secondary', onclick: () => run(true) }, 'Explain analyze') : null,
+      api.can('sql:owner') ? h('button', { class: 'secondary', onclick: () => run(true) }, 'Explain analyze') : null,
       h(
         'small',
         { class: 'muted' },
@@ -1837,8 +1888,8 @@ async function migrationsTab() {
     h(
       'div',
       { class: 'toolbar' },
-      api.can('sql:write') ? h('button', { onclick: fromFile }, icon('plus'), ' Apply a migration') : null,
-      last && last.has_down && api.can('sql:write')
+      api.can('sql:owner') ? h('button', { onclick: fromFile }, icon('plus'), ' Apply a migration') : null,
+      last && last.has_down && api.can('sql:owner')
         ? h('button', { class: 'secondary', onclick: rollback }, `Roll back ${last.name}`)
         : null,
       h('small', { class: 'muted' }, 'From the CLI: bauta migration up | down | pull | generate'),

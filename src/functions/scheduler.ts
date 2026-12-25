@@ -1,5 +1,6 @@
 import type { Ctx } from '../context.js';
 import { nextRun, parseCron } from './cron.js';
+import { claimKind, idempotencyKey, retryDelay } from './retry.js';
 
 export interface ScheduleRow {
   id: string;
@@ -8,6 +9,14 @@ export interface ScheduleRow {
   cron: string;
   method: string;
   body: unknown;
+  max_retries?: number;
+  retry_backoff_sec?: number;
+  /** Set by the scheduler: which attempt of which occurrence this run is (M2.7). */
+  attempt?: number;
+  occurrence?: Date;
+  trigger?: 'schedule' | 'retry' | 'manual';
+  /** Sent to the function as x-bauta-idempotency-key: the same for every attempt of one occurrence. */
+  idempotency_key?: string;
 }
 
 const BATCH = 20;
@@ -61,10 +70,14 @@ export class FunctionScheduler {
     const client = await this.ctx.db.pool.connect();
     try {
       await client.query('BEGIN');
-      const { rows } = await client.query<ScheduleRow>(
-        `SELECT id, function, name, cron, method, body FROM bauta.function_schedules
-          WHERE enabled AND next_run_at <= now()
-          ORDER BY next_run_at LIMIT $1 FOR UPDATE SKIP LOCKED`,
+      const { rows } = await client.query<
+        ScheduleRow & { next_run_at: Date; retry_at: Date | null; retry_attempt: number; occurrence_at: Date | null }
+      >(
+        `SELECT id, function, name, cron, method, body, max_retries, retry_backoff_sec,
+                next_run_at, retry_at, retry_attempt, occurrence_at
+           FROM bauta.function_schedules
+          WHERE enabled AND (next_run_at <= now() OR retry_at <= now())
+          ORDER BY least(next_run_at, coalesce(retry_at, next_run_at)) LIMIT $1 FOR UPDATE SKIP LOCKED`,
         [BATCH],
       );
       // The database's clock, as for "due" above: computing the next run from this server's clock,
@@ -73,20 +86,44 @@ export class FunctionScheduler {
       const now = (await client.query<{ t: Date }>(`SELECT now() AS t`)).rows[0].t;
       const claimed: ScheduleRow[] = [];
       for (const s of rows) {
+        const k = claimKind({ ...s, now });
+        const run: ScheduleRow = {
+          id: s.id,
+          function: s.function,
+          name: s.name,
+          cron: s.cron,
+          method: s.method,
+          body: s.body,
+          max_retries: s.max_retries,
+          retry_backoff_sec: s.retry_backoff_sec,
+          attempt: k.attempt,
+          occurrence: k.occurrence,
+          trigger: k.kind,
+          idempotency_key: idempotencyKey(s.id, k.occurrence),
+        };
+        if (k.kind === 'retry') {
+          await client.query(`UPDATE bauta.function_schedules SET retry_at = NULL, last_run_at = now() WHERE id = $1`, [
+            s.id,
+          ]);
+          claimed.push(run);
+          continue;
+        }
         let next: Date | null = null;
         try {
           next = nextRun(parseCron(s.cron), now);
         } catch {
           // Validated on write, so only reachable if edited by hand in SQL: switch it off.
         }
+        // A new occurrence replaces a retry of the previous one that is still waiting.
         await client.query(
           `UPDATE bauta.function_schedules
               SET next_run_at = coalesce($2, next_run_at), enabled = $3, last_run_at = now(),
+                  occurrence_at = $4, retry_at = NULL, retry_attempt = 0,
                   last_error = CASE WHEN $3 THEN last_error ELSE 'invalid cron expression' END
             WHERE id = $1`,
-          [s.id, next, next !== null],
+          [s.id, next, next !== null, k.occurrence],
         );
-        if (next) claimed.push(s);
+        if (next) claimed.push(run);
       }
       await client.query('COMMIT');
       return claimed;
@@ -103,7 +140,11 @@ export class FunctionScheduler {
     let error: string | null = null;
     const started = performance.now();
     const runId = await this.ctx.db
-      .query<{ id: string }>(`INSERT INTO bauta.function_schedule_runs (schedule_id) VALUES ($1) RETURNING id`, [s.id])
+      .query<{ id: string }>(
+        `INSERT INTO bauta.function_schedule_runs (schedule_id, attempt, occurrence_at, trigger)
+         VALUES ($1, $2, $3, $4) RETURNING id`,
+        [s.id, s.attempt ?? 1, s.occurrence ?? null, s.trigger ?? 'schedule'],
+      )
       .then((r) => r.rows[0]?.id ?? null)
       .catch(() => null);
     try {
@@ -121,6 +162,17 @@ export class FunctionScheduler {
         error?.slice(0, 2000) ?? null,
       ])
       .catch(() => {});
+    // A failed attempt is tried again (max_retries), unless a newer occurrence has started since.
+    const failed = status >= 400 || status === 0 || error !== null;
+    const delay = failed && s.occurrence ? retryDelay(policy(s), s.attempt ?? 1) : null;
+    if (delay !== null)
+      await this.ctx.db
+        .query(
+          `UPDATE bauta.function_schedules SET retry_at = now() + make_interval(secs => $2), retry_attempt = $3
+            WHERE id = $1 AND occurrence_at = $4 AND enabled`,
+          [s.id, delay, (s.attempt ?? 1) + 1, s.occurrence],
+        )
+        .catch(() => {});
     if (runId)
       await this.ctx.db
         .query(
@@ -137,3 +189,5 @@ export class FunctionScheduler {
         .catch(() => {});
   }
 }
+
+const policy = (s: ScheduleRow) => ({ max_retries: s.max_retries ?? 0, retry_backoff_sec: s.retry_backoff_sec ?? 30 });

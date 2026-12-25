@@ -200,7 +200,7 @@
 <li><code>PATCH</code> / <code>DELETE</code>: update or delete rows. <strong>Requests with no filter are refused</strong>, which prevents accidental changes to a whole table.</li>
 <li><code>GET</code> or <code>POST /rest/v1/rpc/{function}</code>: call SQL functions (RPC). Arguments are typed bind parameters. <code>GET</code> calls run in a read-only transaction, as in PostgREST, so a function that writes must be called with <code>POST</code> (<code>405</code> otherwise).</li>
 <li><code>GET /rest/v1/</code> (service key only): lists exposed tables, columns and functions. It is hidden from public keys so attackers don't get a map of the schema.</li>
-<li><code>GET /rest/v1/_types</code> (service key): generated TypeScript types for your schema. <code>npm run gen:types</code> writes them to a file.</li>
+<li><code>GET /rest/v1/_types</code> (service key): generated TypeScript types for your schema. <code>npm run gen:types</code> writes them to a file. <code>?lang=python</code>, <code>dart</code>, <code>swift</code>, <code>kotlin</code> or <code>csharp</code> gives types for the other clients (<code>bauta types --lang</code>).</li>
 </ul>
 <h3 id="query-features">Query features</h3>
 <ul>
@@ -208,7 +208,8 @@
 <li><strong>Logic:</strong> nested <code>or=(…)</code> and <code>and=(…)</code> groups.</li>
 <li><strong>Select:</strong> column lists, renaming, JSON paths (<code>meta-&gt;a-&gt;&gt;b</code>) in select, filters and order, plus safe casts from an allow-list (<code>::text</code>, …).</li>
 <li><strong>Ordering and paging:</strong> <code>order</code>, <code>limit</code>, <code>offset</code>. At most <strong>1,000 rows</strong> per request.</li>
-<li><strong>Counts:</strong> <code>Prefer: count=exact</code> returns the total in <code>Content-Range</code> (for example <code>0-19/240</code>).</li>
+<li><strong>Counts:</strong> <code>Prefer: count=exact</code> returns the total in <code>Content-Range</code> (for example <code>0-19/240</code>); <code>count=planned</code> returns the planner's estimate without scanning, and <code>count=estimated</code> counts exactly under 10,000 rows and estimates above.</li>
+<li><strong>Round trips:</strong> each request sends <code>BEGIN</code> and all its settings (role, claims, timeout, trace, search path) in one message, so a read is three round trips to the database: setup, query, commit.</li>
 <li><strong>Single object:</strong> <code>Accept: application/vnd.pgrst.object+json</code> returns one object, or <code>406</code> if the result isn't exactly one row.</li>
 <li><strong>Return rows from writes:</strong> <code>Prefer: return=representation</code>, including embedded related rows.</li>
 <li><strong>Resource embedding through foreign keys</strong> (<code>select=*,author(name),comments(*)</code>): many-to-one, one-to-many and many-to-many. Embeds can be nested, can use <code>!inner</code>, can name a foreign key as a hint, and can have their own filters, order and limit. Limits: 4 levels deep and 20 embeds per request. RLS applies inside embeds.</li>
@@ -603,6 +604,7 @@
 <h3 id="rate-limits-and-ip-blocks">Rate limits and IP blocks</h3>
 <ul>
 <li>Per-IP limit: <code>SENTINEL_RATE_LIMIT_PER_MIN</code> (default 600). <code>/auth/*</code> endpoints get a tenth of it (minimum 10).</li>
+<li>Limits by caller (off unless set): <code>RATE_LIMIT_PER_KEY</code> per publishable or anon key, <code>RATE_LIMIT_PER_USER</code> per signed-in user, and <code>RATE_LIMIT_GROUPS</code> per route group (for example <code>rest:600,storage:120</code>). They count across addresses and servers (the shared counters), answer <code>429</code> with <code>code: rate_limited</code>, <code>Retry-After</code> and the <code>RateLimit-*</code> headers of the limit closest to running out, and record an <code>identity_rate_limited</code> security event. Server credentials (secret and service keys, admin access tokens) are limited per address only.</li>
 <li>Standard <code>RateLimit-Limit</code>, <code>RateLimit-Remaining</code> and <code>RateLimit-Reset</code> headers on every response, and an accurate <code>Retry-After</code>.</li>
 <li>Reputation: matches, permission errors and suspicious behaviour add points to an IP. Reaching 3× the block score within 10 minutes blocks the IP for <code>SENTINEL_BLOCK_SECONDS</code> (default 15 minutes).</li>
 <li>Manual blocks and unblocks (<code>/sentinel/v1/blocks</code>). Blocks are stored in Postgres and reach every server within a second (<code>LISTEN</code>/<code>NOTIFY</code>), with a 30-second resync as a safety net.</li>

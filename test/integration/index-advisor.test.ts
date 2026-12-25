@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Server } from '../../src/server.js';
-import { filterColumns } from '../../src/observability/indexes.js';
+import { filterColumns, indexAdvisor } from '../../src/observability/indexes.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** Workload index advisor (transformation plan, phase C1): suggestions measured in a rolled-back trial. */
@@ -85,4 +85,41 @@ test('only SELECTs are analysed, with parameters planned generically; anon is re
   assert.equal((await call('GET', '/admin/v1/advisors/indexes', anon)).statusCode, 403);
   const g = JSON.parse((await call('GET', '/admin/v1/advisors/indexes', service)).body);
   assert.ok(['pg_stat_statements', 'none'].includes(g.source));
+});
+
+test('a GET never builds an index; measuring with trial indexes needs a POST (M6.2)', async () => {
+  // Any CREATE INDEX in this database fails while the trigger exists, so an attempt to build one shows.
+  await s.ctx.db.query(`
+    CREATE FUNCTION public.refuse_index() RETURNS event_trigger LANGUAGE plpgsql AS
+      $$ BEGIN RAISE EXCEPTION 'an index was built'; END $$;
+    CREATE EVENT TRIGGER refuse_index ON ddl_command_start WHEN TAG IN ('CREATE INDEX') EXECUTE FUNCTION public.refuse_index();`);
+  try {
+    const hypopg = (await s.ctx.db.query(`SELECT 1 FROM pg_extension WHERE extname = 'hypopg'`)).rowCount === 1;
+    const g = JSON.parse((await call('GET', '/admin/v1/advisors/indexes', service)).body);
+    assert.equal(g.measure, hypopg ? 'hypothetical' : 'none', 'the GET asks for no trial index');
+
+    const query = `SELECT id FROM public.orders WHERE status = 'paid' AND total > 5`;
+    const unmeasured = await indexAdvisor(s.ctx.db, { query, measure: 'none' });
+    assert.equal(unmeasured.suggestions.length, 1);
+    assert.equal(unmeasured.suggestions[0].measured, false);
+    assert.match(unmeasured.suggestions[0].reason!, /^Not measured: hypopg is not installed/);
+
+    // The trigger works: a trial measurement does try to build, and is refused.
+    const trial = await indexAdvisor(s.ctx.db, { query, measure: 'trial' });
+    assert.match(trial.suggestions[0].reason!, /an index was built/);
+
+    // A POST with no query and measure: true measures the workload; without measure it is refused.
+    const p = await call('POST', '/admin/v1/advisors/indexes', service, { measure: true });
+    assert.equal(p.statusCode, 200, p.body);
+    assert.equal(JSON.parse(p.body).measure, hypopg ? 'hypothetical' : 'trial');
+    assert.equal((await call('POST', '/admin/v1/advisors/indexes', service, {})).statusCode, 400);
+
+    if (hypopg) {
+      const hypo = await indexAdvisor(s.ctx.db, { query, measure: 'hypothetical' });
+      assert.equal(hypo.suggestions[0].method, 'hypothetical');
+      assert.equal(hypo.suggestions[0].measured, true, 'measured without building anything');
+    }
+  } finally {
+    await s.ctx.db.query(`DROP EVENT TRIGGER refuse_index; DROP FUNCTION public.refuse_index()`);
+  }
 });

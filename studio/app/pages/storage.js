@@ -581,6 +581,15 @@ export async function bucketPage(params) {
                         null,
                         String(v.version),
                         v.reason === 'deleted' ? h('span', { class: 'badge' }, ' deleted') : null,
+                        // Locks follow versions (M6.9).
+                        v.legal_hold ? h('span', { class: 'badge warn' }, ' legal hold') : null,
+                        v.retain_until && new Date(v.retain_until).getTime() > Date.now()
+                          ? h(
+                              'span',
+                              { class: 'badge warn', title: new Date(v.retain_until).toLocaleString() },
+                              ` retained until ${new Date(v.retain_until).toLocaleDateString()}`,
+                            )
+                          : null,
                       ),
                       h('td', null, bytes(v.size)),
                       h('td', null, when(v.created_at)),

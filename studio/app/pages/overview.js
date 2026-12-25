@@ -3,10 +3,11 @@ import { api } from '../api.js';
 import { barChart } from '../charts.js';
 import { bytes, h, icon, pageHeader, stat, when, copyText } from '../dom.js';
 import { fmtMetric, forecastLine, statusBadge } from './command.js';
+import { deploymentBadge } from './deployments.js';
 
 export async function overviewPage() {
   const metrics = api.can('metrics:read');
-  const [o, health, start, activity, traffic, topo, cap] = await Promise.all([
+  const [o, health, start, activity, traffic, topo, cap, fns, migrations, branches, kpis, deploys] = await Promise.all([
     api.get('/admin/v1/overview'),
     metrics ? api.get('/admin/v1/health').catch(() => null) : null,
     api.get('/admin/v1/getting-started').catch(() => null),
@@ -14,6 +15,11 @@ export async function overviewPage() {
     metrics ? api.get('/admin/v1/observability/overview', { range: '24h' }).catch(() => null) : null,
     metrics ? api.get('/admin/v1/topology').catch(() => null) : null,
     metrics ? api.get('/admin/v1/capacity').catch(() => null) : null,
+    api.can('functions:read') ? api.get('/admin/v1/functions').catch(() => null) : null,
+    api.get('/admin/v1/migrations').catch(() => null),
+    api.get('/admin/v1/branches').catch(() => null),
+    metrics ? api.get('/admin/v1/observability/kpis', { range: '24h' }).catch(() => null) : null,
+    api.get('/admin/v1/deployments', { limit: 5 }).catch(() => null),
   ]);
   const f = o.security.findings;
   const postureTone = f.critical || f.high ? 'bad' : f.medium ? 'warn' : 'good';
@@ -30,152 +36,168 @@ export async function overviewPage() {
     null,
     pageHeader('Overview', null, `Bauta ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
     quickActions(),
-    traffic || topo ? commandCentre(traffic, topo, cap) : null,
-    start && start.done < start.total ? checklist(start) : null,
-    start ? infrastructure(start.infrastructure) : null,
-    health
-      ? h(
-          'section',
-          { class: 'card health-card' },
-          h(
-            'div',
-            { class: 'row-between' },
+    // Five zones, each from real telemetry only (M4.C5): what this project is, how its services
+    // are doing, what it runs on, what developers changed, and how it is operated.
+    zone('Project', identityCard(o, branches), start && start.done < start.total ? checklist(start) : null),
+    zone(
+      'Service health',
+      traffic || topo ? commandCentre(traffic, topo, cap) : null,
+      kpis ? serviceTiles(kpis) : null,
+      health
+        ? h(
+            'section',
+            { class: 'card health-card' },
             h(
-              'h2',
-              null,
-              'Project health ',
+              'div',
+              { class: 'row-between' },
               h(
-                'span',
-                { class: ['badge', health.score >= 90 ? 'good' : health.score >= 70 ? 'warn' : 'bad'] },
-                `${health.score} / 100`,
-              ),
-            ),
-            h('a', { href: '#/observability' }, 'Observability →'),
-          ),
-          health.incidents.length
-            ? h(
-                'ul',
+                'h2',
                 null,
-                health.incidents.map((/** @type {any} */ i) =>
+                'Project health ',
+                h(
+                  'span',
+                  { class: ['badge', health.score >= 90 ? 'good' : health.score >= 70 ? 'warn' : 'bad'] },
+                  `${health.score} / 100`,
+                ),
+              ),
+              h('a', { href: '#/observability' }, 'Observability →'),
+            ),
+            health.incidents.length
+              ? h(
+                  'ul',
+                  null,
+                  health.incidents.map((/** @type {any} */ i) =>
+                    h(
+                      'li',
+                      null,
+                      h('span', { class: ['badge', i.severity === 'critical' ? 'bad' : 'warn'] }, i.severity),
+                      ' ',
+                      i.message,
+                    ),
+                  ),
+                )
+              : null,
+            h(
+              'ul',
+              { class: 'checks' },
+              health.checks
+                .filter((/** @type {any} */ c) => c.status !== 'ok')
+                .map((/** @type {any} */ c) =>
                   h(
                     'li',
-                    null,
-                    h('span', { class: ['badge', i.severity === 'critical' ? 'bad' : 'warn'] }, i.severity),
-                    ' ',
-                    i.message,
+                    { class: c.status },
+                    h('span', { 'aria-hidden': 'true' }, c.status === 'fail' ? '✗ ' : '! '),
+                    c.link ? h('a', { href: c.link }, c.title) : c.title,
                   ),
                 ),
-              )
-            : null,
-          h(
-            'ul',
-            { class: 'checks' },
-            health.checks
-              .filter((/** @type {any} */ c) => c.status !== 'ok')
-              .map((/** @type {any} */ c) =>
-                h(
-                  'li',
-                  { class: c.status },
-                  h('span', { 'aria-hidden': 'true' }, c.status === 'fail' ? '✗ ' : '! '),
-                  c.link ? h('a', { href: c.link }, c.title) : c.title,
-                ),
-              ),
-          ),
-          health.checks.every((/** @type {any} */ c) => c.status === 'ok')
-            ? h('p', { class: 'muted' }, 'Everything checks out.')
-            : null,
-        )
-      : null,
-    h(
-      'section',
-      { class: 'stats' },
-      stat('Users', o.counts.users, ''),
-      stat('New users (7 days)', o.counts.users_7d),
-      stat('Active sessions', o.counts.sessions),
-      stat('Tables', o.counts.tables),
-      stat('Files', `${o.counts.objects} · ${bytes(o.counts.storage_bytes)}`),
-      stat('Database size', bytes(o.database.size)),
+            ),
+            health.checks.every((/** @type {any} */ c) => c.status === 'ok')
+              ? h('p', { class: 'muted' }, 'Everything checks out.')
+              : null,
+          )
+        : null,
     ),
-    h(
-      'section',
-      { class: 'grid-2' },
+    zone(
+      'Infrastructure',
+      start ? infrastructure(start.infrastructure) : null,
       h(
-        'div',
-        { class: 'card' },
-        h('h2', null, 'Security'),
+        'section',
+        { class: 'stats' },
+        stat('Users', o.counts.users, ''),
+        stat('New users (7 days)', o.counts.users_7d),
+        stat('Active sessions', o.counts.sessions),
+        stat('Tables', o.counts.tables),
+        stat('Files', `${o.counts.objects} · ${bytes(o.counts.storage_bytes)}`),
+        stat('Database size', bytes(o.database.size)),
+      ),
+    ),
+    zone(
+      'Developer activity',
+      developerCard(fns, migrations, branches, deploys),
+      activity ? activityCard(activity) : null,
+    ),
+    zone(
+      'Operational status',
+      h(
+        'section',
+        { class: 'grid-2' },
         h(
           'div',
-          { class: 'stats compact' },
-          stat('Posture', postureText, postureTone),
-          stat('Security events (24h)', o.security.events_24h, o.security.serious_events_24h ? 'warn' : ''),
-          stat('Blocked IPs', o.security.active_blocks, o.security.active_blocks ? 'warn' : ''),
+          { class: 'card' },
+          h('h2', null, 'Security'),
+          h(
+            'div',
+            { class: 'stats compact' },
+            stat('Posture', postureText, postureTone),
+            stat('Security events (24h)', o.security.events_24h, o.security.serious_events_24h ? 'warn' : ''),
+            stat('Blocked IPs', o.security.active_blocks, o.security.active_blocks ? 'warn' : ''),
+          ),
+          h('p', { class: 'muted' }, `Last audit: ${when(o.security.last_audit)}`),
+          h('a', { class: 'button secondary', href: '#/security' }, 'Open security center'),
         ),
-        h('p', { class: 'muted' }, `Last audit: ${when(o.security.last_audit)}`),
-        h('a', { class: 'button secondary', href: '#/security' }, 'Open security center'),
-      ),
-      h(
-        'div',
-        { class: 'card' },
-        h('h2', null, 'Configuration'),
         h(
-          'dl',
-          { class: 'kv' },
-          h('dt', null, 'Email confirmation'),
-          h('dd', null, o.auth.email_confirm ? 'Required' : 'Off'),
-          h('dt', null, 'Email delivery'),
+          'div',
+          { class: 'card' },
+          h('h2', null, 'Configuration'),
           h(
-            'dd',
-            null,
-            o.auth.mail === 'smtp' ? 'SMTP' : o.auth.mail === 'log' ? 'Log only (no SMTP_URL)' : o.auth.mail,
-          ),
-          h('dt', null, 'Anonymous sign-in'),
-          h('dd', null, o.auth.anonymous ? 'On' : 'Off'),
-          h('dt', null, 'OAuth providers'),
-          h('dd', null, o.auth.oauth.length ? o.auth.oauth.join(', ') : 'None'),
-          h('dt', null, 'Webhooks'),
-          h(
-            'dd',
-            null,
-            `${o.webhooks.hooks} configured`,
-            o.webhooks.dead_deliveries ? ` · ${o.webhooks.dead_deliveries} failed deliveries` : '',
-          ),
-          h('dt', null, 'Database'),
-          h('dd', null, o.database.name),
-          h('dt', null, 'Last backup'),
-          h(
-            'dd',
-            null,
-            o.backups.last_success_at
-              ? [
-                  when(o.backups.last_success_at),
-                  ' ',
-                  h(
-                    'span',
-                    {
-                      class: [
-                        'badge',
-                        o.backups.last_verify === 'passed'
-                          ? 'good'
-                          : o.backups.last_verify === 'failed'
-                            ? 'bad'
-                            : 'warn',
-                      ],
-                    },
-                    o.backups.last_verify === 'passed'
-                      ? 'restore tested'
-                      : o.backups.last_verify
-                        ? `restore test ${o.backups.last_verify}`
-                        : 'not tested',
-                  ),
-                ]
-              : h('span', { class: 'badge bad' }, 'never'),
-            ' ',
-            h('a', { href: '#/backups' }, 'Backups'),
+            'dl',
+            { class: 'kv' },
+            h('dt', null, 'Email confirmation'),
+            h('dd', null, o.auth.email_confirm ? 'Required' : 'Off'),
+            h('dt', null, 'Email delivery'),
+            h(
+              'dd',
+              null,
+              o.auth.mail === 'smtp' ? 'SMTP' : o.auth.mail === 'log' ? 'Log only (no SMTP_URL)' : o.auth.mail,
+            ),
+            h('dt', null, 'Anonymous sign-in'),
+            h('dd', null, o.auth.anonymous ? 'On' : 'Off'),
+            h('dt', null, 'OAuth providers'),
+            h('dd', null, o.auth.oauth.length ? o.auth.oauth.join(', ') : 'None'),
+            h('dt', null, 'Webhooks'),
+            h(
+              'dd',
+              null,
+              `${o.webhooks.hooks} configured`,
+              o.webhooks.dead_deliveries ? ` · ${o.webhooks.dead_deliveries} failed deliveries` : '',
+            ),
+            h('dt', null, 'Database'),
+            h('dd', null, o.database.name),
+            h('dt', null, 'Last backup'),
+            h(
+              'dd',
+              null,
+              o.backups.last_success_at
+                ? [
+                    when(o.backups.last_success_at),
+                    ' ',
+                    h(
+                      'span',
+                      {
+                        class: [
+                          'badge',
+                          o.backups.last_verify === 'passed'
+                            ? 'good'
+                            : o.backups.last_verify === 'failed'
+                              ? 'bad'
+                              : 'warn',
+                        ],
+                      },
+                      o.backups.last_verify === 'passed'
+                        ? 'restore tested'
+                        : o.backups.last_verify
+                          ? `restore test ${o.backups.last_verify}`
+                          : 'not tested',
+                    ),
+                  ]
+                : h('span', { class: 'badge bad' }, 'never'),
+              ' ',
+              h('a', { href: '#/backups' }, 'Backups'),
+            ),
           ),
         ),
       ),
     ),
-    activity ? activityCard(activity) : null,
   );
 }
 
@@ -465,5 +487,230 @@ function activityCard(rows) {
             ),
           ),
         ),
+  );
+}
+
+/** One zone of the Overview: a heading and its cards. @param {string} title @param {...any} parts */
+function zone(title, ...parts) {
+  const kids = parts.filter(Boolean);
+  if (!kids.length) return null;
+  const id = title.toLowerCase().replace(/\s+/g, '-');
+  return h(
+    'section',
+    { class: 'zone', 'aria-labelledby': `zone-${id}`, 'data-zone': id },
+    h('h2', { class: 'zone-title', id: `zone-${id}` }, title),
+    ...kids,
+  );
+}
+
+/**
+ * What this project is: its name, address, environment, versions and database, from the server.
+ * @param {any} o /admin/v1/overview @param {any[] | null} branches
+ */
+function identityCard(o, branches) {
+  const url = location.origin;
+  const open = (branches ?? []).filter((b) => !b.merged_at).length;
+  return h(
+    'section',
+    { class: 'card identity' },
+    h(
+      'div',
+      { class: 'identity-head' },
+      h('strong', { class: 'identity-name' }, o.project_name || location.host),
+      h('span', { class: ['badge', o.env === 'production' ? 'warn' : ''] }, o.env),
+      o.paused ? h('span', { class: 'badge bad' }, 'paused') : null,
+    ),
+    h(
+      'dl',
+      { class: 'kv identity-kv' },
+      h('dt', null, 'Address'),
+      h(
+        'dd',
+        null,
+        h('code', null, url),
+        ' ',
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'ghost small',
+            onclick: () => void copyText(url),
+            'aria-label': 'Copy the project URL',
+          },
+          icon('copy'),
+        ),
+      ),
+      h('dt', null, 'Bauta'),
+      h('dd', null, o.version),
+      h('dt', null, 'PostgreSQL'),
+      h('dd', null, `${String(o.database.version).split(' ')[0]} · ${o.database.name} · ${bytes(o.database.size)}`),
+      branches ? h('dt', null, 'Branches') : null,
+      branches ? h('dd', null, open ? h('a', { href: '#/branches' }, `${open} open`) : 'main only') : null,
+    ),
+  );
+}
+
+/**
+ * What developers changed lately: function deploys, migrations and branches, each from its own
+ * list (none of it is estimated). A section the key may not read is left out.
+ * @param {any} fns /admin/v1/functions @param {any[] | null} migrations @param {any[] | null} branches
+ * @param {any} [releases] /admin/v1/deployments
+ */
+function developerCard(fns, migrations, branches, releases) {
+  /** @param {string | null | undefined} t */
+  const ts = (t) => (t ? new Date(t).getTime() : 0);
+  const deploys = (fns?.functions ?? [])
+    .slice()
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => ts(b.updated_at) - ts(a.updated_at))
+    .slice(0, 5);
+  const applied = (migrations ?? [])
+    .filter((/** @type {any} */ m) => m.applied_at)
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => ts(b.applied_at) - ts(a.applied_at))
+    .slice(0, 5);
+  const recentBranches = (branches ?? [])
+    .slice()
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => ts(b.created_at) - ts(a.created_at))
+    .slice(0, 5);
+  /** @param {string} title @param {string} href @param {any[]} rows @param {(r: any) => any} line @param {string} none */
+  const list = (title, href, rows, line, none) =>
+    h(
+      'div',
+      { class: 'dev-list', 'data-dev': title.toLowerCase().replace(/\s+/g, '-') },
+      h('div', { class: 'row-between' }, h('h3', null, title), h('a', { href }, 'All →')),
+      rows.length
+        ? h(
+            'ul',
+            { class: 'timeline' },
+            rows.map((r) => h('li', null, line(r))),
+          )
+        : h('p', { class: 'muted' }, none),
+    );
+  return h(
+    'section',
+    { class: 'card dev-activity' },
+    h(
+      'div',
+      { class: 'grid-3' },
+      fns
+        ? list(
+            'Function deploys',
+            '#/functions',
+            deploys,
+            (f) => [
+              h('a', { href: `#/functions/${encodeURIComponent(f.name)}` }, f.name),
+              ` v${f.version}`,
+              h('div', { class: 'muted fine' }, when(f.updated_at)),
+            ],
+            'No functions deployed yet.',
+          )
+        : null,
+      migrations
+        ? list(
+            'Migrations',
+            '#/migrations',
+            applied,
+            (m) => [h('code', null, m.name), h('div', { class: 'muted fine' }, `${m.source} · ${when(m.applied_at)}`)],
+            'No migrations applied yet.',
+          )
+        : null,
+      branches
+        ? list(
+            'Branches',
+            '#/branches',
+            recentBranches,
+            (b) => [
+              h('a', { href: `#/branches/${encodeURIComponent(b.name)}` }, b.name),
+              b.merged_at ? ' merged' : '',
+              h('div', { class: 'muted fine' }, when(b.created_at)),
+            ],
+            'No branches yet.',
+          )
+        : null,
+      releases
+        ? list(
+            'Deployments',
+            '#/deployments',
+            releases.deployments.slice(0, 5),
+            (d) => [
+              h('code', null, d.version),
+              ' ',
+              deploymentBadge(d.status),
+              h('div', { class: 'muted fine' }, when(d.started_at)),
+            ],
+            'No deployment recorded yet.',
+          )
+        : null,
+    ),
+  );
+}
+
+/**
+ * Each service in one tile (M4.4), from /admin/v1/observability/kpis: measured over 24 hours, or
+ * read live. A figure with nothing behind it says so instead of showing zero.
+ * @param {any} k
+ */
+function serviceTiles(k) {
+  /** @param {string} title @param {string} sub */
+  const label = (title, sub) => h('span', null, title, h('br'), h('small', { class: 'muted' }, sub));
+  const n = (/** @type {number} */ v) => v.toLocaleString();
+  const f = k.functions;
+  const e = k.events;
+  const d = k.database;
+  return h(
+    'section',
+    { class: 'card service-tiles', 'aria-label': 'Services, last 24 hours' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Services (24 h)'),
+      h('a', { href: '#/observability' }, 'Monitoring →'),
+    ),
+    h(
+      'div',
+      { class: 'stats compact' },
+      stat(
+        label(
+          'Edge Functions',
+          f.invocations ? `${n(f.errors)} errors · p95 ${fmtMetric(f.p95_ms, 'ms')}` : 'no invocations',
+        ),
+        n(f.invocations),
+        f.invocations && f.errors / f.invocations > 0.05 ? 'bad' : undefined,
+      ),
+      stat(
+        label(
+          'Realtime connections',
+          k.realtime.connections_peak === null ? 'not sampled yet' : `peak ${n(k.realtime.connections_peak)}`,
+        ),
+        k.realtime.connections_now === null ? '—' : n(k.realtime.connections_now),
+      ),
+      stat(
+        label(
+          'Webhook deliveries',
+          `${e.deliveries_per_minute} a minute · ${n(e.queue_waiting)} waiting${e.failed_deliveries ? ` · ${n(e.failed_deliveries)} failed` : ''}`,
+        ),
+        n(e.deliveries),
+        e.failed_deliveries ? 'warn' : undefined,
+      ),
+      stat(
+        label('Workflow runs', e.workflow_failed ? `${n(e.workflow_failed)} failed` : 'none failed'),
+        n(e.workflow_runs),
+        e.workflow_failed ? 'warn' : undefined,
+      ),
+      stat(
+        label('Sign-ins', `${n(k.auth.failed_sign_ins)} failed`),
+        n(k.auth.sign_ins),
+        k.auth.failed_sign_ins > k.auth.sign_ins && k.auth.failed_sign_ins > 10 ? 'warn' : undefined,
+      ),
+      stat(
+        label(
+          'Database cache hit',
+          `${d.wraparound_percent === null ? '' : `wraparound ${d.wraparound_percent}%`}${
+            d.replicas ? ` · replica lag ${bytes(d.replica_lag_bytes ?? 0)}` : ' · no replicas'
+          }`,
+        ),
+        d.cache_hit_percent === null ? '—' : `${d.cache_hit_percent}%`,
+        d.cache_hit_percent !== null && d.cache_hit_percent < 95 ? 'warn' : undefined,
+      ),
+    ),
   );
 }

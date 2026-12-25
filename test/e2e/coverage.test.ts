@@ -155,3 +155,60 @@ test('analytics bucket (193): its page shows the connection and its namespaces, 
     [],
   );
 });
+
+test('projects (M4.7): a single-project server says so and shows how to add and delete one', async () => {
+  await go('projects');
+  await page.waitForSelector('h1:has-text("Projects")');
+  await page.locator('[data-card="projects"]').getByText('This server runs one project.').waitFor();
+  await page.locator('h2', { hasText: 'New project' }).waitFor();
+  await page.locator('code', { hasText: 'bauta deploy remove-project' }).waitFor();
+});
+
+test('organisation (M4.6, M4.7): label a linked project with its environment, then remove the label', async () => {
+  const created = (await api('POST', '/admin/v1/org/projects', {
+    name: 'Shop staging',
+    url: 'https://staging.example.com',
+  })) as { id: string };
+  await go('organisation');
+  const row = page.locator('tr', { hasText: 'Shop staging' });
+  await row.getByRole('button', { name: 'Environment of Shop staging' }).click();
+  await page.locator('dialog[open] input[name="environment"]').fill('staging');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Save' }).click();
+  await row.locator('.badge', { hasText: 'staging' }).waitFor();
+  const env = (await api('GET', '/admin/v1/environments')) as { environments: { name: string; kind: string }[] };
+  assert.ok(env.environments.some((e) => e.kind === 'project' && e.name === 'staging'));
+  await row.getByRole('button', { name: 'Environment of Shop staging' }).click();
+  await page.locator('dialog[open] input[name="environment"]').fill('');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Save' }).click();
+  await row.getByText('—', { exact: true }).waitFor();
+  const gone = await fetch(`${base}/admin/v1/org/projects/${created.id}`, {
+    method: 'DELETE',
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` },
+  });
+  assert.equal(gone.status, 204);
+});
+
+test('OPALAVA and decisions (M4.7): not connected, nothing is sent, and the inbox is empty', async () => {
+  await go('opalava');
+  await page.waitForSelector('h2:has-text("Not connected")');
+  await page.getByText('Nothing is sent anywhere while Bauta is not connected.').waitFor();
+  await page.getByRole('button', { name: 'Connect' }).waitFor();
+  await go('decisions');
+  await page.waitForSelector('h1:has-text("Security decisions")');
+  await page.getByText('Nothing waiting.').waitFor();
+  await page.getByText('No decisions yet.').waitFor();
+});
+
+test('compliance (M4.7): generate an evidence pack, download it, and see it listed', async () => {
+  await go('compliance');
+  await page.waitForSelector('h2:has-text("Generate an evidence pack")');
+  const download = page.waitForEvent('download');
+  await page.locator('form[aria-label="Evidence pack period"] button').click();
+  const file = await download;
+  assert.match(file.suggestedFilename(), /\.json$|\.zip$|evidence/);
+  await page
+    .locator('[role=status], .toast', { hasText: /Evidence pack .* generated/ })
+    .first()
+    .waitFor();
+  await page.waitForFunction(() => !document.body.textContent?.includes('No evidence pack yet.'));
+});

@@ -166,6 +166,8 @@
             </ol>
           </nav>
 <p>All configuration is read from environment variables at startup and validated. If anything is invalid, Bauta prints every problem at once and exits with code 78.</p>
+<h3 id="secrets-from-files">Secrets from files</h3>
+<p>Any setting that holds a secret can be given as <code>NAME_FILE</code> instead: the path of a file whose contents are the value, such as a Docker or Kubernetes secret (<code>BAUTA_JWT_SECRET_FILE=/run/secrets/jwt</code>). A trailing newline is ignored. This works for the keys and passwords (names ending in <code>_SECRET</code>, <code>_PASSWORD</code>, <code>_PASS</code>, <code>_TOKEN</code>, <code>_API_KEY</code>, <code>_PRIVATE_KEY</code>, <code>_ENCRYPTION_KEY(S)</code>, <code>_SECRET_ACCESS_KEY</code>, and their <code>_PREVIOUS</code>), <code>VAULT_KEY</code>, <code>FUNCTION_SECRETS_KEY</code>, <code>POOLER_TLS_KEY</code>, and the connection URLs that carry a password (<code>DATABASE_URL</code>, <code>DATABASE_API_URL</code>, <code>DATABASE_SQL_URL</code>, the pooler URLs, <code>REDIS_URL</code>, <code>SMTP_URL</code>, <code>PITR_REPLICATION_URL</code>). Setting both <code>NAME</code> and <code>NAME_FILE</code>, or naming a file that can't be read or is empty, is a configuration error. <code>DATABASE_PASSWORD_FILE</code>, <code>DATABASE_FAILOVER_STATE_FILE</code> and <code>SSL_CERT_FILE</code> keep their own meaning.</p>
 <h2 id="core">Core</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
@@ -176,6 +178,7 @@
 <tr><td><code>LOG_LEVEL</code></td><td><code>info</code></td><td><code>fatal</code> <code>error</code> <code>warn</code> <code>info</code> <code>debug</code> <code>trace</code> <code>silent</code></td></tr>
 <tr><td><code>UPDATE_CHECK_URL</code></td><td>the latest GitHub release's <code>release.json</code></td><td>Where Studio's <strong>Check for updates</strong> (Settings → Licence) reads the latest signed release manifest, only when an admin asks; <code>off</code> disables it. Must be <code>https://</code>. Sends no data about the installation (<a href="/docs/security#signed-updates">security.md</a>)</td></tr>
 <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres@127.0.0.1:5432/postgres</code></td><td>Use a non-superuser owner role in production</td></tr>
+<tr><td><code>DATABASE_SQL_URL</code></td><td></td><td>The login role SQL from members without <code>sql:owner</code> runs as (developers, custom roles, scoped tokens, MCP agents): rights on the app schemas only, none on Bauta's own tables (<code>deploy init</code> creates <code>bauta_sql</code>). Same server and database as <code>DATABASE_URL</code>. See <a href="/docs/deployment#the-sql-role-for-developers">the SQL role for developers</a></td></tr>
 <tr><td><code>DATABASE_API_URL</code></td><td></td><td>The login role signed-in and anonymous requests use: one that owns nothing and can only become <code>anon</code> and <code>authenticated</code> (<code>deploy init</code> creates <code>bauta_api</code>). Same server and database as <code>DATABASE_URL</code>; it follows a failover. See <a href="/docs/deployment#the-api-login-role">the API login role</a></td></tr>
 <tr><td><code>DB_POOL_MAX</code></td><td><code>20</code></td><td>Maximum database connections per instance (Project settings → Database, applied without a restart; the advisor warns when all servers can exceed <code>max_connections</code>)</td></tr>
 <tr><td><code>AUTH_DB_POOL_MAX</code></td><td><code>0</code></td><td>Auth's own connections per instance, so a busy Data API can't hold up sign-ins (and the other way round); <code>0</code> shares the <code>DB_POOL_MAX</code> pool. Project settings → Database, applied without a restart; counted in the connection budget</td></tr>
@@ -190,6 +193,7 @@
 <tr><td><code>READ_REPLICAS_ENABLED</code></td><td><code>true</code></td><td>Check the read replicas registered under Database → Read replicas and send REST reads to the healthy ones</td></tr>
 <tr><td><code>NETWORK_ALLOWLIST</code></td><td>—</td><td>Client IPs or CIDR ranges allowed to reach the project (also in Project settings → Network restrictions). Others get 403; <code>/health</code> stays open.</td></tr>
 <tr><td><code>MIGRATIONS_DIR</code></td><td>—</td><td>Directory of your own <code>NNNN_name.sql</code> migrations</td></tr>
+<tr><td><code>MIGRATION_LOCK_TIMEOUT</code></td><td><code>10s</code></td><td>How long a migration statement waits for a lock before failing (<code>500ms</code>, <code>1min</code>; <code>0</code> waits forever)</td></tr>
 <tr><td><code>CORS_ORIGINS</code></td><td><code>*</code></td><td>Comma-separated origins, for example <code>https://app.example.com</code>. <code>*</code> is refused in production with the <code>public</code>, <code>enterprise</code> and <code>high-risk</code> profiles.</td></tr>
 <tr><td><code>SECURITY_PROFILE</code></td><td><code>standard</code></td><td><code>standard</code>, <code>public</code>, <code>internal</code>, <code>enterprise</code> or <code>high-risk</code>: hardened defaults for the kind of project. See <a href="#security-profiles">Security profiles</a>.</td></tr>
 <tr><td><code>DATABASE_REQUIRE_TLS</code></td><td><code>false</code></td><td>Refuse to start unless the database connection is encrypted (also Project settings → Database; turning it on there needs an encrypted connection). Choose TLS in <code>DATABASE_URL</code> (<code>sslmode=verify-full&amp;sslrootcert=/path/ca.pem</code>).</td></tr>
@@ -221,6 +225,7 @@
 <tr><td><code>AUTH_EMAIL_ENABLED</code></td><td><code>true</code></td><td>The email provider. <code>false</code> refuses email sign-ups, sign-ins, codes, magic links and recovery (<code>email_provider_disabled</code>); other providers keep working.</td></tr>
 <tr><td><code>AUTH_SECURE_EMAIL_CHANGE</code></td><td><code>true</code></td><td>A changed email is confirmed from both the current and the new address. <code>false</code>: the new address only.</td></tr>
 <tr><td><code>AUTH_ANONYMOUS_ENABLED</code></td><td><code>false</code></td><td>Allow anonymous sign-in</td></tr>
+<tr><td><code>AUTH_MANUAL_LINKING</code></td><td><code>false</code></td><td>Let a signed-in user link another OAuth provider to their account (<code>GET /auth/v1/user/identities/authorize</code>, supabase-js <code>linkIdentity</code>)</td></tr>
 <tr><td><code>AUTH_SIGNUP_ENABLED</code></td><td><code>true</code></td><td>Allow new users to sign up. Off: only administrators create users</td></tr>
 <tr><td><code>AUTH_PASSWORD_MIN_LENGTH</code></td><td><code>8</code></td><td>Minimum password length (6–72)</td></tr>
 <tr><td><code>AUTH_PASSWORD_REQUIRED_CHARACTERS</code></td><td><code>none</code></td><td><code>letters_digits</code>, <code>lower_upper_digits</code> or <code>lower_upper_digits_symbols</code></td></tr>
@@ -233,7 +238,7 @@
 <tr><td><code>AUTH_MFA_MAX_FACTORS</code></td><td><code>10</code></td><td>Factors per user (1–50)</td></tr>
 <tr><td><code>AUTH_MFA_PHONE_ENABLED</code></td><td><code>false</code></td><td>Allow SMS codes as a second factor (needs an SMS provider or the send-SMS hook)</td></tr>
 <tr><td><code>AUTH_SECURE_PASSWORD_CHANGE</code></td><td><code>false</code></td><td>A password change more than 24 hours after sign-in needs a code sent to the user (<code>POST /auth/v1/reauthenticate</code>, then <code>nonce</code>)</td></tr>
-<tr><td><code>AUTH_SECURITY_NOTIFICATIONS</code></td><td>—</td><td>Email users when their account changes: comma-separated from <code>password_changed</code>, <code>email_changed</code>, <code>phone_changed</code>, <code>identity_linked</code>, <code>identity_unlinked</code>, <code>mfa_factor_enrolled</code>, <code>mfa_factor_unenrolled</code></td></tr>
+<tr><td><code>AUTH_SECURITY_NOTIFICATIONS</code></td><td>—</td><td>Email users when their account changes: comma-separated from <code>password_changed</code>, <code>email_changed</code>, <code>phone_changed</code>, <code>identity_linked</code>, <code>identity_unlinked</code>, <code>mfa_factor_enrolled</code>, <code>mfa_factor_unenrolled</code>, <code>mfa_recovery_code_used</code></td></tr>
 <tr><td><code>AUTH_DEVICE_TRACKING</code></td><td><code>true</code></td><td>Record the device of each sign-in (by the <code>X-Device-Id</code> header or the user agent); users and admins can list and sign out devices (<a href="/docs/security#devices-and-sign-in-risk">devices and sign-in risk</a>)</td></tr>
 <tr><td><code>AUTH_SIGNIN_RISK_SIGNALS</code></td><td><code>new_device,new_network,recent_failures</code></td><td>What makes a sign-in risky: comma-separated from <code>new_device</code>, <code>new_network</code>, <code>recent_failures</code></td></tr>
 <tr><td><code>AUTH_SIGNIN_RISK_ACTION</code></td><td><code>none</code></td><td>On a risky sign-in: <code>none</code> (Sentinel event only), <code>notify</code> (email the user), <code>mfa</code> (users with a verified factor must reach <code>aal2</code> before the session works; others are emailed)</td></tr>
@@ -255,6 +260,8 @@
 <tr><td><code>AUTH_OAUTH_SERVER_AUTHORIZATION_PATH</code></td><td><code>/oauth/consent</code></td><td>Path on <code>SITE_URL</code> where your site shows the consent screen</td></tr>
 <tr><td><code>AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION</code></td><td><code>false</code></td><td>Let apps register themselves (RFC 7591), e.g. MCP clients</td></tr>
 <tr><td><code>AUTH_SAML_ENABLED</code></td><td><code>false</code></td><td>SAML 2.0 single sign-on with identity providers registered in Studio or the admin API</td></tr>
+<tr><td><code>AUTH_SAML_SP_PRIVATE_KEY</code></td><td></td><td>Bauta's own SAML key (PEM): identity providers can encrypt assertions to it, and logout messages are signed with it. Set with <code>AUTH_SAML_SP_CERTIFICATE</code></td></tr>
+<tr><td><code>AUTH_SAML_SP_CERTIFICATE</code></td><td></td><td>The certificate of that key (PEM), published in Bauta's SAML metadata</td></tr>
 <tr><td><code>AUTH_WEB3_ETHEREUM_ENABLED</code> / <code>AUTH_WEB3_SOLANA_ENABLED</code></td><td><code>false</code></td><td>Sign in with an Ethereum (EIP-4361) or Solana wallet</td></tr>
 <tr><td><code>AUTH_&lt;PROVIDER&gt;_ENABLED</code></td><td><code>true</code></td><td>Switch a configured sign-in provider off without removing its keys</td></tr>
 <tr><td><code>SETTINGS_EDITABLE</code></td><td><code>true</code></td><td><code>false</code>: settings can't be changed from Studio or the admin API; the environment is the only source</td></tr>
@@ -355,8 +362,9 @@
 <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>API_SCHEMAS</code></td><td><code>public</code></td><td>Schemas the REST API exposes, comma-separated; the first is the default, others by <code>Accept-Profile</code></td></tr>
+<tr><td><code>SCHEMA_CHECK_INTERVAL</code></td><td><code>10</code></td><td>Seconds between checks for schema changes made outside Bauta (psql, a migration tool), 1–3600. Changes made through Bauta reach every server at once</td></tr>
 <tr><td><code>API_AGGREGATES</code></td><td><code>true</code></td><td><code>count()</code>, <code>sum()</code>, <code>avg()</code>, <code>min()</code>, <code>max()</code> in <code>select</code></td></tr>
-<tr><td><code>API_LEGACY_KEYS_ENABLED</code></td><td><code>true</code></td><td>Accept the anon and service_role JWTs as API keys. Turn off once apps use publishable and secret keys (<a href="/docs/api-access">api-access.md</a>)</td></tr>
+<tr><td><code>API_LEGACY_KEYS_ENABLED</code></td><td><code>true</code></td><td>Accept the anon and service_role JWTs as API keys. Turn off once apps use publishable and secret keys (<a href="/docs/api-access">api-access.md</a>); <code>bauta deploy init</code> writes <code>false</code> for new deployments</td></tr>
 <tr><td><code>SECRET_SCANNING_SECRET</code></td><td></td><td>Signs secret scanner reports to <code>/secret-scanning/v1/report</code> (at least 32 characters); empty turns the endpoint off (<a href="/docs/api-access#leaked-secret-keys">api-access.md</a>)</td></tr>
 <tr><td><code>API_KEYS_REVOKE_LEAKED</code></td><td><code>false</code></td><td>Revoke a secret key at once when a secret scanner reports it</td></tr>
 <tr><td><code>AUTH_LEGACY_SECRET_USER_TOKENS</code></td><td><code>true</code></td><td>Accept user access tokens signed with <code>BAUTA_JWT_SECRET</code> (HS256). Turn off once a signing key signs every new token (Authentication → Signing keys): such tokens are then old or forged, and refused; sessions continue with a refresh</td></tr>
@@ -421,6 +429,10 @@
 <tr><td><code>LOG_RETENTION_DAYS</code></td><td><code>7</code></td><td>How long log entries and traces are kept</td></tr>
 <tr><td><code>METRICS_RETENTION_DAYS</code></td><td><code>90</code></td><td>How long request statistics and metric samples are kept</td></tr>
 <tr><td><code>TRACE_SAMPLE_RATE</code></td><td><code>0.01</code></td><td>Fraction (0–1) of ordinary requests whose trace is stored</td></tr>
+<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code></td><td>(off)</td><td>Send stored spans to this OTLP/HTTP URL (<a href="/docs/observability#otlp-export">observability.md</a>)</td></tr>
+<tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>(off)</td><td>The collector's base URL; <code>/v1/traces</code> is added</td></tr>
+<tr><td><code>OTEL_EXPORTER_OTLP_HEADERS</code></td><td></td><td>Headers for the collector: <code>key=value,…</code>, values URL-encoded (<code>OTEL_EXPORTER_OTLP_TRACES_HEADERS</code> wins)</td></tr>
+<tr><td><code>OTEL_SERVICE_NAME</code></td><td><code>bauta</code></td><td><code>service.name</code> of the exported spans</td></tr>
 <tr><td><code>TRACE_SLOW_MS</code></td><td><code>1000</code></td><td>Requests at least this slow have their trace stored</td></tr>
 <tr><td><code>STATUS_PAGE</code></td><td><code>false</code></td><td>Serve a public status page at <code>/status</code> and <code>/status.json</code></td></tr>
 <tr><td><code>PAGERDUTY_EVENTS_URL</code></td><td>PagerDuty's Events API v2</td><td>Where PagerDuty alert channels send events</td></tr>
@@ -458,23 +470,28 @@
 <tr><td><code>IMAGE_WORKERS</code></td><td><code>2</code></td><td>Separate processes that decode images (crash isolation and parallelism)</td></tr>
 <tr><td><code>IMAGE_MAX_INPUT_PIXELS</code></td><td><code>40000000</code></td><td>Largest source image in pixels (width × height). Decompression-bomb guard.</td></tr>
 <tr><td><code>IMAGE_MAX_INPUT_BYTES</code></td><td><code>26214400</code></td><td>Largest source file that can be transformed (25 MB)</td></tr>
+<tr><td><code>IMAGE_CACHE_MAX_BYTES</code></td><td><code>1073741824</code></td><td>Largest total size of the rendered-variant cache (1 GB). Over it, the least recently used variants are removed until it is at 90%</td></tr>
 </tbody>
 </table></div>
 <h2 id="edge-functions">Edge Functions</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td><code>FUNCTION_SECRETS_KEY</code></td><td>unset (the key derived from <code>BAUTA_JWT_SECRET</code>)</td><td>A key of its own (32+ characters, not the JWT secret) for function secrets. At start, every value not yet sealed with it is re-sealed. <code>bauta deploy init</code> generates one. See <a href="/docs/functions#secrets">functions.md</a></td></tr>
+<tr><td><code>FUNCTION_SECRETS_KEY_PREVIOUS</code></td><td>unset</td><td>While changing <code>FUNCTION_SECRETS_KEY</code>: the old key. Values sealed with it are re-sealed with the new one at start; then remove it</td></tr>
 <tr><td><code>BACKUP_ENABLED</code></td><td><code>true</code></td><td>Scheduled backups and the backup API. See <a href="/docs/backups">backups.md</a>.</td></tr>
 <tr><td><code>BACKUP_SCHEDULE</code></td><td><code>@daily</code></td><td>Cron (UTC) for backups, or <code>off</code>. Also a runtime setting (Backups → Change schedule), like the retention and PITR schedule settings</td></tr>
 <tr><td><code>BACKUP_DIR</code></td><td><code>./backups</code></td><td>Where backups go: another disk or a network volume, shared by all servers</td></tr>
 <tr><td><code>BACKUP_RETENTION_COUNT</code> / <code>BACKUP_RETENTION_DAYS</code></td><td><code>7</code> / <code>30</code></td><td>How many backups to keep, and for how long</td></tr>
 <tr><td><code>BACKUP_VERIFY</code></td><td><code>true</code></td><td>Test-restore every backup into a temporary database</td></tr>
+<tr><td><code>BACKUP_OFFSITE_VERIFY_SCHEDULE</code></td><td><code>@weekly</code></td><td>When every off-site copy is read back and checked (cron, UTC; <code>off</code> to stop). See <a href="/docs/backups#checking-off-site-copies">Checking off-site copies</a></td></tr>
 <tr><td><code>BACKUP_ENCRYPTION_KEY</code></td><td>—</td><td>Passphrase (16+ characters) for AES-256-GCM encryption of backups. Keep a copy: without it, backups can’t be restored.</td></tr>
 <tr><td><code>PG_BIN_DIR</code></td><td>on <code>PATH</code></td><td>Folder with <code>pg_dump</code> and <code>pg_restore</code> (at least your server’s version)</td></tr>
 <tr><td><code>PITR_ENABLED</code></td><td><code>false</code></td><td>Point-in-time recovery: stream WAL and take base backups. The role needs <code>REPLICATION</code>. See <a href="/docs/backups#point-in-time-recovery">backups.md</a>.</td></tr>
 <tr><td><code>PITR_REPLICATION_URL</code></td><td><code>DATABASE_URL</code></td><td>Connection for <code>pg_receivewal</code> and <code>pg_basebackup</code></td></tr>
 <tr><td><code>PITR_SLOT</code></td><td><code>bauta_pitr</code></td><td>Replication slot name</td></tr>
 <tr><td><code>PITR_BASE_SCHEDULE</code></td><td><code>@weekly</code></td><td>Cron (UTC) for base backups</td></tr>
+<tr><td><code>PITR_DRILL_SCHEDULE</code></td><td><code>@weekly</code></td><td>Cron (UTC) for recovery drills, run on one server (<code>off</code>: only when started)</td></tr>
 <tr><td><code>PITR_RETENTION_DAYS</code></td><td><code>7</code></td><td>How far back recovery must be possible</td></tr>
 <tr><td><code>ADMIN_REQUIRE_MFA</code></td><td><code>true</code> in production</td><td>Owners and admins must use two-factor authentication to sign in to Studio. See <a href="/docs/access">access.md</a>.</td></tr>
 <tr><td><code>ADMIN_SESSION_HOURS</code></td><td><code>12</code></td><td>How long a Studio session lasts after sign-in (1–720)</td></tr>
@@ -489,6 +506,10 @@
 <tr><td><code>FUNCTIONS_DEFAULT_OUTBOUND</code></td><td><code>none</code> in production or with a non-standard profile, else <code>any</code></td><td>What a function without <code>allowed_hosts</code> may call. <code>none</code>: only this project's own API. <code>any</code> is refused in production with the <code>enterprise</code> and <code>high-risk</code> profiles.</td></tr>
 <tr><td><code>FUNCTIONS_CPU_MS</code></td><td><code>2000</code></td><td>CPU time one invocation may use (10–150000 ms) unless the function sets <code>cpu_ms</code>. Over it, the run is stopped (546). Linux only.</td></tr>
 <tr><td><code>FUNCTIONS_CPU_MS_PER_MINUTE</code></td><td><code>0</code></td><td>CPU time per minute for each function on one server (0 = no budget) unless it sets <code>cpu_ms_per_minute</code>. Over it, calls get 429.</td></tr>
+<tr><td><code>FUNCTIONS_SANDBOX</code></td><td><code>auto</code></td><td>The OS sandbox around function processes: <code>auto</code> (bubblewrap when it works), <code>bubblewrap</code> (required), <code>off</code>. See <a href="/docs/functions#os-sandbox">OS sandbox</a></td></tr>
+<tr><td><code>FUNCTIONS_SANDBOX_UID</code>, <code>FUNCTIONS_SANDBOX_GID</code></td><td><code>65534</code></td><td>The user and group functions run as when the server runs as root</td></tr>
+<tr><td><code>FUNCTIONS_MAX_OPEN_FILES</code></td><td><code>256</code></td><td>Open files per function process</td></tr>
+<tr><td><code>FUNCTIONS_MAX_FILE_SIZE_MB</code></td><td><code>16</code></td><td>Largest file a function process may write</td></tr>
 <tr><td><code>DENO_PATH</code></td><td>bundled</td><td>Use a specific Deno binary instead of the one from the <code>deno</code> npm package</td></tr>
 </tbody>
 </table></div>
@@ -519,6 +540,11 @@
 <tr><td><code>AUDIT_LOG_RETENTION_DAYS</code></td><td><code>0</code></td><td>Days to keep admin audit log entries; <code>0</code> keeps them forever. Older entries are pruned only through signed archives (<a href="/docs/security#audit-retention-and-archives">security.md</a>)</td></tr>
 <tr><td><code>OPALAVA_DECISION_RETENTION_DAYS</code></td><td><code>0</code></td><td>Days to keep settled OPALAVA decisions (dismissed, rejected, expired, lifted), archived first; <code>0</code> keeps them forever</td></tr>
 <tr><td><code>RETENTION_ARCHIVE_DIR</code></td><td><code>$BACKUP_DIR/archive</code></td><td>Where archives are written</td></tr>
+<tr><td><code>AUDIT_ANCHOR_S3_BUCKET</code></td><td></td><td>A bucket with S3 Object Lock for audit anchors; with <code>AUDIT_ANCHOR_S3_ENDPOINT</code>, <code>_REGION</code>, <code>_ACCESS_KEY_ID</code>, <code>_SECRET_ACCESS_KEY</code>, <code>_PREFIX</code>, <code>_FORCE_PATH_STYLE</code>. See <a href="/docs/security#audit-anchors">audit anchors</a></td></tr>
+<tr><td><code>AUDIT_ANCHOR_SCHEDULE</code></td><td><code>@hourly</code></td><td>Cron (UTC) for writing anchors; <code>off</code> stops</td></tr>
+<tr><td><code>AUDIT_ANCHOR_CHECK_SCHEDULE</code></td><td><code>@daily</code></td><td>Cron (UTC) for checking both chains against the newest anchor; <code>off</code> stops</td></tr>
+<tr><td><code>AUDIT_ANCHOR_LOCK_MODE</code></td><td><code>COMPLIANCE</code></td><td>Object Lock mode for each anchor: <code>COMPLIANCE</code> or <code>GOVERNANCE</code></td></tr>
+<tr><td><code>AUDIT_ANCHOR_RETAIN_DAYS</code></td><td><code>400</code></td><td>Days each anchor is locked</td></tr>
 </tbody>
 </table></div>
 <p>Retention runs a minute after start and then hourly, deleting in batches. Each audit stream's period and archiving can also be set in Studio (Security → Retention) or the API, which wins over these values; <code>AUTH_AUDIT_LOG_RETENTION_DAYS</code> sets the auth audit trail's. A legal hold pauses every deletion from the audit streams. Archives are copied to the off-site backup bucket when <code>BACKUP_S3_BUCKET</code> is set. See <a href="/docs/security#audit-retention-and-archives">audit retention and archives</a>.</p>
@@ -554,6 +580,9 @@
 <tr><td><code>SENTINEL_ENABLED</code></td><td><code>true</code></td><td>Can't be disabled in production</td></tr>
 <tr><td><code>SENTINEL_BLOCK_SCORE</code></td><td><code>5</code></td><td>Per-request score that rejects. IPs are blocked at 3× this within 10 min.</td></tr>
 <tr><td><code>SENTINEL_RATE_LIMIT_PER_MIN</code></td><td><code>600</code></td><td>Per IP. <code>/auth/*</code> endpoints get a tenth of this (minimum 10).</td></tr>
+<tr><td><code>RATE_LIMIT_PER_KEY</code></td><td><code>0</code> (off)</td><td>Requests a minute per publishable or anon key, from all addresses together. Secret and service keys and admin access tokens are not limited by key.</td></tr>
+<tr><td><code>RATE_LIMIT_PER_USER</code></td><td><code>0</code> (off)</td><td>Requests a minute per signed-in user (the verified token's <code>sub</code>), from all addresses together. A token that doesn't verify counts for nobody.</td></tr>
+<tr><td><code>RATE_LIMIT_GROUPS</code></td><td>(none)</td><td>Limits per route group and caller, for example <code>rest:600,storage:120</code>. Groups: <code>rest</code>, <code>graphql</code>, <code>storage</code>, <code>functions</code>, <code>realtime</code>, <code>auth</code>. The caller is the user, else the key, else the address.</td></tr>
 <tr><td><code>SENTINEL_BRUTE_FORCE_THRESHOLD</code></td><td><code>10</code></td><td>Failed logins per account per 15 min before lockout. Per IP the limit is 3×.</td></tr>
 <tr><td><code>SENTINEL_BLOCK_SECONDS</code></td><td><code>900</code></td><td>Duration of automatic blocks</td></tr>
 <tr><td><code>SENTINEL_ALLOWLIST</code></td><td>—</td><td>Comma-separated IPs that are never limited or blocked</td></tr>
@@ -566,13 +595,14 @@
 <tr><td><code>SENTINEL_RULE_FEED_INTERVAL</code></td><td><code>3600</code></td><td>Seconds between feed checks</td></tr>
 <tr><td><code>SENTINEL_AUDIT_INTERVAL</code></td><td><code>900</code></td><td>Seconds between posture audits</td></tr>
 <tr><td><code>TRUST_PROXY</code></td><td><code>false</code></td><td>Which proxies to believe about the client's address (<code>X-Forwarded-For</code>): <code>false</code>, <code>true</code> (every hop: only when nothing but your proxy can reach the server), a hop count (<code>1</code>), or proxy addresses and CIDR ranges (<code>10.0.0.0/8,fd00::/8</code>; <code>loopback</code>, <code>linklocal</code> and <code>uniquelocal</code> also work)</td></tr>
+<tr><td><code>TRUST_PROXY_SECRET</code></td><td>unset</td><td>Believe forwarded addresses only on requests that carry this value in <code>X-Bauta-Proxy-Secret</code> (at least 24 characters); other requests use the connecting address. <code>bauta deploy init</code> and <code>add-project</code> generate one and put it in Caddy's <code>header_up</code>, so other containers on a shared network can't choose their client address</td></tr>
 <tr><td><code>SENTINEL_INSPECT_BYTES</code></td><td><code>262144</code></td><td>How much of a request body the WAF inspects (4 KiB to 16 MiB)</td></tr>
 <tr><td><code>SENTINEL_LARGE_BODIES</code></td><td><code>inspect</code></td><td>Longer bodies: <code>inspect</code> checks their start and end and logs them; <code>reject</code> refuses them with 413 (default for <code>high-risk</code>)</td></tr>
 <tr><td><code>SENTINEL_UPLOAD_CHECKS</code></td><td><code>block</code></td><td>Stored files whose content doesn't match their type: <code>block</code> (422), <code>detect</code> (store and log) or <code>off</code></td></tr>
 <tr><td><code>SENTINEL_CLAMAV</code></td><td>—</td><td>ClamAV (<code>clamd</code>) as <code>host:port</code> or a socket path; every stored file is scanned as it is written</td></tr>
 <tr><td><code>SENTINEL_CLAMAV_TIMEOUT_MS</code></td><td><code>30000</code></td><td>How long a scan may take</td></tr>
 <tr><td><code>SENTINEL_CLAMAV_MAX_BYTES</code></td><td><code>26214400</code></td><td>Larger files are not sent to ClamAV (keep at or below clamd's <code>StreamMaxLength</code>)</td></tr>
-<tr><td><code>SENTINEL_CLAMAV_ON_ERROR</code></td><td><code>allow</code></td><td>When a scan can't run (ClamAV down, timeout, file too large): <code>allow</code> stores the file and logs it, <code>reject</code> refuses it (default for <code>enterprise</code> and <code>high-risk</code>)</td></tr>
+<tr><td><code>SENTINEL_CLAMAV_ON_ERROR</code></td><td><code>reject</code> in production, else <code>allow</code></td><td>When a scan can't run (ClamAV down, timeout, file over <code>SENTINEL_CLAMAV_MAX_BYTES</code>): <code>reject</code> refuses it with 422 <code>scan_unavailable</code>; <code>allow</code> stores it as waiting for a scan, readable only by its owner and the service key (423 <code>scan_pending</code> for anyone else) until a rescan, every minute, finds it clean. <code>enterprise</code> and <code>high-risk</code> default to <code>reject</code></td></tr>
 <tr><td><code>SENTINEL_UPLOAD_QUARANTINE</code></td><td><code>false</code></td><td>Keep files refused for malware or content in quarantine for review (Storage → Quarantine) instead of deleting them; see <a href="/docs/storage#quarantine">storage.md</a></td></tr>
 <tr><td><code>SENTINEL_MASS_DOWNLOAD_THRESHOLD</code></td><td><code>500</code></td><td>Downloads by one user within the window that raise a <code>mass_download</code> event (<code>0</code>: off)</td></tr>
 <tr><td><code>SENTINEL_MASS_DOWNLOAD_WINDOW</code></td><td><code>300</code></td><td>The mass-download window in seconds (10 to 86,400)</td></tr>

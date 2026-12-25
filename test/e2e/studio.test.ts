@@ -652,8 +652,12 @@ test('storage: search, bulk actions, versions, signed URLs and a resumable uploa
     .locator('input[type=file]')
     .setInputFiles({ name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('alpha v2') });
   await page.waitForSelector('td:has-text("alpha.txt") small:has-text("v2")');
+  // Locks follow versions (M6.9): the history shows a held version.
+  await s.ctx.db.query(`UPDATE storage.object_versions SET legal_hold = true WHERE bucket_id = 'library'`);
   await page.getByRole('button', { name: 'History of alpha.txt' }).click();
   await page.waitForSelector('dialog[open] td:has-text("1")');
+  await page.waitForSelector('dialog[open] .badge:has-text("legal hold")');
+  await s.ctx.db.query(`UPDATE storage.object_versions SET legal_hold = false WHERE bucket_id = 'library'`);
   await page.locator('dialog[open]').getByRole('button', { name: 'Restore' }).click();
   await page.waitForSelector('td:has-text("alpha.txt") small:has-text("v3")');
 
@@ -749,8 +753,24 @@ test('observability: health, logs with a request’s detail, dashboards, alerts,
 
   await go('observability');
   await page.waitForSelector('h2:has-text("Health")');
-  await page.waitForSelector('svg.chart .bar path');
+  // A drawn bar (an all-zero chart has empty ones).
+  await page.waitForSelector('svg.chart .bar path[d^="M"]');
   await page.waitForSelector('td a:has-text("admin")');
+  // Charts (M4.3): a labelled y-axis with gridlines, stacked status classes with a legend,
+  // latency lines named at their ends, the latency histogram, and a tooltip on keyboard focus.
+  assert.ok((await page.locator('svg.chart').first().locator('.gridline').count()) >= 3);
+  const statusChart = page.locator('figure:has(strong:text-is("Requests by status"))');
+  await statusChart.locator('.chart-legend li', { hasText: '5xx' }).waitFor();
+  assert.ok((await statusChart.locator('svg.stacked .seg').count()) > 0);
+  const lat = page.locator('figure:has(strong:text-is("Latency (ms)"))');
+  // Every line is named at its end (in whatever order the ends fall).
+  assert.deepEqual((await lat.locator('.end-label').allTextContents()).sort(), ['p50', 'p95', 'p99']);
+  assert.equal(await lat.locator('.chart-legend li').count(), 3);
+  await page.locator('figure.histogram:has(strong:text-is("Latency distribution"))').waitFor();
+  await lat.locator('g.point').last().focus();
+  await page.locator('.chart-tip:not([hidden])', { hasText: 'p95' }).waitFor();
+  await lat.getByRole('button', { name: 'Show table' }).click();
+  await lat.locator('table th', { hasText: 'p99' }).waitFor();
   await shot('observability');
 
   await go('observability/~logs');
@@ -832,6 +852,14 @@ test('database: diagram, objects, a reviewed change, explain, connections, migra
   await page.getByRole('button', { name: 'Explain', exact: true }).click();
   await page.waitForSelector('ul.plan-tree .plan-node');
   await shot('database-explain');
+  // As an API role (M6.6): the role is shown with the plan; a user id is asked only for authenticated.
+  assert.equal(await page.getByLabel('User id (sub)').isVisible(), false);
+  await page.getByLabel('Plan as').selectOption('authenticated');
+  assert.equal(await page.getByLabel('User id (sub)').isVisible(), true);
+  await page.getByLabel('Plan as').selectOption('anon');
+  await page.getByLabel('Query to explain').fill('select 1 as one');
+  await page.getByRole('button', { name: 'Explain', exact: true }).click();
+  await page.waitForSelector('p:has-text("Planned as anon")');
 
   await go('database/~migrations');
   await page.waitForSelector('td:has-text("0017_database_tools.sql")');
@@ -895,12 +923,40 @@ test('SQL workspace: tabs, autocomplete, save and share, history search, chart',
 });
 
 test('connect page, getting started checklist and infrastructure, database advisor', async () => {
+  // The Connect centre (M4.C4): five ways to connect, eight steps, Files / Env / Commands.
   await go('connect');
   await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_BAUTA_URL")');
-  await page.getByRole('link', { name: 'Python', exact: true }).click();
+  assert.equal(await page.locator('.connect-steps > li').count(), 8);
+  await page.locator('[data-file=".env.local"]').waitFor();
+  // The sidebar has the four kinds; MCP is its own module.
+  assert.deepEqual(await page.$$eval('#context a.ctx-link', (as) => as.map((a) => a.textContent)), [
+    'Framework',
+    'Server',
+    'Direct',
+    'ORM',
+  ]);
+  await page.locator('#context a.ctx-link', { hasText: 'Server' }).click();
+  await page.waitForFunction(() => location.hash === '#/connect?method=server');
+  await page.locator('.connect-steps a.chip', { hasText: 'Python' }).first().click();
+  await page.getByRole('tab', { name: 'Commands' }).click();
   await page.waitForSelector('pre.code:has-text("git+https://github.com/ICOFCUCAM/Bauta#subdirectory=clients/python")');
+  // Package managers: pnpm adds the packed client; the build-from-clone steps stay npm.
+  await go('connect?method=framework&target=react&pm=pnpm');
+  await page.getByRole('tab', { name: 'Commands' }).click();
+  await page.waitForSelector('pre.code:has-text("pnpm add ./bauta-client-")');
+  // Checking the connection from the browser: the project accepts the public key.
+  await page.getByRole('button', { name: 'Test the connection' }).click();
+  await page.locator('[data-verify="ok"]').waitFor();
+  // Highlighted, and never a Supabase package except Refine, which says so.
+  assert.ok(await page.locator('pre.hl .tok-k').count());
+  await go('connect?target=refine');
+  await page.locator('[data-part="target-note"]', { hasText: 'not a Bauta SDK' }).waitFor();
+  await go('connect?method=direct');
   await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
+  await go('mcp');
+  await page.locator('.rail a.active[data-module="mcp"]').waitFor();
   await page.waitForSelector('pre.code:has-text("Only the anon (public) key goes into client code")');
+  await go('connect');
   await shot('connect');
 
   await go('overview');
@@ -949,13 +1005,103 @@ test('command centre: capacity forecasts, the topology map, overview traffic and
   // The lines are drawn between the cards once they are laid out.
   await page.waitForFunction(() => document.querySelectorAll('.topo-links path').length > 5);
   await shot('topology');
+  // M4.5: a busy link carries its rate; the external services sit beside the map.
+  await page.locator('.topo-links text.rate').first().waitFor({ state: 'attached' });
+  await page.locator('[data-layer="external"] .topo-node[data-node="smtp"]').getByText('Off').waitFor();
+  // Selecting a part opens the inspector with its metrics and 24-hour trend, not another page.
+  await page.locator('.topo-node[data-node="gateway"]').click();
+  const insp = page.locator('dialog.topo-inspector[open]');
+  await insp.locator('h2', { hasText: 'API gateway' }).waitFor();
+  await insp.locator('dt', { hasText: 'Requests' }).first().waitFor();
+  await insp.locator('figure.chart-card svg.chart.trend').waitFor();
+  await insp.getByRole('link', { name: 'Open API gateway' }).waitFor();
+  await page.keyboard.press('Escape');
+  await insp.waitFor({ state: 'detached' });
+  assert.ok(page.url().endsWith('#/topology'), page.url());
+  // Arrow keys move between parts: right from the gateway lands in the services column.
+  await page.locator('.topo-node[data-node="gateway"]').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.closest('[data-layer]')?.getAttribute('data-layer')),
+    '1',
+  );
+  await page.keyboard.press('ArrowDown');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.closest('[data-layer]')?.getAttribute('data-layer')),
+    '1',
+  );
+  // The layer filter shows one layer and keeps it in the address.
+  await page.getByRole('combobox', { name: 'Show layer' }).selectOption('external');
+  await page.waitForFunction(() => location.hash === '#/topology?layer=external');
+  assert.equal(await page.locator('.topo-map').count(), 0);
+  await page.locator('[data-layer="external"]:not([hidden])').waitFor();
+  await page.getByRole('combobox', { name: 'Show layer' }).selectOption('all');
 
-  await page.getByRole('link', { name: 'Overview', exact: true }).click();
+  await page.locator('.rail a[data-module="overview"]').click();
   const centre = page.locator('.command-centre');
+  // Five zones (M4.C5), with the project's identity and what developers changed.
+  await page.locator('[data-zone="operational-status"]').waitFor();
+  assert.deepEqual(await page.$$eval('.zone .zone-title', (hs) => hs.map((x) => x.textContent)), [
+    'Project',
+    'Service health',
+    'Infrastructure',
+    'Developer activity',
+    'Operational status',
+  ]);
+  await page.locator('.identity dd code', { hasText: base }).waitFor();
+  await page.locator('[data-dev="migrations"]').waitFor();
+  // Each service in one tile, from /admin/v1/observability/kpis (M4.4).
+  const tiles = page.locator('.service-tiles');
+  await tiles.waitFor();
+  for (const t of [
+    'Edge Functions',
+    'Realtime connections',
+    'Webhook deliveries',
+    'Workflow runs',
+    'Sign-ins',
+    'Database cache hit',
+  ])
+    await tiles.getByText(t).first().waitFor();
   await centre.getByText('Requests (24 h)').waitFor();
   await centre.locator('.command-strip .topo-node', { hasText: 'PostgreSQL (primary)' }).getByText('Healthy').waitFor();
   await centre.getByText(/Free disk \(storage\) on e2e-node/).waitFor();
   await shot('command-centre');
+});
+
+test('deployments: the history, the deployer instructions, the Overview list and the environment selector', async () => {
+  // A deployer reports one; the server's own start is already there.
+  const r = await fetch(`${base}/admin/v1/deployments`, {
+    method: 'POST',
+    headers: { apikey: serviceKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ version: '9.9.9-e2e', status: 'failed', detail: { build: 'e2e-build-7' } }),
+  });
+  assert.equal(r.status, 201);
+  await page.locator('.rail a[data-module="infrastructure"]').click();
+  await page.locator('#context a[data-nav="deployments"]').click();
+  await page.waitForSelector('h1:has-text("Deployments")');
+  const row = page.locator('tr', { hasText: '9.9.9-e2e' });
+  await row.getByText('✗ Failed').waitFor();
+  await row.getByText('Deployer').waitFor();
+  await row.locator('summary').click();
+  await row.locator('pre.code', { hasText: 'e2e-build-7' }).waitFor();
+  await page.locator('tr', { hasText: 'Server start' }).first().waitFor();
+  await page.locator('pre.code', { hasText: '/admin/v1/deployments' }).waitFor();
+  await shot('deployments');
+
+  await go('overview');
+  await page.locator('[data-dev="deployments"]').getByText('9.9.9-e2e').waitFor();
+
+  // A linked project labelled "staging" turns the environment chip into a selector.
+  const p = await s.ctx.db.query(
+    `INSERT INTO bauta.org_projects (name, url, client_id, secret_hash, redirect_uri, created_by, environment)
+     VALUES ('Shop staging', 'https://staging.example.com', 'e2e-env', 'x', 'https://staging.example.com/cb', 'e2e', 'staging')
+     RETURNING id`,
+  );
+  await page.reload();
+  const sel = page.getByRole('combobox', { name: 'Environment' });
+  await sel.waitFor();
+  assert.deepEqual(await sel.locator('option').allTextContents(), ['development', 'staging · Shop staging']);
+  await s.ctx.db.query(`DELETE FROM bauta.org_projects WHERE id = $1`, [p.rows[0].id]);
 });
 
 test('privileged access: the protection policy, and a break-glass that starts, shows and ends', async () => {
@@ -1098,14 +1244,114 @@ test('workflows: create one, run it, and see each step of the run', async () => 
   await s.ctx.db.query('DELETE FROM bauta.workflows; DROP TABLE public.wf_log');
 });
 
-test('navigation: four groups, old addresses still work, the command menu reaches new pages', async () => {
+test('navigation: module rail and contextual sidebars, every entry renders, old addresses still work, the command menu reaches new pages', async () => {
   await go('overview');
-  for (const g of ['Command', 'Build', 'Intelligence', 'Operations'])
-    await page.locator('nav').getByRole('button', { name: g, exact: true }).waitFor();
+  // The rail: six areas, one link per module.
+  const areas = await page.$$eval('.rail .rail-group', (gs) =>
+    gs.map((g) => g.querySelector('.rail-area')?.textContent),
+  );
+  assert.deepEqual(areas, ['Project', 'Database', 'Services', 'Developer tools', 'Operations', 'Platform']);
+  const modules = await page.$$eval('.rail a.rail-link', (as) =>
+    as.map((a) => ({ id: a.getAttribute('data-module') ?? '', href: a.getAttribute('href') ?? '' })),
+  );
+  for (const id of ['overview', 'connect', 'tables', 'auth', 'storage', 'log-explorer', 'security', 'settings'])
+    assert.ok(
+      modules.some((m) => m.id === id),
+      id,
+    );
+  const seen = new Set<string>();
+  for (const mod of modules) {
+    await go(mod.href.slice(2));
+    await page
+      .locator(`.rail a.active[data-module="${mod.id}"]`)
+      .waitFor({ timeout: 15_000 })
+      .catch((e: Error) => {
+        throw new Error(`${mod.id}: the rail entry did not become active (${mod.href}): ${e.message.split('\n')[0]}`);
+      });
+    // Every entry of the module's own sidebar opens its page, without an error, with the rail
+    // and the entry both marked (M4.C2).
+    const entries = await page.$$eval('#context a.ctx-link', (as) => as.map((a) => a.getAttribute('href') ?? ''));
+    for (const href of entries.length ? entries : [mod.href]) {
+      if (seen.has(href)) continue;
+      seen.add(href);
+      if (href !== mod.href || entries.length) await go(href.slice(2));
+      if (await page.locator('.error-card').count())
+        assert.fail(`${href}: ${await page.locator('.error-card').first().innerText()}`);
+      await page.locator(`.rail a.active[data-module="${mod.id}"]`).waitFor({ timeout: 5_000 });
+      if (entries.length) await page.locator(`#context a.ctx-link.active[href="${href}"]`).waitFor({ timeout: 5_000 });
+      // The breadcrumb names the module.
+      assert.match(await page.locator('#crumbs').innerText(), new RegExp(mod.id === 'overview' ? 'Overview' : '.'));
+    }
+  }
+  assert.ok(seen.size > 80, `only ${seen.size} entries`);
+  // Inside a module the sidebar stays as it is (not redrawn): an open group's state survives.
+  await go('auth');
+  const before = await page.evaluate(() => {
+    const el = document.querySelector('#context .context-scroll');
+    (el as HTMLElement & { _probe?: number })._probe = 1;
+    return !!el;
+  });
+  assert.ok(before);
+  await page.locator('#context a.ctx-link', { hasText: 'Password policies' }).click();
+  await page.waitForFunction(() => location.hash === '#/auth/~settings?s=auth.protection');
+  assert.equal(
+    await page.evaluate(
+      () => (document.querySelector('#context .context-scroll') as HTMLElement & { _probe?: number })?._probe,
+    ),
+    1,
+  );
+  // The breadcrumb follows the hashchange event, which fires after location.hash changes: wait for it.
+  await page.waitForFunction(() => /Password policies/.test(document.getElementById('crumbs')?.textContent ?? ''));
+  assert.match(await page.locator('#crumbs').innerText(), /Services.*Authentication.*Password policies/s);
+  // Each module's header names what it manages, from the database's own counts.
+  // (A reload, so the figures are fetched now and not up to 15 seconds ago.)
+  await page.reload();
+  const users = (await s.ctx.db.query('SELECT count(*)::int AS n FROM auth.users')).rows[0].n as number;
+  await page.locator('[data-facts="auth"]', { hasText: `${users.toLocaleString()} user` }).waitFor();
+  await page.goto(`${base}/studio/#/storage`);
+  await page.reload();
+  const buckets = (await s.ctx.db.query('SELECT count(*)::int AS n FROM storage.buckets')).rows[0].n as number;
+  await page.locator('[data-facts="storage"]', { hasText: `${buckets.toLocaleString()} bucket` }).waitFor();
+  // Client libraries: every SDK with its install line and this project's address (M4.C3).
+  await page.click('.rail a[data-module=libraries]');
+  await page.locator('h1', { hasText: 'Client libraries' }).waitFor();
+  assert.equal(await page.locator('[data-library]').count(), 6);
+  await page.locator('[data-library="python"] pre', { hasText: 'git+https://github.com/ICOFCUCAM/Bauta' }).waitFor();
+  await page.locator('[data-library="js"] pre', { hasText: `BAUTA_URL=${base}` }).waitFor();
+  assert.equal(await page.locator('[data-library] pre', { hasText: 'supabase' }).count(), 0);
+  await shot('client-libraries');
+  // A page's own tab bar that the sidebar fully covers is hidden while the sidebar shows, and
+  // comes back when the sidebar is hidden (M4.C3).
+  await go('auth');
+  const authTabs = page.locator('#content nav.tabs[aria-label="Authentication"]');
+  await page.waitForFunction(() => document.querySelector('#content nav.tabs')?.classList.contains('covered'));
+  assert.equal(await authTabs.isVisible(), false);
+  await page.getByRole('button', { name: 'Hide the module menu' }).click();
+  await authTabs.waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Hide the module menu' }).click();
+  await authTabs.waitFor({ state: 'hidden' });
+  // A bar with a tab of its own module that the sidebar lacks stays visible: the Database tab bar
+  // on Migrations (a module without a sidebar of its own) is still there.
+  await go('migrations');
+  await page.locator('#content nav.tabs[aria-label="Database sections"]').waitFor({ state: 'visible' });
+  // The new pages show real data.
+  await go('health');
+  await page.locator('h1', { hasText: 'System health' }).waitFor();
+  await page.locator('.stat-label', { hasText: 'Health score' }).waitFor();
+  await go('cli');
+  await page.locator('code', { hasText: 'bauta migration up [--dry-run]' }).waitFor();
+  await page.locator('code', { hasText: `bauta login ${base}` }).waitFor();
+  await go('usage');
+  await page.locator('h1', { hasText: 'Usage' }).waitFor();
+  // Usage left Observability's tabs, but its old address still opens it.
+  await go('observability/~usage');
+  await page.getByText('What the project used this month').waitFor();
+  await go('migrations');
+  await page.locator('.rail a.active[data-module="migrations"]').waitFor();
   // Old addresses are unchanged.
   await go('backups');
   await page.waitForFunction(() => location.hash === '#/backups');
-  await page.locator('nav a.active', { hasText: 'Backup & recovery' }).waitFor();
+  await page.locator('.rail a.active[data-module="backups"]').waitFor();
   await shot('navigation');
   // The command menu: an action for a new page, and its deep link.
   await page.keyboard.press('Control+k');
@@ -1188,11 +1434,14 @@ test('galleries: SQL templates and quickstarts, function starters, connect targe
   await go('connect?target=aspnet');
   await page.waitForSelector('pre.code:has-text("WithAccessToken(token)")');
   await go('connect?target=unity');
+  await page.getByRole('tab', { name: 'Commands' }).click();
   await page.waitForSelector('pre.code:has-text("netstandard2.1")');
   await go('connect?target=expo');
   await page.waitForSelector('pre.code:has-text("EXPO_PUBLIC_BAUTA_URL")');
+  await go('connect?method=direct');
   await page.getByRole('tab', { name: /Session pooler/ }).click();
   await page.waitForSelector('text=DATABASE_POOLER_SESSION_URL');
+  await go('mcp');
   await page.locator('select[aria-label="MCP client"]').selectOption('Codex');
   await page.waitForSelector('pre.code:has-text("bearer_token_env_var")');
   await page.locator('select[aria-label="MCP client"]').selectOption('Kiro');
@@ -1339,8 +1588,14 @@ test('database depth: a policy from a template, tested as a role, settings, cron
     { Name: 'tick', 'Schedule (cron, UTC)': '*/10 * * * *', 'SQL to run': 'UPDATE public.ticks SET n = n + 1' },
     'Create job',
   );
-  const job = page.locator('tr', { has: page.locator('a', { hasText: /^tick$/ }) });
+  const job = page.locator('tr', { has: page.locator('a', { hasText: /^tick$/ }) }).first();
   await job.waitFor();
+  // Every schedule on the project in one list (M2.7).
+  await page
+    .getByRole('region', { name: 'Every schedule' })
+    .locator('tr', { hasText: 'SQL cron' })
+    .filter({ hasText: 'tick' })
+    .waitFor();
   await page.evaluate(() => document.getElementById('toasts')?.replaceChildren());
   await job.getByRole('button', { name: 'Run now' }).click();
   await page.locator('.toast', { hasText: 'tick: UPDATE 1' }).waitFor();
@@ -1478,7 +1733,9 @@ test('settings: auth sign-up switch, password rules, test email, providers and p
   await page.locator('[data-setting="GRAPHQL_INTROSPECTION"] input.switch').click();
   await saveSettings();
   assert.equal(s.ctx.cfg.graphql.introspection, false);
-  await page.locator('nav.tabs').getByRole('link', { name: 'Realtime' }).click();
+  // Realtime's settings live in the Realtime module now: rail, then its sidebar (M4.C3).
+  await page.click('.rail a[data-module=realtime]');
+  await page.locator('#context a[href="#/settings/~realtime"]').click();
   await page.locator('[data-setting="REALTIME_MAX_CONNECTIONS"]').waitFor();
   await shot('project-settings');
 
@@ -1513,7 +1770,8 @@ test('settings: auth sign-up switch, password rules, test email, providers and p
   await shot('settings-general');
 
   // Database: TLS status, the certificate (none: ssl is off here), the password reset.
-  await page.locator('nav.tabs').getByRole('link', { name: 'Database' }).click();
+  await page.click('.rail a[data-module=database]');
+  await page.locator('#context a[href="#/settings/~database"]').click();
   await page.locator('[data-setting="DATABASE_REQUIRE_TLS"]').waitFor();
   await page.locator('[data-card="tls"]').waitFor();
   assert.equal(await page.getByRole('button', { name: 'Download certificate' }).isDisabled(), true);
@@ -1556,7 +1814,7 @@ test('assistant setup, MCP setup, branches, vault and queues', async () => {
   await go('assistant');
   await page.waitForSelector('h2:has-text("The assistant is not set up")');
 
-  await go('connect');
+  await go('mcp');
   await page.waitForSelector('h2:has-text("AI agents (MCP)")');
   await page.locator('select[aria-label="MCP client"]').selectOption('Claude Code');
   await page.waitForSelector('pre.code:has-text("claude mcp add --transport http")');
@@ -1645,7 +1903,19 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await shot('functions');
   await page.waitForSelector('pre:has-text("[log] greeting Ada")');
 
+  // Each section of a function has its own tab and address; switching keeps the editor's draft.
+  const tabs = page.getByRole('tablist', { name: 'greet sections' });
+  await page.fill('textarea[aria-label="Function source"]', '// kept across tabs');
+  await tabs.getByRole('tab', { name: 'Settings' }).click();
+  await page.locator('[data-tab="settings"] dd', { hasText: '/functions/v1/greet' }).waitFor();
+  assert.match(page.url(), /#\/functions\/greet\?tab=settings$/);
+  await tabs.getByRole('tab', { name: 'Code and test' }).click();
+  assert.equal(await page.inputValue('textarea[aria-label="Function source"]'), '// kept across tabs');
+  await page.reload();
+  await page.waitForSelector('textarea[aria-label="Function source"]');
+
   // Schedules: create, run now, pause.
+  await tabs.getByRole('tab', { name: 'Schedules' }).click();
   await page.getByRole('button', { name: 'New schedule' }).click();
   await fillDialog({ Name: 'nightly', 'JSON body sent with each run (optional)': '{"name": "Cron"}' }, 'Create');
   await page.waitForSelector('td code:has-text("0 2 * * *")');
@@ -1659,6 +1929,7 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await shot('function-schedules');
 
   // Invocation history: filter by trigger and status, and search the console output.
+  await tabs.getByRole('tab', { name: 'Code and test' }).click();
   const history = page.locator('.card', { has: page.locator('h2', { hasText: /^Invocations$/ }) });
   await history.getByLabel('Trigger').selectOption('schedule');
   await history.locator('details.log-entry .badge', { hasText: 'scheduled' }).first().waitFor();
@@ -2330,6 +2601,33 @@ test('branches: create, fall behind main, sync, open a merge request, connect', 
   }
 });
 
+test('branches: data masking rules from a suggestion, then removed', async () => {
+  await s.ctx.db.query(`CREATE TABLE public.e2e_people (id int PRIMARY KEY, contact_email text)`);
+  try {
+    await go('branches/masking');
+    await page.waitForSelector('text=No masking rules.');
+    const row = page.locator('section[aria-label="Suggested columns"] tr', {
+      has: page.locator('code:text-is("public.e2e_people.contact_email")'),
+    });
+    await row.getByRole('button', { name: 'Mask' }).click();
+    // The rules table's row, which has a Remove button: the suggestion's own row shows the same column already.
+    await page
+      .locator('tr', {
+        has: page.locator('code:text-is("public.e2e_people.contact_email")'),
+        hasText: 'Remove',
+      })
+      .waitFor();
+    assert.deepEqual(await s.ctx.db.query(`SELECT strategy FROM bauta.branch_masks`).then((r) => r.rows), [
+      { strategy: 'email' },
+    ]);
+    await shot('branch-masking');
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await page.waitForSelector('text=No masking rules.');
+  } finally {
+    await s.ctx.db.query(`DELETE FROM bauta.branch_masks; DROP TABLE IF EXISTS public.e2e_people`);
+  }
+});
+
 test('branches: functions, secrets and settings changed on a branch, compared and merged', async () => {
   const before = s.ctx.settings!.state('SITE_URL').override?.value ?? null;
   try {
@@ -2755,7 +3053,20 @@ test('text contrast is at least 4.5:1 (WCAG AA), in light and dark themes', asyn
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.reload(); // no colour transitions half-way when measuring
-    for (const route of ['overview', 'tables/projects', 'sql', 'auth', 'storage', 'security', 'logs']) {
+    for (const route of [
+      'overview',
+      'tables/projects',
+      'sql',
+      'auth',
+      'storage',
+      'security',
+      'logs',
+      'connect',
+      'topology',
+      'deployments',
+      'observability',
+      'organisation',
+    ]) {
       await go(route);
       const found = (await page.evaluate(CONTRAST_SCRIPT)) as string[];
       low.push(...found.map((f) => `${scheme} ${route}: ${f}`));
@@ -2810,6 +3121,13 @@ test('narrow screens: no page runs past the right edge at 390px', async () => {
     'webhooks',
     'settings/~team',
     'access',
+    'topology',
+    'deployments',
+    'observability',
+    'mcp',
+    'projects',
+    'organisation',
+    'functions/greet?tab=settings',
   ]) {
     await go(route);
     const found = (await page.evaluate(OVERFLOW_SCRIPT)) as string[];
@@ -2892,4 +3210,48 @@ test('deep links open the "new" forms, a hook, a template and a bundled document
   const text = await page.locator('dialog[open] pre.document-text').textContent();
   assert.equal(text, readFileSync(new URL('../../LICENSE', import.meta.url), 'utf8'));
   await page.locator('dialog[open] footer').getByRole('button', { name: 'Close' }).click();
+});
+
+test('functions: plain variables are added, shown in clear, edited and deleted (M6.12)', async () => {
+  await go('functions');
+  await page.getByRole('button', { name: 'Add variable' }).click();
+  await fillDialog({ Name: 'APP_REGION', Value: 'eu-north', Description: 'Where we run' }, 'Save');
+  const table = page.getByRole('table', { name: 'Variables' });
+  await table.locator('tr', { hasText: 'APP_REGION' }).getByText('eu-north').waitFor();
+  await page.getByRole('button', { name: 'Edit variable APP_REGION' }).click();
+  await fillDialog({ Value: 'us-east' }, 'Save');
+  await table.locator('tr', { hasText: 'APP_REGION' }).getByText('us-east').waitFor();
+  assert.equal(
+    (await s.ctx.db.query(`SELECT value FROM bauta.function_variables WHERE name = 'APP_REGION'`)).rows[0].value,
+    'us-east',
+  );
+  await page.getByRole('button', { name: 'Delete variable APP_REGION' }).click();
+  await page
+    .locator('dialog[open]')
+    .getByRole('button', { name: /Delete|OK|Confirm/ })
+    .click();
+  await page.getByText('No variables.').waitFor();
+});
+
+test('access: SCIM provisioning token and group → role mappings', async () => {
+  await go('access');
+  const section = page.locator('[data-section=scim]');
+  await section.getByRole('button', { name: 'New SCIM token' }).click();
+  await fillDialog({ Name: 'Okta e2e', Provisions: 'members' }, 'Create token');
+  const token = (await page.locator('dialog[open] [data-scim-token]').innerText()).trim();
+  assert.match(token, /^bauta_scim_/);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await section.locator('[data-scim-tokens] td', { hasText: 'Okta e2e' }).waitFor();
+  // The token works against the members base.
+  const res = await fetch(`${base}/admin/scim/v2/Users`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(res.status, 200);
+  await section.getByRole('button', { name: 'Edit mappings' }).click();
+  await page.locator('dialog[open] textarea').fill('Engineers, developer, 10\n*, read_only');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Save mappings' }).click();
+  await section.locator('[data-scim-mappings] td', { hasText: 'Engineers' }).waitFor();
+  await section.locator('[data-scim-mappings] td', { hasText: 'Everyone else (*)' }).waitFor();
+  await shot('access-scim');
+  await section.getByRole('button', { name: 'Revoke Okta e2e' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Revoke' }).click();
+  await section.getByText('No SCIM tokens yet.').waitFor();
 });

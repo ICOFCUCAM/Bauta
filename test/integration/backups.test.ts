@@ -25,6 +25,12 @@ before(async () => {
   await s.ctx.db.query(`
     CREATE TABLE public.orders (id serial PRIMARY KEY, customer text NOT NULL, total numeric NOT NULL);
     INSERT INTO public.orders (customer, total) SELECT 'customer-' || g, g * 10 FROM generate_series(1, 250) g;
+    -- A partitioned table with a key and an index: an in-place (--clean) restore must not try to
+    -- drop what the partitions inherit.
+    CREATE TABLE public.events (at date NOT NULL, id int NOT NULL, PRIMARY KEY (at, id)) PARTITION BY RANGE (at);
+    CREATE TABLE public.events_2026 PARTITION OF public.events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+    CREATE INDEX events_id ON public.events (id);
+    INSERT INTO public.events SELECT '2026-06-01', g FROM generate_series(1, 30) g;
   `);
   // A file in storage, uploaded through the API.
   await s.app.inject({
@@ -133,7 +139,7 @@ test('in-place restore: needs confirmation, takes a safety backup, brings data a
   await assert.rejects(s.backups.restore(b.id, { mode: 'in_place' }), /confirm/);
 
   // Damage: delete rows and the stored file.
-  await s.ctx.db.query(`DELETE FROM public.orders`);
+  await s.ctx.db.query(`DELETE FROM public.orders; DELETE FROM public.events`);
   await s.app.inject({ method: 'DELETE', url: '/storage/v1/object/docs/invoice.txt', headers: { apikey: service } });
 
   const r = await s.backups.restore(b.id, { mode: 'in_place', confirm: b.id });
@@ -147,6 +153,15 @@ test('in-place restore: needs confirmation, takes a safety backup, brings data a
   );
 
   assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.orders`)).rows[0].n, 250);
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.events`)).rows[0].n, 30);
+  const idx = await s.ctx.db.query(
+    `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'events_2026' ORDER BY 1`,
+  );
+  assert.deepEqual(
+    idx.rows.map((x) => x.indexname),
+    ['events_2026_id_idx', 'events_2026_pkey'],
+    'the partition keeps its key and index',
+  );
   await s.ctx.schema.load();
   const file = await s.app.inject({ url: '/storage/v1/object/docs/invoice.txt', headers: { apikey: service } });
   assert.equal(file.statusCode, 200);

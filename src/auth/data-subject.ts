@@ -468,7 +468,9 @@ export class DataSubjects {
       await c.query(`UPDATE storage.uploads SET owner = NULL WHERE owner = $1`, [id]);
       const buckets = await c.query(`UPDATE storage.buckets SET owner = NULL WHERE owner = $1`, [id]);
       summary.storage = { objects: objs.rowCount ?? 0, versions: vers.rowCount ?? 0, buckets: buckets.rowCount ?? 0 };
-      // The auth trail keeps what happened and when, without who or from where.
+      // The auth trail keeps what happened and when, without who or from where. The trail is
+      // append-only (0081); an erasure may replace exactly these, and the chain still verifies.
+      await c.query(`SELECT set_config('bauta.auth_audit_erasure', 'on', true)`);
       const trail = await c.query(
         `UPDATE auth.audit_log_entries
             SET payload = json_build_object(

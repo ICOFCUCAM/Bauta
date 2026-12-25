@@ -136,6 +136,20 @@ export interface ApplyResult {
   /** Dry run: what would have been applied (all of it was rolled back). */
   wouldApply: string[];
   unchanged: number;
+  /** Dry run with apiSchemas: what the pending migrations do to API clients (M6.1). */
+  apiImpact?: import('../schema/api-impact.js').ApiImpact;
+}
+
+/** The catalog snapshot inside an open transaction, without ending it (and without leaving search_path changed). */
+async function snapshotHere(client: pg.PoolClient) {
+  const { SNAPSHOT_SQL } = await import('../schema/catalog.js');
+  await client.query('SAVEPOINT api_snapshot');
+  try {
+    await client.query(`SET LOCAL search_path TO ''`);
+    return (await client.query(SNAPSHOT_SQL)).rows[0].snapshot as import('../schema/catalog.js').Snapshot;
+  } finally {
+    await client.query('ROLLBACK TO SAVEPOINT api_snapshot');
+  }
 }
 
 /**
@@ -149,15 +163,37 @@ export interface ApplyResult {
 /** A migration whose statements must run outside a transaction (CREATE INDEX CONCURRENTLY...). */
 export const NO_TRANSACTION = /^\s*--\s*(?:bauta|stopalava):no-transaction\b/m;
 
+/**
+ * How long a migration statement waits for a lock before failing (M2.6): a migration behind a
+ * long transaction fails fast instead of queueing every query on the table behind it.
+ * `MIGRATION_LOCK_TIMEOUT` in PostgreSQL's units (`10s`, `500ms`, `1min`; `0` waits forever);
+ * a migration can set its own with `SET LOCAL lock_timeout`.
+ */
+export function migrationLockTimeout(raw = process.env.MIGRATION_LOCK_TIMEOUT): string {
+  const v = (raw ?? '').trim() || '10s';
+  if (!/^\d{1,9}\s*(ms|s|min|h)?$/.test(v))
+    throw new MigrationError(`MIGRATION_LOCK_TIMEOUT must be a duration such as 10s, 500ms or 1min (got ${v})`);
+  return v;
+}
+
 export async function applyMigrations(
   pool: pg.Pool,
   sets: { source: 'core' | 'app'; files: (MigrationFile & { down?: string })[] }[],
-  opts: { dryRun?: boolean; appliedBy?: string; recordOnly?: Set<string> } = {},
+  opts: {
+    dryRun?: boolean;
+    appliedBy?: string;
+    recordOnly?: Set<string>;
+    lockTimeout?: string;
+    /** With dryRun: compare the API before and after (M6.1). */
+    apiSchemas?: string[];
+  } = {},
 ): Promise<ApplyResult> {
   const client = await pool.connect();
   const result: ApplyResult = { applied: [], wouldApply: [], unchanged: 0 };
   try {
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
+    const lockTimeout = opts.lockTimeout ?? migrationLockTimeout();
+    await client.query(`SELECT set_config('lock_timeout', $1, false)`, [lockTimeout]);
     // A dry run rolls back everything, including the one-time rename of a pre-Bauta database.
     await client.query('BEGIN');
     await client.query(RENAME_LEGACY);
@@ -175,6 +211,7 @@ export async function applyMigrations(
         r.checksum,
       ]),
     );
+    const apiBefore = opts.dryRun && opts.apiSchemas ? await snapshotHere(client) : undefined;
     for (const { source, files } of sets) {
       for (const m of [...files].sort((a, b) => (a.name < b.name ? -1 : 1))) {
         if (!NAME_RE.test(m.name))
@@ -233,7 +270,7 @@ export async function applyMigrations(
               await client.query(stmt);
             } catch (e) {
               throw new MigrationError(
-                `Migration ${key} failed at statement ${i + 1}: ${(e as Error).message}. Statements before it were applied (it runs outside a transaction): make them idempotent and run it again${/CONCURRENTLY/i.test(stmt) ? '; a failed CREATE INDEX CONCURRENTLY leaves an INVALID index to drop first' : ''}.`,
+                `Migration ${key} failed at statement ${i + 1}: ${(e as Error).message}. Statements before it were applied (it runs outside a transaction): make them idempotent and run it again${/CONCURRENTLY/i.test(stmt) ? '; a failed CREATE INDEX CONCURRENTLY leaves an INVALID index to drop first' : ''}${(e as { code?: string }).code === '55P03' ? ` (it waited ${lockTimeout} for a lock: MIGRATION_LOCK_TIMEOUT)` : ''}.`,
               );
             }
           }
@@ -255,7 +292,10 @@ export async function applyMigrations(
           }
         } catch (e) {
           await client.query('ROLLBACK').catch(() => {});
-          const hint = (e as { hint?: string }).hint;
+          const hint =
+            (e as { code?: string }).code === '55P03'
+              ? `it waited ${lockTimeout} for a lock another transaction holds (MIGRATION_LOCK_TIMEOUT): see Database → Locks, end or wait for that transaction, and run it again`
+              : (e as { hint?: string }).hint;
           const pos = (e as { position?: string }).position;
           const line = pos ? ` at line ${m.sql.slice(0, Number(pos)).split('\n').length}` : '';
           throw new MigrationError(
@@ -264,6 +304,10 @@ export async function applyMigrations(
         }
       }
     }
+    if (apiBefore) {
+      const { apiImpact } = await import('../schema/api-impact.js');
+      result.apiImpact = apiImpact(apiBefore, await snapshotHere(client), opts.apiSchemas);
+    }
     if (opts.dryRun) await client.query('ROLLBACK');
     return result;
   } catch (e) {
@@ -271,6 +315,7 @@ export async function applyMigrations(
     throw e;
   } finally {
     await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => {});
+    await client.query('RESET lock_timeout').catch(() => {});
     client.release();
   }
 }

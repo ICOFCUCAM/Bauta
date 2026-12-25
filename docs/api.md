@@ -13,6 +13,10 @@ Errors always have this shape:
 { "error": "machine_readable_code", "message": "Human readable message", "request_id": "…" }
 ```
 
+### Request validation
+
+Request bodies of the admin groups (Deployments, Organisation, Workflows, Webhooks, Project webhooks, Members, Access, Edge Functions, Backups, Settings) are checked against `/openapi.json` before the handler runs. Only the shape is checked: the types of fields, required fields and nested objects and lists. A body of the wrong shape gets `400` with the error `validation_failed` and a message naming the field, for example `Invalid request body: enabled must be boolean`. Extra fields are allowed, nothing is converted, and no defaults are filled in. Allowed values (enums, patterns, ranges) are still checked by each handler, which keeps its own error codes such as `invalid_expiry`. The check runs before sign-in is checked, so a request with no key and a body of the wrong shape gets `400` rather than `401`; it reveals nothing the public spec doesn't. Auth, REST, Storage and Realtime bodies are not validated this way.
+
 Every response carries an `X-Request-Id` header. Send your own `X-Request-Id` (8–128 characters from `A-Za-z0-9._-`) to correlate logs across services.
 
 Every response also carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the window resets), so clients can pace themselves. 429 responses include `Retry-After`.
@@ -56,17 +60,18 @@ Redirect targets must be on `SITE_URL` or listed in `AUTH_REDIRECT_URLS`; anythi
 
 ### The signed-in user
 
-| Method & path                              | Auth | Description                                                                                                                                                                                                                                                             |
-| ------------------------------------------ | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /user`                                | user | Current user, with `identities` and `factors`                                                                                                                                                                                                                           |
-| `PUT /user`                                | user | `{email?, phone?, password?, data?}`. A new email is confirmed at the new address when confirmation is on; a new phone always by SMS code (`type: phone_change`). A password change revokes all _other_ sessions. Anonymous users become permanent by setting an email. |
-| `POST /logout?scope=local\|global\|others` | user | Revoke this session, every session, or every other session                                                                                                                                                                                                              |
-| `GET /sessions`                            | user | Active sessions (`id`, `created_at`, `refreshed_at`, `user_agent`, `ip`, `aal`, `current`)                                                                                                                                                                              |
-| `DELETE /sessions/{id}`                    | user | Revoke one session                                                                                                                                                                                                                                                      |
-| `GET /devices`                             | user | Devices the user signed in from (`id`, `identified`, `first_seen_at`, `last_seen_at`, `ip`, `user_agent`, `sessions`, `current`)                                                                                                                                        |
-| `DELETE /devices/{id}`                     | user | Sign a device out: ends its sessions at once and forgets it                                                                                                                                                                                                             |
-| `DELETE /user/identities/{id}`             | user | Unlink an OAuth identity (one sign-in method must remain)                                                                                                                                                                                                               |
-| `GET /user/export`                         | user | Download what Bauta holds about you, as JSON; only with `AUTH_SELF_EXPORT=true`, once every `AUTH_SELF_EXPORT_INTERVAL_HOURS`                                                                                                                                           |     |
+| Method & path                               | Auth | Description                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /user`                                 | user | Current user, with `identities` and `factors`                                                                                                                                                                                                                                                             |
+| `PUT /user`                                 | user | `{email?, phone?, password?, data?}`. A new email is confirmed at the new address when confirmation is on; a new phone always by SMS code (`type: phone_change`). A password change revokes all _other_ sessions. Anonymous users become permanent by setting an email.                                   |
+| `POST /logout?scope=local\|global\|others`  | user | Revoke this session, every session, or every other session                                                                                                                                                                                                                                                |
+| `GET /sessions`                             | user | Active sessions (`id`, `created_at`, `refreshed_at`, `user_agent`, `ip`, `aal`, `current`)                                                                                                                                                                                                                |
+| `DELETE /sessions/{id}`                     | user | Revoke one session                                                                                                                                                                                                                                                                                        |
+| `GET /devices`                              | user | Devices the user signed in from (`id`, `identified`, `first_seen_at`, `last_seen_at`, `ip`, `user_agent`, `sessions`, `current`)                                                                                                                                                                          |
+| `DELETE /devices/{id}`                      | user | Sign a device out: ends its sessions at once and forgets it                                                                                                                                                                                                                                               |
+| `GET /user/identities/authorize?provider=…` | user | Link another OAuth provider to this account (supabase-js `linkIdentity`): with `skip_http_redirect=true` the answer is `{url}`, else a redirect. Only with `AUTH_MANUAL_LINKING=true`; needs `aal2` once the user has MFA. An identity already on another account is refused (`identity_already_exists`). |
+| `DELETE /user/identities/{id}`              | user | Unlink an OAuth identity (one sign-in method must remain)                                                                                                                                                                                                                                                 |
+| `GET /user/export`                          | user | Download what Bauta holds about you, as JSON; only with `AUTH_SELF_EXPORT=true`, once every `AUTH_SELF_EXPORT_INTERVAL_HOURS`                                                                                                                                                                             |     |
 
 **Devices and sign-in risk.** An app can send its own long-lived random identifier in the `X-Device-Id` header (8–200 printable characters, e.g. a UUID kept in local storage; with supabase-js, `createClient(url, key, { global: { headers: { 'X-Device-Id': id } } })`). Bauta stores only an HMAC of it. Without the header the device is told apart by its user agent. Access tokens carry `device_id` (the device's record id) and, on the sign-in that first recorded the device, `new_device: true`. A sign-in that must pass MFA first (`AUTH_SIGNIN_RISK_ACTION=mfa`) carries `step_up_required: true`: until the session is verified to `aal2` with `POST /factors/{id}/challenge` and `/verify`, its tokens are refused elsewhere with `403 mfa_step_up_required`, and only `/factors`, `GET /user` and `/logout` accept them. Admins: `GET /admin/users/{id}/devices` and `DELETE /admin/users/{id}/devices/{device_id}` (service key, audited). See [devices and sign-in risk](security.md#devices-and-sign-in-risk).
 
@@ -74,7 +79,7 @@ Redirect targets must be on `SITE_URL` or listed in `AUTH_REDIRECT_URLS`; anythi
 
 **Rate limits.** Per client IP, shared by every server: 150 token refreshes, 30 code or link verifications, 30 sign-ups and sign-ins, and 30 Web3 sign-ins per 5 minutes, and 30 anonymous sign-ins per hour (`AUTH_RATE_LIMIT_*`, 0 = off; Authentication → Settings → Rate limits). Over a limit the answer is `429` with `error: over_request_rate_limit`. Emails and text messages have their own limits (`AUTH_EMAIL_RATE_LIMIT`, `AUTH_SMS_RATE_LIMIT`).
 
-**Audit trail.** Sign-ups, sign-ins (`login`, with the provider), session refreshes (`token_refreshed`), account and password changes, password-reset requests, second factors verified or removed, providers unlinked, risky sign-ins (`risky_sign_in`, with the signals and outcome), devices signed out (`device_revoked`), sign-outs, and admins creating, inviting, banning, unbanning and deleting users are written to `auth.audit_log_entries` — the table and payload shape Supabase Auth uses (`actor_id`, `actor_username`, `action`, `log_type`, `traits`) — in the same transaction as the change. Failed sign-ins are security events in Sentinel instead. `GET /auth/v1/admin/audit` (service key, `users:read`) filters by `user_id`, `action`, `q`, `since` and `until`, and pages with the `x-next-cursor` header. Entries are kept 90 days (`AUTH_AUDIT_LOG_RETENTION_DAYS`); `AUTH_AUDIT_LOG=false` stops writing them.
+**Audit trail.** Sign-ups, sign-ins (`login`, with the provider), session refreshes (`token_refreshed`), account and password changes, password-reset requests, second factors verified or removed, providers unlinked, risky sign-ins (`risky_sign_in`, with the signals and outcome), devices signed out (`device_revoked`), sign-outs, and admins creating, inviting, banning, unbanning and deleting users are written to `auth.audit_log_entries` — the table and payload shape Supabase Auth uses (`actor_id`, `actor_username`, `action`, `log_type`, `traits`) — in the same transaction as the change. Failed sign-ins are security events in Sentinel instead. `GET /auth/v1/admin/audit` (service key, `users:read`) filters by `user_id`, `action`, `q`, `since` and `until`, and pages with the `x-next-cursor` header. Entries are kept 90 days (`AUTH_AUDIT_LOG_RETENTION_DAYS`); `AUTH_AUDIT_LOG=false` stops writing them. The trail is append-only and hash-chained: `GET /auth/v1/admin/audit/verify` (`security:read`) checks it ([how](security.md#auth-audit-trail)).
 
 ### Multi-factor authentication (TOTP)
 
@@ -85,6 +90,9 @@ Redirect targets must be on `SITE_URL` or listed in `AUTH_REDIRECT_URLS`; anythi
 | `GET /factors/aal`             | user | `{current_level, next_level, current_amr}`                                                                                                                                                    |
 | `POST /factors/{id}/challenge` | user | → `{id, expires_at}` (5 minutes)                                                                                                                                                              |
 | `POST /factors/{id}/verify`    | user | `{challenge_id, code}` → a new session at `aal2` (same session id)                                                                                                                            |
+| `POST /factors/recovery-codes` | user | → `{codes, created_at}`: 10 one-time recovery codes, shown only now; earlier codes stop working. Needs a verified factor and `aal2`.                                                          |
+| `GET /factors/recovery-codes`  | user | `{total, remaining, created_at}`                                                                                                                                                              |
+| `POST /factors/recovery`       | user | `{code}` → this session at `aal2` (amr `mfa/recovery`) and `recovery_codes_remaining`. Each code works once, and only while the user has a verified factor.                                   |
 | `DELETE /factors/{id}`         | user | Remove a factor (`aal2` required for verified factors)                                                                                                                                        |
 
 Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step that was already used is rejected (no replay), and a challenge dies after 5 wrong codes.
@@ -189,17 +197,19 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 
 **Headers**
 
-| Header                                      | Effect                                                               |
-| ------------------------------------------- | -------------------------------------------------------------------- |
-| `Prefer: return=representation`             | Return affected rows (default: no body)                              |
-| `Prefer: count=exact`                       | Total in `Content-Range: 0-19/240`                                   |
-| `Prefer: resolution=merge-duplicates`       | Upsert on the primary key, or `?on_conflict=col1,col2`               |
-| `Prefer: resolution=ignore-duplicates`      | `ON CONFLICT DO NOTHING`                                             |
-| `Accept: application/vnd.pgrst.object+json` | Return a single object. Responds 406 unless exactly one row matches. |
-| `Accept: text/csv`                          | Return rows as CSV (RFC 4180; a header row, objects as JSON)         |
-| `Range: 0-24`                               | Page like `offset=0&limit=25` (explicit `limit`/`offset` win)        |
-| `Accept-Profile: schema`                    | Read from another exposed schema (`API_SCHEMAS`)                     |
-| `Content-Profile: schema`                   | Write to (and call functions in) another exposed schema              |
+| Header                                      | Effect                                                                            |
+| ------------------------------------------- | --------------------------------------------------------------------------------- |
+| `Prefer: return=representation`             | Return affected rows (default: no body)                                           |
+| `Prefer: count=exact`                       | Total in `Content-Range: 0-19/240`                                                |
+| `Prefer: count=planned`                     | The planner's estimate of the total (no scan), from `EXPLAIN` of the same filters |
+| `Prefer: count=estimated`                   | Exact when the estimate is under 10,000 rows, the estimate otherwise              |
+| `Prefer: resolution=merge-duplicates`       | Upsert on the primary key, or `?on_conflict=col1,col2`                            |
+| `Prefer: resolution=ignore-duplicates`      | `ON CONFLICT DO NOTHING`                                                          |
+| `Accept: application/vnd.pgrst.object+json` | Return a single object. Responds 406 unless exactly one row matches.              |
+| `Accept: text/csv`                          | Return rows as CSV (RFC 4180; a header row, objects as JSON)                      |
+| `Range: 0-24`                               | Page like `offset=0&limit=25` (explicit `limit`/`offset` win)                     |
+| `Accept-Profile: schema`                    | Read from another exposed schema (`API_SCHEMAS`)                                  |
+| `Content-Profile: schema`                   | Write to (and call functions in) another exposed schema                           |
 
 **Errors** carry PostgREST's fields as well as Bauta's: `code` (the PostgreSQL SQLSTATE, such as `23505`, or PostgREST's code, such as `PGRST116` when `.single()` finds no row), `details`, `hint`, `message` and `error`. **Numbers**: `bigint` and `numeric` values come back as JSON numbers, as in PostgREST. Integers beyond 2^53 stay strings, so no digit is lost.
 
@@ -236,7 +246,7 @@ Filters apply before grouping. Aggregates can't be combined with `*` or embedded
 
 ### Pagination with Range
 
-`Range: 10-19` returns rows 10 to 19. With `Prefer: count=exact`, a page that isn't the whole result answers `206 Partial Content` with `Content-Range: 10-19/240`. A page starting past the end answers `416` with `Content-Range: */240`.
+`Range: 10-19` returns rows 10 to 19. With `Prefer: count=exact`, a page that isn't the whole result answers `206 Partial Content` with `Content-Range: 10-19/240`. A page starting past the end answers `416` with `Content-Range: */240` (only with an exact count: an estimate may be wrong). `HEAD` takes the same preference, and counts exactly when none is given.
 
 ### Data API settings
 
@@ -258,6 +268,37 @@ The response names the schema in `Content-Profile`. An unexposed schema answers 
 ### Generated types
 
 `GET /rest/v1/_types` (service key) returns TypeScript types for your schema (`Database`, `Tables<'name'>`, `TablesInsert`, `TablesUpdate`, `Enums`), or run `npm run gen:types -- src/database.types.ts`. Pass the type to the client: `createClient<Database>(url, key)`.
+
+For the other clients add `?lang=` (or `bauta types --lang <language>`). Each gives a row type per table and view, an insert type per table (columns with a default, or that accept null, may be left out) and the enums. JSON keys are the column names exactly; property names follow the language.
+
+| `lang`   | What you get                                                                  | Needs                            |
+| -------- | ----------------------------------------------------------------------------- | -------------------------------- |
+| `python` | `TypedDict` classes (`NotRequired` for insert-optional keys), `Literal` enums | Python 3.11 or later             |
+| `dart`   | Classes with `fromJson` / `toJson`, enhanced enums                            | Dart 3                           |
+| `swift`  | `Codable` structs with `CodingKeys`, `String` enums, an `AnyJSON` value       | Swift 5.9 or later               |
+| `kotlin` | `@Serializable` data classes and enums                                        | kotlinx.serialization            |
+| `csharp` | Records with `JsonPropertyName`, enums with a converter                       | .NET 8 (C# 11), System.Text.Json |
+
+Dates and times are strings, as the API sends them; `numeric` is a floating-point number. The generated files are checked against golden files in `test/golden/types/`, and CI compiles each with its client's toolchain.
+
+### OpenAPI for your tables
+
+`GET /rest/v1/` with `Accept: application/openapi+json` (service key) returns an OpenAPI 3.1 document for the tables, views and functions this project exposes, as PostgREST does. Tables get `get`, `post` (one row or a list; `on_conflict` for upserts), `patch` and `delete`; views get `get`; functions get `POST /rpc/<name>`. Each column is a filter parameter (`?title=eq.Milk`). Row schemas are under `components.schemas`: enums list their values, columns that accept null have `"null"` in their type, and insert bodies leave out columns with a default or that accept null. Without the header, `GET /rest/v1/` returns the plain listing as before. Integration tests check that the rows the API returns match the document.
+
+```sh
+curl -H "apikey: $SERVICE_KEY" -H "Accept: application/openapi+json" http://localhost:54321/rest/v1/ > database.openapi.json
+```
+
+### Deprecating a table, view or function
+
+Mark it in its comment with `@deprecated <date>`, optionally followed by `sunset=<date>` (when you plan to remove it) and `link=<https URL>` (where clients read how to move):
+
+```sql
+COMMENT ON TABLE public.old_things IS 'Use things instead.
+@deprecated 2026-12-01 sunset=2027-06-30 link=https://docs.example.com/migrate-things';
+```
+
+From the next schema reload every answer from it carries `Deprecation: @<unix time>` (RFC 9745), `Sunset: <HTTP date>` (RFC 8594) and `Link: <url>; rel="deprecation"`. Browsers may read these headers. In the OpenAPI document its operations get `"deprecated": true` and a description with the dates. Removing it is a breaking change: `bauta migration validate` fails on it unless you pass `--allow-breaking` ([CLI](cli.md)).
 
 ## GraphQL (`/graphql/v1`)
 
@@ -317,7 +358,8 @@ mutation {
   - on text also `like`, `ilike` and `startsWith`;
   - combined with `and`, `or` and `not`.
 - **Ordering:** `orderBy` with `AscNullsFirst` … `DescNullsLast`. Rows are always ordered by the primary key last, so pages are stable.
-- **Relationships:** foreign keys become fields. To-one relations are named after the referenced table; to-many relations are `<table>Collection`. To-one lookups are batched per request.
+- **Relationships:** foreign keys become fields. To-one relations are named after the referenced table; to-many relations are `<table>Collection`. To-one lookups are batched per request, and so are to-many relations over a one-column foreign key: all the parents in a page that ask for the same relation with the same arguments share one query (each parent still gets its own page of `first` rows), and `totalCount` is one grouped count.
+- **Read replicas:** with [read replicas](database.md#read-replicas) registered, queries are answered by a healthy replica (the answer's `x-bauta-served-by` says which); mutations always run on the primary.
 - **Global ids:** `nodeId` on rows with a primary key, and `node(nodeId:)` to fetch any of them.
 - **Types:** `bigint` and `numeric` are strings (`BigInt`, `BigFloat`), and JSON is a string, as in pg_graphql.
 - **Mutations are all or nothing:** a request runs in one transaction as the caller, and RLS applies to every table it touches. An error, or more rows affected than `atMost` (default 1), rolls back every mutation in the request.
@@ -375,6 +417,8 @@ Connect with `?apikey=<key>` and, for a signed-in user, `&access_token=<jwt>`.
 
 `event` is `INSERT`, `UPDATE`, `DELETE` or `*`, or pass `events: [...]` for several. Close code `4001` means the token is invalid or expired; reconnect with a fresh token.
 
+**Order and cost.** Each server delivers changes one at a time, in the order the database committed them, so an `UPDATE` never arrives before the `INSERT` it follows. Every server on the same database receives every change and delivers it to its own clients, so a client sees the same order whichever server it is connected to. Each change costs one RLS check per group of subscribers with the same claims (role, user and the rest of the token, apart from its times), not one per subscription; the row is read once for the group and each subscription's filter is applied to that read. `GET /admin/v1/realtime` reports `rlsChecks` and `changesQueued` (the longest wait seen on this server).
+
 **Quotas** (configurable, see [configuration.md](configuration.md#realtime)): connections per server, per IP and per signed-in user; channels and table subscriptions per connection. A refused connection gets `{"type":"error","code":"too_many_connections"}` and close code `4029`.
 
 **Slow clients:** when more than `REALTIME_MAX_BUFFER_BYTES` (4 MB) is waiting to be sent to one client, further messages to it are dropped; at twice that it is disconnected with close code `4008`. One slow consumer can't exhaust the server's memory; it reconnects and resubscribes.
@@ -406,6 +450,7 @@ Images are never enlarged. Results are cached on disk and served with an `ETag` 
 
 - **Accepted sources:** JPEG, PNG, GIF (first frame), WebP and AVIF, identified by their file signature. SVG, HEIC, TIFF and anything disguised as an image return `422` without ever reaching a decoder.
 - **Privacy:** EXIF and other metadata, **including GPS location**, is removed from every output. Photo orientation is applied first.
+- **Cache size:** rendered variants are cached on disk up to `IMAGE_CACHE_MAX_BYTES` in total (1 GB by default). A variant's time is refreshed when it is served, and when the cache grows past the limit the least recently used variants are removed until it is at 90%; a removed variant is rendered again from the original on its next request.
 - **Safety:** inputs larger than `IMAGE_MAX_INPUT_PIXELS` (decompression bombs) or `IMAGE_MAX_INPUT_BYTES` are refused. Decoding runs in separate worker processes, so a decoder crash can't take down the API; the worker is replaced automatically.
 - Deleting an object also deletes its cached variants. At most 25 variants are kept per image.
 
@@ -479,18 +524,19 @@ Events are queued inside the transaction that changed the row, so nothing is sen
 
 ## Edge Functions
 
-| Method & path                                                                 | Auth                                    | Description                                                                                                                                                                         |
-| ----------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ANY /functions/v1/{name}[/{path}]`                                           | key/user (unless `verify_jwt` is false) | Invoke. The response is streamed. 404 for unknown functions, 500 for uncaught errors, 502 if the process exits or crashes, 504 on timeout. `x-bauta-*` request headers are dropped. |
-| `GET /admin/v1/functions`                                                     | service                                 | List functions (and whether the Deno runtime is available)                                                                                                                          |
-| `GET /admin/v1/functions/{name}`                                              | service                                 | One function, with its source                                                                                                                                                       |
-| `PUT /admin/v1/functions/{name}`                                              | service                                 | Deploy `{source, verify_jwt?, timeout_ms?, memory_mb?, allowed_hosts?, service_key?, warm_instances?}`. 422 if the code doesn't build.                                              |
-| `DELETE /admin/v1/functions/{name}`                                           | service                                 | Delete                                                                                                                                                                              |
-| `GET /admin/v1/functions/{name}/logs?limit=`                                  | service                                 | Invocations with console output and outbound requests                                                                                                                               |
-| `GET\|POST /admin/v1/functions/{name}/schedules`                              | service                                 | List, or create `{name, cron, method?, body?, enabled?}` (400 for an invalid cron, 409 for a duplicate name)                                                                        |
-| `PATCH\|DELETE /admin/v1/function-schedules/{id}`                             | service                                 | Update or delete a schedule                                                                                                                                                         |
-| `POST /admin/v1/function-schedules/{id}/run`                                  | service                                 | Run now. Returns `{status, error?}`; the next run is unchanged.                                                                                                                     |
-| `GET /admin/v1/function-secrets` · `PUT …/{NAME} {value}` · `DELETE …/{NAME}` | service                                 | Manage secrets. Values are write-only.                                                                                                                                              |
+| Method & path                                                                                             | Auth                                    | Description                                                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANY /functions/v1/{name}[/{path}]`                                                                       | key/user (unless `verify_jwt` is false) | Invoke. The response is streamed. 404 for unknown functions, 500 for uncaught errors, 502 if the process exits or crashes, 504 on timeout. `x-bauta-*` request headers are dropped. |
+| `GET /admin/v1/functions`                                                                                 | service                                 | List functions (and whether the Deno runtime is available)                                                                                                                          |
+| `GET /admin/v1/functions/{name}`                                                                          | service                                 | One function, with its source                                                                                                                                                       |
+| `PUT /admin/v1/functions/{name}`                                                                          | service                                 | Deploy `{source, verify_jwt?, timeout_ms?, memory_mb?, allowed_hosts?, service_key?, warm_instances?}`. 422 if the code doesn't build.                                              |
+| `DELETE /admin/v1/functions/{name}`                                                                       | service                                 | Delete                                                                                                                                                                              |
+| `GET /admin/v1/functions/{name}/logs?limit=`                                                              | service                                 | Invocations with console output and outbound requests                                                                                                                               |
+| `GET\|POST /admin/v1/functions/{name}/schedules`                                                          | service                                 | List, or create `{name, cron, method?, body?, enabled?}` (400 for an invalid cron, 409 for a duplicate name)                                                                        |
+| `PATCH\|DELETE /admin/v1/function-schedules/{id}`                                                         | service                                 | Update or delete a schedule                                                                                                                                                         |
+| `POST /admin/v1/function-schedules/{id}/run`                                                              | service                                 | Run now. Returns `{status, error?}`; the next run is unchanged.                                                                                                                     |
+| `GET /admin/v1/function-secrets` · `PUT …/{NAME} {value}` · `DELETE …/{NAME}`                             | service                                 | Manage secrets. Values are write-only.                                                                                                                                              |
+| `GET /admin/v1/function-variables` · `PUT …/{NAME} {value, description?, functions?}` · `DELETE …/{NAME}` | service                                 | Plain (non-secret) variables. Values are stored and returned in clear.                                                                                                              |
 
 See [functions.md](functions.md) for the programming model and sandbox.
 
@@ -537,7 +583,7 @@ Owners and admins only (the service key, an owner or admin member, or a token be
 | Method & path               | Description                                                                                                                                                                                    |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /admin/v1/migrations`  | Applied migrations (core and app), with checksums (`project:read`)                                                                                                                             |
-| `POST /admin/v1/migrations` | `{migrations: [{name, sql}], dry_run?}`: apply pending app migrations, or check them in a rolled-back transaction (`sql:write`). An edited applied migration gives `409`, a failing one `422`. |
+| `POST /admin/v1/migrations` | `{migrations: [{name, sql}], dry_run?}`: apply pending app migrations, or check them in a rolled-back transaction (`sql:owner`). An edited applied migration gives `409`, a failing one `422`. |
 
 ## Access (`/admin/v1/me`, `/admin/v1/tokens`)
 

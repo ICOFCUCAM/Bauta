@@ -103,6 +103,9 @@ test('refused while files are on the local disk; then a second server behind Cad
   assert.equal(caddy.match(/reverse_proxy bauta:8000 10\.0\.0\.3:8000 \{/g)?.length, 2);
   assert.match(caddy, /lb_policy first/);
   assert.match(caddy, /lb_policy least_conn/);
+  // Caddy proves itself to both servers with the secret each one's bauta.env has.
+  assert.ok(first.TRUST_PROXY_SECRET && first.TRUST_PROXY_SECRET === second.TRUST_PROXY_SECRET);
+  assert.equal(caddy.split(`header_up X-Bauta-Proxy-Secret "${first.TRUST_PROXY_SECRET}"`).length, 3);
   assert.match(caddy, /health_uri \/health\/live/);
   assert.match(caddy, /fail_duration 30s/);
   assert.match(caddy, /@backups path \/admin\/v1\/backups \/admin\/v1\/backups\/\*/);

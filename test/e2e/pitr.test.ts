@@ -36,7 +36,12 @@ before(async () => {
     `SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = $1 AND NOT active`,
     [SLOT],
   );
-  s = await freshServer(DB, { PITR_ENABLED: 'true', PITR_SLOT: SLOT, PITR_BASE_SCHEDULE: '@yearly' });
+  s = await freshServer(DB, {
+    PITR_ENABLED: 'true',
+    PITR_SLOT: SLOT,
+    PITR_BASE_SCHEDULE: '@yearly',
+    PITR_DRILL_SCHEDULE: 'off',
+  });
   await s.ctx.db.query(`CREATE TABLE public.invoices (id serial PRIMARY KEY, total numeric NOT NULL)`);
   await s.app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(s.app.server.address() as { port: number }).port}`;
@@ -56,7 +61,7 @@ before(async () => {
 after(async () => {
   await browser?.close();
   await s?.close();
-  for (const k of ['PITR_ENABLED', 'PITR_SLOT', 'PITR_BASE_SCHEDULE']) delete process.env[k];
+  for (const k of ['PITR_ENABLED', 'PITR_SLOT', 'PITR_BASE_SCHEDULE', 'PITR_DRILL_SCHEDULE']) delete process.env[k];
   await admin(`SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = $1`, [
     SLOT,
   ]).catch(() => {});
@@ -112,6 +117,15 @@ test('point-in-time recovery in Studio: streaming, restore point, recovery, dril
   await page.waitForSelector('li:has(strong:text("Drill")) .badge:not(:has-text("running"))', { timeout: 180_000 });
   const drill = (await s.pitr.recoveries()).find((r) => r.kind === 'drill')!;
   assert.ok(['completed', 'skipped'].includes(drill.state), `${drill.state}: ${drill.error}`);
+  // Measured objectives (M2.4): the stream's lag, and the drill's time once one has passed.
+  await page.waitForSelector('#pitr-objectives');
+  const card = page.getByRole('region', { name: 'Measured recovery objectives' });
+  assert.match(await card.innerText(), /RPO on this host/);
+  if (drill.state === 'completed') {
+    await page.waitForSelector('section.card[aria-labelledby="pitr-objectives"] .stat:has-text("RTO, last drill")', {
+      timeout: 30_000,
+    });
+  }
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/pitr.png`, fullPage: true });
   for (const r of await s.pitr.recoveries()) if (r.directory) await rm(r.directory, { recursive: true, force: true });
 });

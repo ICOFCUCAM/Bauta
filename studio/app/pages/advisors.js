@@ -69,7 +69,15 @@ export async function advisorsPage(params) {
 /** @param {any} s */
 function suggestionCard(s) {
   const gain = s.measured
-    ? h('span', { class: ['badge', s.gain_percent >= 50 ? 'good' : ''] }, `✓ ${s.gain_percent}% lower planner cost`)
+    ? h(
+        'span',
+        {
+          class: ['badge', s.gain_percent >= 50 ? 'good' : ''],
+          title:
+            s.method === 'hypothetical' ? 'Measured with a hypothetical index (hypopg)' : 'Measured with a trial index',
+        },
+        `✓ ${s.gain_percent}% lower planner cost`,
+      )
     : h('span', { class: 'badge' }, '? Gain not measured');
   const share = s.queries.reduce((/** @type {number} */ t, /** @type {any} */ q) => t + (q.share_percent ?? 0), 0);
   return h(
@@ -143,8 +151,41 @@ function suggestionCard(s) {
 
 /** Measured index suggestions from the workload, and for one query. */
 async function indexesView() {
-  const r = await api.get('/admin/v1/advisors/indexes');
+  let r = await api.get('/admin/v1/advisors/indexes');
   const out = h('div', { class: 'index-results', 'aria-live': 'polite' });
+  const workload = h('div', { class: 'index-workload' });
+  // A GET never builds an index; without hypopg, measuring builds trial indexes, so it waits for a click.
+  const measureWorkload = async () => {
+    try {
+      r = await api.post('/admin/v1/advisors/indexes', { measure: true });
+      showWorkload();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const showWorkload = () =>
+    workload.replaceChildren(
+      ...(r.suggestions.length
+        ? [
+            r.measure === 'none' && api.can('sql:read')
+              ? h(
+                  'div',
+                  { class: 'row' },
+                  h(
+                    'p',
+                    { class: 'fine muted' },
+                    'Gains are not measured yet: hypopg is not installed, so measuring builds each index in a transaction that is rolled back. It locks writes to the table while it builds.',
+                  ),
+                  h('button', { onclick: measureWorkload }, 'Measure with trial indexes'),
+                )
+              : null,
+            ...r.suggestions.map(suggestionCard),
+          ]
+        : r.source === 'none'
+          ? []
+          : [empty('No index would help the current workload.')]),
+    );
+  showWorkload();
   const area = /** @type {HTMLTextAreaElement} */ (
     h('textarea', {
       class: 'code',
@@ -177,16 +218,12 @@ async function indexesView() {
     h(
       'p',
       { class: 'muted' },
-      'Bauta plans your slowest statements, finds full scans of tables filtered on columns, and tries each index inside a transaction that is rolled back to measure the planner cost with it. Nothing is changed until you apply it.',
+      'Bauta plans your slowest statements and finds full scans of tables filtered on columns. The planner cost with each index is measured with a hypothetical index (hypopg) when it is installed, or, when you ask, with a trial index in a transaction that is rolled back. Nothing is changed until you apply it.',
     ),
     r.source === 'none'
       ? h('p', { class: 'callout' }, r.skipped[0]?.reason)
       : h('p', { class: 'fine muted' }, `${r.analysed} statements analysed from pg_stat_statements.`),
-    r.suggestions.length
-      ? r.suggestions.map(suggestionCard)
-      : r.source === 'none'
-        ? null
-        : empty('No index would help the current workload.'),
+    workload,
     api.can('sql:read')
       ? h(
           'section',

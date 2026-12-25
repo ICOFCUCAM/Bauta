@@ -158,6 +158,7 @@
               <li><a href="#dependencies-are-locked">Dependencies are locked</a></li>
               <li><a href="#previews-and-tests">Previews and tests</a></li>
               <li><a href="#secrets">Secrets</a></li>
+              <li><a href="#variables">Variables</a></li>
               <li><a href="#versions-and-rollback">Versions and rollback</a></li>
               <li><a href="#observability">Observability</a></li>
               <li><a href="#current-limitations">Current limitations</a></li>
@@ -187,7 +188,7 @@
 <tr><td><code>cpu_ms</code></td><td><code>null</code></td><td>CPU time one invocation may use, 10 – 150000 ms. <code>null</code> uses <code>FUNCTIONS_CPU_MS</code> (default 2000). See <a href="#cpu-limits">CPU limits</a>.</td></tr>
 <tr><td><code>cpu_ms_per_minute</code></td><td><code>null</code></td><td>CPU time all of the function's invocations may use per minute on one server, 0 – 3600000 ms. <code>null</code> uses <code>FUNCTIONS_CPU_MS_PER_MINUTE</code> (default 0, no budget); <code>0</code> turns the budget off for this function.</td></tr>
 <tr><td><code>warm_instances</code></td><td><code>0</code></td><td>0 – 10 processes kept started and loaded while the function is in use. See <a href="#warm-instances">Warm instances</a>.</td></tr>
-<tr><td><code>service_key</code></td><td><code>false</code></td><td>Inject <code>BAUTA_SERVICE_ROLE_KEY</code>. It bypasses RLS, so enable it only for functions that need admin access.</td></tr>
+<tr><td><code>service_key</code></td><td><code>false</code></td><td>Inject <code>BAUTA_SERVICE_ROLE_KEY</code>. It bypasses RLS, so enable it only for functions that need admin access. Deploying or changing such a function needs <code>functions:privileged</code> (owners and admins).</td></tr>
 </tbody>
 </table></div>
 <p>Dependencies come from <code>npm:</code> and <code>jsr:</code> specifiers or the allowed registries (<code>FUNCTIONS_IMPORT_HOSTS</code>: jsr.io, deno.land, esm.sh and cdn.jsdelivr.net by default). They're <strong>downloaded at deploy time</strong>, and a deploy fails if the code doesn't parse or a dependency can't be fetched.</p>
@@ -202,6 +203,7 @@
 <tr><td><code>BAUTA_ANON_KEY</code></td><td>The anon key</td></tr>
 <tr><td><code>BAUTA_SERVICE_ROLE_KEY</code></td><td>Only when <code>service_key</code> is enabled</td></tr>
 <tr><td>Your secrets</td><td>Set them in Studio or with <code>PUT /admin/v1/function-secrets/NAME {&quot;value&quot;: &quot;…&quot;}</code>. They're encrypted at rest and never shown again.</td></tr>
+<tr><td>Your variables</td><td>Plain configuration: <code>PUT /admin/v1/function-variables/NAME {&quot;value&quot;: &quot;…&quot;}</code>. Stored and shown in clear (see below).</td></tr>
 </tbody>
 </table></div>
 <h2 id="warm-instances">Warm instances</h2>
@@ -244,6 +246,9 @@
 <li>Each run is a <code>POST</code> (or the <code>method</code> you set) with <code>body</code> as JSON and an <code>x-bauta-schedule: &lt;name&gt;</code> header. The platform sets that header and strips it from outside requests, so a function can trust it. Scheduled runs don't need an API key, even when <code>verify_jwt</code> is on.</li>
 <li><strong>One server runs each job.</strong> When you run several Bauta servers, each due run is claimed in the database (<code>FOR UPDATE SKIP LOCKED</code>), so exactly one of them runs it. Runs missed while every server was down happen once at start-up, not once per missed slot.</li>
 <li>Each run appears in the function's logs, marked as scheduled. The schedule shows its last status and next run time. <strong>Run now</strong> triggers it immediately, and schedules can be paused.</li>
+<li><strong>Retries.</strong> A run that fails (status 400 or above, or an error) is tried again when the schedule has <code>max_retries</code> (0–10, default 0): after <code>retry_backoff_sec</code> (default 30), then twice as long each time, up to a day. Every attempt of one occurrence gets the same <code>idempotency-key: &lt;schedule id&gt;:&lt;scheduled time&gt;</code> header, and <code>x-bauta-attempt: &lt;n&gt;</code>, so a function can skip work an earlier attempt finished. When the next occurrence comes due, it replaces a retry still waiting. Each run records its attempt and whether it was scheduled, a retry or run by hand.</li>
+<li>A run cut short by its server stopping is not run again; the next occurrence runs as usual. See <a href="#delivery-guarantees">Delivery guarantees</a>.</li>
+<li>Every schedule on the project (SQL cron, functions, workflows and Bauta's own) is in one list: <code>GET /admin/v1/schedules</code>, and <strong>Database → Cron → Every schedule</strong> in Studio.</li>
 <li>Set <code>FUNCTIONS_SCHEDULER_ENABLED=false</code> on servers that shouldn't run schedules.</li>
 </ul>
 <h2 id="security-model">Security model</h2>
@@ -263,6 +268,16 @@
 </table></div>
 <p>The test suite deploys a function that tries 15 of these escapes and requires every one to fail (<code>test/integration/functions.test.ts</code>).</p>
 <p><strong>Limits:</strong> CPU time per invocation (see <a href="#cpu-limits">CPU limits</a>), at most 50 outbound requests and 20 MB of outbound traffic (request and response bodies together) per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and <code>FUNCTIONS_MAX_CONCURRENCY</code> (default 8) simultaneous invocations per server, with excess requests queued.</p>
+<h3 id="os-sandbox">OS sandbox</h3>
+<p>Deno's permissions are one wall. Bauta puts a second one around each function process, so a flaw in Deno would not give a function the server:</p>
+<ul>
+<li><strong>bubblewrap.</strong> Each process gets its own mount, PID, IPC, UTS, cgroup and user namespaces. Its file system holds <code>/usr</code>, the Deno binary, the module cache, the harness and its own source file, all read-only, and an empty <code>/tmp</code>. The server's files, other functions' code, <code>/etc</code> and the server's processes are not there, and <code>/proc</code> shows only the sandbox's own processes. The network namespace is shared because the process reaches Bauta's egress gateway on <code>127.0.0.1</code>; Deno's <code>--allow-net</code> limits it to that address.</li>
+<li><strong>Another user.</strong> When the server runs as root, functions run as <code>FUNCTIONS_SANDBOX_UID</code> (default <code>65534</code>, nobody) with no capabilities. Otherwise they keep the server's user outside their namespace (uid 65534 inside it): the server's files are still out of reach, because they are not in the sandbox.</li>
+<li><strong>Limits:</strong> at most <code>FUNCTIONS_MAX_OPEN_FILES</code> open files (256), files up to <code>FUNCTIONS_MAX_FILE_SIZE_MB</code> (16), no core dumps. Memory is limited by the V8 heap (the function's <code>memory_mb</code>), CPU by <a href="#cpu-limits">CPU limits</a>. The number of processes and memory outside the V8 heap are not limited (that needs cgroups).</li>
+</ul>
+<p><code>FUNCTIONS_SANDBOX</code> chooses: <code>auto</code> (default) uses bubblewrap when it works here, <code>bubblewrap</code> requires it (functions are unavailable if it does not work), <code>off</code> uses Deno's permissions only. At start, Bauta runs Deno in the sandbox once to check; the result is in <code>GET /admin/v1/functions</code> (<code>sandbox</code>) and in the log. When functions run without it, the posture audit says so (<code>functions-unsandboxed</code>, high in production).</p>
+<p>The Docker image includes bubblewrap. It needs user namespaces, which some hosts and container settings refuse (for example a seccomp or AppArmor profile, or <code>kernel.apparmor_restrict_unprivileged_userns=1</code> on Ubuntu 24.04 hosts). Check <code>sandbox.active</code> after deploying; the <code>reason</code> says what failed.</p>
+<p><code>test/integration/function-sandbox.test.ts</code> runs a shell in exactly the sandbox a function gets, so it tests this wall by itself: it cannot read the repository, other functions' code or <code>/etc</code>, cannot see the server's process, cannot write outside <code>/tmp</code>, and has the limits above. It also checks that a real function's process runs as the sandbox user.</p>
 <h2 id="outbound-policy">Outbound policy</h2>
 <p>Each function has an explicit outbound policy (<code>egress</code>), set on deploy, shown and edited in Studio under the function's <strong>Settings</strong>, shown in the functions list, and recorded with every version, so a rollback restores it:</p>
 <div class="doc-table" tabindex="0"><table>
@@ -281,9 +296,11 @@
 <h2 id="cpu-limits">CPU limits</h2>
 <p><code>timeout_ms</code> limits how long a request may take. <code>cpu_ms</code> limits how much processor time it may use, so a function that spins in a loop is stopped long before its timeout, and can't hold a CPU core for the whole of it.</p>
 <ul>
-<li><strong>Per invocation.</strong> The function's process is measured every 50 ms (user and system time of all its threads, from <code>/proc/&lt;pid&gt;/stat</code>). Counting starts when the request is handed to the function, so loading the code doesn't count (that is bounded by <code>timeout_ms</code>). A run that goes over <code>cpu_ms</code> (by default <code>FUNCTIONS_CPU_MS</code>, 2000 ms) is killed: the caller gets <code>546</code> with <code>{&quot;code&quot;: &quot;function_cpu_limit&quot;, &quot;message&quot;: &quot;CPU time limit exceeded: used 2010 ms of 2000 ms&quot;}</code>, or the stream is cut off if the response had started. A WebSocket's process counts for the whole connection.</li>
-<li><strong>Per function per minute (optional).</strong> With <code>cpu_ms_per_minute</code> (or <code>FUNCTIONS_CPU_MS_PER_MINUTE</code>) set, the CPU time of all the function's invocations is added up in one-minute windows. When it goes over, the runs in progress are stopped with <code>546</code> (&quot;CPU budget exceeded&quot;), and new calls get <code>429 function_cpu_quota_exceeded</code> with <code>Retry-After</code> until the minute is over. Each server counts its own usage, so with several servers the budget applies on each.</li>
-<li><strong>What you see.</strong> Every invocation is logged with its <code>cpu_ms</code>. The function's page in Studio shows the CPU time of each invocation, total and 95th-percentile CPU time, a CPU chart, how many runs were stopped at the limit, and the CPU used in the current minute against the budget. <code>GET /admin/v1/functions/&lt;name&gt;/stats</code> returns the same totals (<code>cpu_ms</code>, <code>p95_cpu_ms</code>, <code>cpu_limited</code>), and <code>GET /admin/v1/functions/&lt;name&gt;</code> returns <code>effective_cpu_ms</code>, <code>effective_cpu_ms_per_minute</code> and <code>cpu_used_this_minute_ms</code>. Each stopped run raises a Sentinel <code>function_cpu_limit</code> event with the function, the limit and the CPU time used.</li>
+<li><p><strong>Per invocation.</strong> The function's process is measured every 50 ms (user and system time of all its threads, from <code>/proc/&lt;pid&gt;/stat</code>). Counting starts when the request is handed to the function, so loading the code doesn't count (that is bounded by <code>timeout_ms</code>). A run that goes over <code>cpu_ms</code> (by default <code>FUNCTIONS_CPU_MS</code>, 2000 ms) is killed: the caller gets <code>546</code> with <code>{&quot;code&quot;: &quot;function_cpu_limit&quot;, &quot;message&quot;: &quot;CPU time limit exceeded: used 2010 ms of 2000 ms&quot;}</code>, or the stream is cut off if the response had started. A WebSocket's process counts for the whole connection.</p></li>
+<li><p><strong>Per function per minute (optional).</strong> With <code>cpu_ms_per_minute</code> (or <code>FUNCTIONS_CPU_MS_PER_MINUTE</code>) set, the CPU time of all the function's invocations is added up in one-minute windows. When it goes over, the runs in progress are stopped with <code>546</code> (&quot;CPU budget exceeded&quot;), and new calls get <code>429 function_cpu_quota_exceeded</code> with <code>Retry-After</code> until the minute is over. Each server counts its own usage, so with several servers the budget applies on each.</p></li>
+<li><p><strong>What you see.</strong> Every invocation is logged with its <code>cpu_ms</code>. The function's page in Studio shows the CPU time of each invocation, total and 95th-percentile CPU time, a CPU chart, how many runs were stopped at the limit, and the CPU used in the current minute against the budget. <code>GET /admin/v1/functions/&lt;name&gt;/stats</code> returns the same totals (<code>cpu_ms</code>, <code>p95_cpu_ms</code>, <code>cpu_limited</code>), and <code>GET /admin/v1/functions/&lt;name&gt;</code> returns <code>effective_cpu_ms</code>, <code>effective_cpu_ms_per_minute</code> and <code>cpu_used_this_minute_ms</code>. Each stopped run raises a Sentinel <code>function_cpu_limit</code> event with the function, the limit and the CPU time used.</p></li>
+<li><p><strong>Memory.</strong> Each invocation also records <code>memory_kb</code>, the peak resident memory of the function's processes, read with the CPU time (every 50 ms and at the end, so a shorter spike can be missed). Stats return <code>avg_memory_kb</code> and <code>max_memory_kb</code>, and the series a <code>max_memory_kb</code> per step; <code>memory_mb</code> remains the limit.</p></li>
+<li><p><strong>Cold and warm.</strong> Stats split durations by whether the run started its process (<code>p95_cold_ms</code>, <code>avg_cold_ms</code>) or used a <a href="#warm-instances">warm instance</a> (<code>p95_warm_ms</code>, <code>avg_warm_ms</code>); Studio shows both.</p></li>
 </ul>
 <p>CPU time is read from <code>/proc</code>, so it is measured and enforced on Linux, which is what the Docker image and every supported deployment run. On other systems (such as a macOS development machine) <code>cpu_ms</code> is recorded as empty and only <code>timeout_ms</code> applies.</p>
 <h2 id="dependencies-are-locked">Dependencies are locked</h2>
@@ -295,7 +312,10 @@
 <li><strong>Promote:</strong> <code>POST …/previews/&lt;id&gt;/promote</code> runs the saved tests against the preview first and refuses (<code>409 tests_failed</code>, with the results) if any fail; <code>skip_tests: true</code> skips them. Promotion is a normal deploy, so it becomes a new version.</li>
 </ul>
 <h2 id="secrets">Secrets</h2>
+<p>They are sealed with <code>FUNCTION_SECRETS_KEY</code> when it is set (<code>bauta deploy init</code> generates one), and otherwise with a key derived from <code>BAUTA_JWT_SECRET</code>. With a key of their own, the JWT secret (which the CLI and every token signer hold) can't open them, and a JWT secret rotation leaves them alone. To switch an existing server, set <code>FUNCTION_SECRETS_KEY</code> and restart: every value, earlier versions included, is re-sealed with it at start. To change the key, put the old one in <code>FUNCTION_SECRETS_KEY_PREVIOUS</code> and the new one in <code>FUNCTION_SECRETS_KEY</code>, restart, then remove the old one. A value that opens with no key is left as it is and logged; set it again. Keep the key with your backups' keys: a restored database's function secrets need it.</p>
 <p>Secrets are encrypted at rest and never returned. Each has a description, a version (earlier values are kept, encrypted, so a rotation can be undone with <code>POST /admin/v1/function-secrets/&lt;name&gt;/rollback {version}</code>), an optional list of the functions that may see it (<code>functions: [&quot;payments&quot;]</code>; others read it as unset), and when it was last given to an invocation.</p>
+<h2 id="variables">Variables</h2>
+<p>For configuration that is not secret, such as a region, a feature flag or a public URL, use a plain variable: Functions → <strong>Variables</strong>, or <code>GET /admin/v1/function-variables</code>, <code>PUT /admin/v1/function-variables/&lt;NAME&gt; {&quot;value&quot;, &quot;description&quot;?, &quot;functions&quot;?}</code> and <code>DELETE …/&lt;NAME&gt;</code> (service key). Unlike secrets, values are stored in clear and returned by the API, so anyone who can manage functions can read them; never put a key or a password in one. Names follow the same rules as secrets (<code>A-Z</code>, <code>0-9</code>, <code>_</code>; <code>BAUTA_</code> and <code>DENO_</code> are reserved), and a name is either a secret or a variable, never both (<code>409 name_taken</code>). <code>functions: [&quot;checkout&quot;]</code> limits a variable to those functions; the others read it as unset. A change reaches the next invocation; warm instances with the old value are replaced.</p>
 <h2 id="versions-and-rollback">Versions and rollback</h2>
 <p>Every deploy, from the API, the CLI or Studio, is kept with its source and settings (the newest 50 per function). The database records them itself, so no deploy path can skip it.</p>
 <ul>
@@ -331,7 +351,7 @@
 <thead><tr><th>Step</th><th>Does</th></tr></thead>
 <tbody>
 <tr><td><code>function</code></td><td>Calls an Edge Function with the service role and the context as its JSON body; its JSON reply is the step's output</td></tr>
-<tr><td><code>sql</code></td><td>Runs a statement as the database owner (30-second limit), with the context as <code>$1</code>; adding one needs <code>sql:write</code></td></tr>
+<tr><td><code>sql</code></td><td>Runs a statement as the database owner (30-second limit), with the context as <code>$1</code>; adding one needs <code>sql:owner</code></td></tr>
 <tr><td><code>http</code></td><td>POSTs the context to an address outside the server's own network (checked when it connects, too)</td></tr>
 <tr><td><code>queue</code></td><td>Sends the context as a message to a queue</td></tr>
 </tbody>
@@ -352,6 +372,21 @@
   &quot;max_attempts&quot;: 3
 }</code></pre>
 <p>A step that fails ends the attempt; the run is tried again after 10, 20, 40… seconds, from the step that failed (steps that succeeded don't run twice), until <code>max_attempts</code>. A failed run can be tried again from Studio or <code>POST /admin/v1/workflows/runs/&lt;id&gt;/retry</code>. Any number of servers can run workflows: runs are claimed with a lease, and a run whose server stopped is picked up when the lease ends. Reading workflows needs <code>functions:read</code>, changing and running them <code>functions:write</code>. Finished runs are kept as long as logs (<code>LOG_RETENTION_DAYS</code>).</p>
+<h3 id="delivery-guarantees">Delivery guarantees</h3>
+<p>What each part of Bauta promises when something fails or a server stops in the middle:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>What</th><th>Guarantee</th><th>Repeats carry</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Database webhooks</td><td>At least once</td><td><code>x-bauta-idempotency-key: &lt;webhook id&gt;:&lt;delivery id&gt;</code></td><td>Retried with backoff up to <code>max_attempts</code>, then <code>dead</code>; can be replayed. See <a href="/docs/api">api.md</a>.</td></tr>
+<tr><td>Warehouse replication</td><td>At least once</td><td><code>x-bauta-idempotency-key</code> per batch</td><td>Batches in commit order; see <a href="/docs/integrations">integrations.md</a>.</td></tr>
+<tr><td>Workflow steps</td><td>At least once per step</td><td><code>x-bauta-idempotency-key</code> (HTTP steps), <code>idempotency-key</code> (function steps): <code>&lt;run id&gt;:&lt;step name&gt;</code>; <code>run.attempt</code> in the context</td><td>A run is tried again from the failed step; steps that succeeded are not run again. A run whose server stopped is taken over when its lease runs out. SQL steps are one transaction each.</td></tr>
+<tr><td>Queue messages (pgmq)</td><td>At least once</td><td><code>msg_id</code> and <code>read_ct</code></td><td>A message comes back when its visibility timeout runs out. With a dead-letter setting it moves aside after <code>max_reads</code>. See <a href="/docs/database#dead-letter-queues">database.md</a>.</td></tr>
+<tr><td>Scheduled functions</td><td>At most once per attempt; retried on failure with <code>max_retries</code></td><td><code>idempotency-key: &lt;schedule id&gt;:&lt;scheduled time&gt;</code>, <code>x-bauta-attempt</code></td><td>One server claims each occurrence. A run cut short by its server stopping is not retried.</td></tr>
+<tr><td>SQL cron</td><td>At most once per attempt; retried on failure with <code>max_retries</code></td><td><code>bauta.cron_idempotency_key</code>, <code>bauta.cron_attempt</code> settings</td><td>Each attempt is one transaction: it commits whole or not at all. A run cut short by its server stopping is rolled back and not retried.</td></tr>
+<tr><td>Realtime (Broadcast, Presence, database changes)</td><td>At most once</td><td>—</td><td>A client that is disconnected misses messages sent meanwhile. Read the table again after reconnecting.</td></tr>
+</tbody>
+</table></div>
+<p>&quot;At least once&quot; means a receiver can see the same thing twice. Use the key to recognise a repeat, for example a unique index on it in the table the receiver writes to.</p>
           </div>
         </article>
       </div>

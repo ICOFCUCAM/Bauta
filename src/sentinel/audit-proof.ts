@@ -85,6 +85,27 @@ export class AuditSigner {
       signature: sign(null, Buffer.from(DOMAIN + JSON.stringify(proof)), this.key).toString('base64url'),
     };
   }
+
+  /** Sign an audit anchor (src/sentinel/audit-anchor.ts), under its own domain string. */
+  signAnchor(doc: object): string {
+    return sign(null, Buffer.from(ANCHOR_DOMAIN + JSON.stringify(doc)), this.key).toString('base64url');
+  }
+}
+
+const ANCHOR_DOMAIN = 'bauta-audit-anchor-v1\n';
+
+/** Check an anchor's signature against a raw Ed25519 public key (base64url, as `publicKey`). */
+export function verifyAnchorSignature(doc: object, signature: string, publicKey: string): boolean {
+  try {
+    return verify(
+      null,
+      Buffer.from(ANCHOR_DOMAIN + JSON.stringify(doc)),
+      publicKeyFromRaw(publicKey),
+      Buffer.from(signature, 'base64url'),
+    );
+  } catch {
+    return false;
+  }
 }
 
 export const keyIdOf = (publicKey: string) =>

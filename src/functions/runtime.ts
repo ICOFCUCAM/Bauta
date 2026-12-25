@@ -1,7 +1,8 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { Sandbox, type SandboxConfig } from './sandbox.js';
 import http from 'node:http';
 import https from 'node:https';
 import { createRequire } from 'node:module';
@@ -65,6 +66,8 @@ export interface InvokeOutcome {
   logs: { level: string; msg: string; at: number }[];
   egress: { url: string; status?: number; error?: string }[];
   error?: string;
+  /** The stack of the error the function threw, when it threw one (error tracking). */
+  stack?: string;
   durationMs: number;
   /** Response body bytes streamed. */
   bytes: number;
@@ -72,6 +75,8 @@ export interface InvokeOutcome {
   warm: boolean;
   /** CPU time the process used serving the request (null where it can't be measured). */
   cpuMs: number | null;
+  /** Peak resident memory of the function's processes while serving the request, in KB (M3.5). */
+  memoryKb?: number | null;
 }
 
 export interface InvokeResponse {
@@ -193,11 +198,20 @@ export class FunctionRuntime {
       /** Stop keeping a function warm after this long without calls. */
       warmIdleMs: number;
       apiBase: () => string;
+      sandbox?: SandboxConfig;
     },
   ) {
     this.deno = findDeno();
     this.codeDir = path.resolve(opts.dir, 'code');
     this.denoDir = path.resolve(opts.dir, 'deno');
+    this.sandbox = new Sandbox(
+      opts.sandbox ?? { mode: 'off', uid: null, gid: null, maxOpenFiles: 256, maxFileSizeMb: 16 },
+    );
+  }
+
+  /** What a sandboxed process may see, read-only, besides its own file. */
+  private get sandboxBinds() {
+    return [this.denoDir, path.dirname(harnessPath())];
   }
 
   /** Function processes running now (warm instances and requests in progress). */
@@ -206,8 +220,12 @@ export class FunctionRuntime {
   }
 
   get available() {
-    return this.deno !== null;
+    return this.deno !== null && !this.sandboxRefused;
   }
+
+  /** The OS sandbox (M2.8): whether function processes run in it, and why not. */
+  readonly sandbox: Sandbox;
+  private sandboxRefused = false;
 
   /** Empty working directory for invocations (defence in depth; reads are denied anyway). */
   private get sandboxCwd() {
@@ -218,6 +236,18 @@ export class FunctionRuntime {
     await mkdir(this.sandboxCwd, { recursive: true });
     await mkdir(this.codeDir, { recursive: true });
     await mkdir(this.denoDir, { recursive: true });
+    if (this.deno) {
+      try {
+        const st = await this.sandbox.probe(this.deno, [...this.sandboxBinds, this.codeDir]);
+        if (st.active) this.ctx.log.info({ sandbox: st }, 'functions run in the bubblewrap sandbox');
+        else if (st.mode !== 'off')
+          this.ctx.log.warn({ reason: st.reason }, 'functions run without the OS sandbox (Deno permissions only)');
+      } catch (e) {
+        // FUNCTIONS_SANDBOX=bubblewrap and it doesn't work here: no function runs unsandboxed.
+        this.sandboxRefused = true;
+        this.ctx.log.error({ err: e }, 'functions are unavailable');
+      }
+    }
     this.gateway = http.createServer((req, res) => void this.handleEgress(req, res));
     await new Promise<void>((resolve) => this.gateway!.listen(0, '127.0.0.1', () => resolve()));
     this.gatewayPort = (this.gateway.address() as { port: number }).port;
@@ -433,6 +463,7 @@ export class FunctionRuntime {
       this.release();
       outcome.durationMs = Math.round(performance.now() - started);
       outcome.cpuMs = inst.cpuMs;
+      outcome.memoryKb = inst.memPeakKb || null;
       if (inst.cpuExceeded) outcome.error ??= this.cpuError(fn, inst);
       if (!headSettled) {
         failStatus = inst.cpuExceeded ? CPU_LIMIT_STATUS : timedOut ? 504 : 502;
@@ -526,17 +557,19 @@ export class FunctionRuntime {
             body.once('drain', () => inst.resume());
           }
         } else if (kind === 'E' && headSettled && !ended) {
-          const e = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string } | undefined;
+          const e = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string; stack?: string } | undefined;
           outcome.logs = Array.isArray(e?.logs) ? e.logs : [];
           if (e?.error) outcome.error = e.error;
+          if (typeof e?.stack === 'string') outcome.stack = e.stack;
           ended = true;
           body.end();
           this.meterCpu(inst); // the last reading, before the process is gone
           inst.kill(); // it exits by itself; this just guarantees nothing lingers
         } else if (kind === 'X' && !headSettled) {
-          const x = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string } | undefined;
+          const x = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string; stack?: string } | undefined;
           outcome.logs = Array.isArray(x?.logs) ? x.logs : [];
           outcome.error = String(x?.error ?? 'Function failed');
+          if (typeof x?.stack === 'string') outcome.stack = x.stack;
           headSettled = true;
           failStatus = 500;
           resolveHead(null);
@@ -616,11 +649,16 @@ export class FunctionRuntime {
 
   private spawn(fn: FunctionRow, env: Record<string, string>, key: string): Instance {
     const file = this.fileFor(fn);
+    // The lockfile recorded and verified at deploy, frozen: without it, Deno would resolve each
+    // import against whatever versions the shared cache has, so another function's deploy could
+    // change the version this one runs (or leave it unable to start).
+    const lock = `${file}.lock`;
+    const hasLock = existsSync(lock);
     const args = [
       'run',
       '--no-prompt',
       '--no-config',
-      '--no-lock',
+      ...(hasLock ? [`--lock=${lock}`, '--frozen'] : ['--no-lock']),
       '--cached-only',
       `--allow-net=127.0.0.1:${this.gatewayPort}`,
       `--allow-read=${file}`,
@@ -631,7 +669,21 @@ export class FunctionRuntime {
       harnessPath(),
     ];
     const childEnv = { DENO_DIR: this.denoDir, NO_COLOR: '1', DENO_NO_UPDATE_CHECK: '1', ...env };
-    const inst = new Instance(this.deno!, args, childEnv, this.sandboxCwd, fn, key);
+    let cmd = this.deno!;
+    let argv = args;
+    if (this.sandbox.state.active) {
+      // The sandbox user reads the code file when the server runs as root and switches user.
+      if (this.sandbox.switchesUser) {
+        chmodSync(file, 0o644);
+        if (hasLock) chmodSync(lock, 0o644);
+      }
+      ({ cmd, args: argv } = this.sandbox.wrap(this.deno!, args, [
+        ...this.sandboxBinds,
+        file,
+        ...(hasLock ? [lock] : []),
+      ]));
+    }
+    const inst = new Instance(cmd, argv, childEnv, this.sandboxCwd, fn, key);
     this.instances.add(inst);
     this.active.set(inst.token, inst.inv);
     void inst.exited.then(() => {
@@ -809,6 +861,15 @@ export class FunctionRuntime {
     // Calls to this Bauta API are routed locally; everything else must be a public host.
     const apiBase = new URL(this.opts.apiBase());
     const toSelf = url.origin === new URL(this.ctx.cfg.auth.externalUrl).origin;
+    // The management API and MCP are never reachable from a function: with the service key a
+    // function could otherwise act as the project's owner (members, keys, settings, SQL).
+    if (toSelf && managementPath(url.pathname))
+      return this.blocked(
+        inv,
+        record,
+        `functions can't call this project's management API (${url.pathname.slice(0, 80)}); use the data APIs`,
+        deny,
+      );
     if (!toSelf) {
       const allow = inv.fn.allowed_hosts;
       // Without allowed_hosts, FUNCTIONS_DEFAULT_OUTBOUND decides: none (the production default) or any public host.
@@ -838,7 +899,7 @@ export class FunctionRuntime {
       }
     }
 
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = Object.create(null);
     try {
       for (const [k, v] of JSON.parse(String(req.headers['x-egress-headers'] ?? '[]')) as [string, string][]) {
         if (!HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;
@@ -973,6 +1034,8 @@ class Instance {
   dead = false;
   /** CPU time used since the request was sent, and the most it may use. */
   cpuMs = 0;
+  /** The most resident memory seen at a reading during this request, in KB (0 when not measured). */
+  memPeakKb = 0;
   cpuLimit = Infinity;
   cpuExceeded?: 'invocation' | 'minute';
   /** Process CPU time (ms) at the last reading; undefined until metering starts. */
@@ -1054,7 +1117,8 @@ class Instance {
   /** Start counting CPU time against `limitMs` (when the request is handed to the function). */
   startMetering(limitMs: number) {
     this.cpuLimit = limitMs;
-    const now = processCpuMs(this.child.pid);
+    this.memPeakKb = treeRssKb(this.child.pid);
+    const now = treeCpuMs(this.child.pid);
     if (now === null) return;
     this.cpuBase = this.cpuSeen = now;
   }
@@ -1062,11 +1126,14 @@ class Instance {
   /** Take a reading: the CPU time used since the last one, or null when not metered (or gone). */
   readCpu(): number | null {
     if (this.cpuSeen === undefined || this.dead) return null;
-    const now = processCpuMs(this.child.pid);
+    const now = treeCpuMs(this.child.pid);
     if (now === null || now < this.cpuSeen) return null;
     const delta = now - this.cpuSeen;
     this.cpuSeen = now;
     this.cpuMs = now - this.cpuBase;
+    // Memory is read with CPU (every CPU_SAMPLE_MS, and once more as the request ends), so a spike
+    // shorter than that can be missed; the figure is the peak of those readings.
+    this.memPeakKb = Math.max(this.memPeakKb, treeRssKb(this.child.pid));
     return delta;
   }
 
@@ -1127,6 +1194,61 @@ function processCpuMs(pid: number | undefined): number | null {
   }
 }
 
+/**
+ * CPU time of a process and everything it started, in ms. In the sandbox, Deno runs under
+ * bubblewrap (two levels down), so the process the runtime started isn't the one using the CPU.
+ */
+function treeCpuMs(pid: number | undefined): number | null {
+  const own = processCpuMs(pid);
+  if (own === null || !pid) return own;
+  let total = own;
+  for (const k of treePids(pid).slice(1)) total += processCpuMs(k) ?? 0;
+  return total;
+}
+
+/** Resident memory of a process and everything it started, in KB (0 where it can't be read). */
+function treeRssKb(pid: number | undefined): number {
+  if (!pid) return 0;
+  let kb = 0;
+  for (const p of treePids(pid)) {
+    try {
+      kb += Number(/^VmRSS:\s+(\d+)\s+kB/m.exec(readFileSync(`/proc/${p}/status`, 'utf8'))?.[1] ?? 0);
+    } catch {
+      /* gone */
+    }
+  }
+  return kb;
+}
+
+/** A process and its descendants (the process first). */
+function treePids(pid: number): number[] {
+  const seen = new Set([pid]);
+  const queue = [pid];
+  while (queue.length) {
+    const p = queue.shift()!;
+    let tids: string[] = [];
+    try {
+      tids = readdirSync(`/proc/${p}/task`);
+    } catch {
+      continue;
+    }
+    for (const t of tids) {
+      let kids: number[] = [];
+      try {
+        kids = readFileSync(`/proc/${p}/task/${t}/children`, 'utf8').trim().split(/\s+/).filter(Boolean).map(Number);
+      } catch {
+        /* gone, or no children file on this kernel */
+      }
+      for (const k of kids) {
+        if (seen.has(k)) continue;
+        seen.add(k);
+        queue.push(k);
+      }
+    }
+  }
+  return [...seen];
+}
+
 function stripAnsi(s: string) {
   return s.replace(/\x1b\[[0-9;]*m/g, '');
 }
@@ -1185,4 +1307,16 @@ function lockContents(text: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Paths of the management plane (admin API, MCP), however a function spells them. */
+export function managementPath(pathname: string): boolean {
+  let p = pathname;
+  try {
+    p = decodeURIComponent(pathname);
+  } catch {
+    return true; // malformed escapes: refuse rather than guess
+  }
+  p = p.toLowerCase().replace(/\/+/g, '/');
+  return /^\/(admin|mcp)(\/|$)/.test(p);
 }

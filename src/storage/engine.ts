@@ -38,8 +38,27 @@ export interface ObjectRow {
   version: number;
   retain_until: Date | null;
   legal_hold: boolean;
+  /** pending: not virus-scanned yet (owner-only); infected: a rescan found malware (service key only). */
+  scan_status?: 'pending' | 'infected' | null;
+  scan_note?: string | null;
   created_at: Date;
   updated_at: Date;
+}
+
+/**
+ * May this caller read the object's contents? A file waiting for its virus scan is its owner's
+ * (and the service key's) only; one a rescan found infected, the service key's only.
+ */
+export function assertScanned(o: Pick<ObjectRow, 'owner' | 'scan_status'>, claims: Claims | undefined) {
+  if (!o.scan_status || claims?.role === 'service_role') return;
+  if (o.scan_status === 'pending' && claims?.sub && claims.sub === o.owner) return;
+  throw new ApiError(
+    423,
+    o.scan_status === 'infected'
+      ? 'This file is withheld: a virus scan found malware in it'
+      : 'This file is waiting for a virus scan: only its owner can read it until then',
+    o.scan_status === 'infected' ? 'malware_detected' : 'scan_pending',
+  );
 }
 
 export interface BucketRow {
@@ -233,6 +252,8 @@ export class StorageEngine {
     })();
     let encryption: string | null = null;
     let quarantined = false;
+    /** Why the virus scan couldn't run, when the file is kept anyway (stored as pending). */
+    let pending: string | null = null;
     /** Move a refused file into quarantine (`put` stores it there); a failure leaves it refused. */
     const toQuarantine = async (e: unknown, put: () => Promise<void>) => {
       if (!keep || !(e instanceof UploadRejected) || !quarantinable(e)) return;
@@ -253,21 +274,23 @@ export class StorageEngine {
         // The whole file is in memory: get the verdict before writing anything.
         const s = scan;
         scan = null;
-        await s?.finish().catch(async (e) => {
-          await toQuarantine(e, () => this.store.put(QUARANTINE_BUCKET, id, body, mime));
-          throw e;
-        });
+        pending =
+          (await s?.finish().catch(async (e) => {
+            await toQuarantine(e, () => this.store.put(QUARANTINE_BUCKET, id, body, mime));
+            throw e;
+          })) || null;
         await this.store.put(b.id, id, body, mime);
       } else {
         await this.store.putStream(b.id, id, stored, encryption ? 'application/octet-stream' : mime);
         if (scan) {
           const s = scan;
           scan = null;
-          await s.finish().catch(async (e) => {
-            await toQuarantine(e, () => this.store.copy(b.id, id, QUARANTINE_BUCKET, id));
-            await this.store.delete(b.id, id).catch(() => {});
-            throw e;
-          });
+          pending =
+            (await s.finish().catch(async (e) => {
+              await toQuarantine(e, () => this.store.copy(b.id, id, QUARANTINE_BUCKET, id));
+              await this.store.delete(b.id, id).catch(() => {});
+              throw e;
+            })) || null;
         }
       }
     } catch (e) {
@@ -280,7 +303,7 @@ export class StorageEngine {
         );
       throw e;
     }
-    return { size, sha256: sha.digest('hex'), md5: md5.digest('hex'), encryption };
+    return { size, sha256: sha.digest('hex'), md5: md5.digest('hex'), encryption, pending };
   }
 
   async write(input: WriteInput): Promise<ObjectRow> {
@@ -357,12 +380,15 @@ export class StorageEngine {
           input.cacheControl ?? null,
           c.encryption,
           id,
+          c.pending ? 'pending' : null,
+          c.pending,
         ];
         if (existing) {
           replaced = existing;
           const r = await q.query<ObjectRow>(
             `UPDATE storage.objects SET id = $9, size = $3, mime_type = $4, sha256 = $5, md5 = $6, cache_control = $7,
-                    encryption = $8, version = version + 1, updated_at = now()
+                    encryption = $8, scan_status = $10, scan_note = $11, scan_checked_at = NULL,
+                    version = version + 1, updated_at = now()
               WHERE bucket_id = $1 AND name = $2 RETURNING *`,
             values,
           );
@@ -370,12 +396,13 @@ export class StorageEngine {
           return r.rows[0];
         }
         const ownerCol = input.owner !== undefined ? ', owner' : '';
-        const ownerVal = input.owner !== undefined ? ', $10' : '';
+        const ownerVal = input.owner !== undefined ? ', $12' : '';
         if (input.owner !== undefined) values.push(input.owner);
         return (
           await q.query<ObjectRow>(
-            `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256, md5, cache_control, encryption, id${ownerCol})
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${ownerVal}) RETURNING *`,
+            `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256, md5, cache_control, encryption, id,
+                                          scan_status, scan_note${ownerCol})
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${ownerVal}) RETURNING *`,
             values,
           )
         ).rows[0];
@@ -424,6 +451,35 @@ export class StorageEngine {
    * Delete objects as `claims` (RLS decides). `bypassGovernance` lets a service-role caller remove
    * objects under governance retention (never compliance or legal holds).
    */
+  /**
+   * Delete a previous version for good (M6.9): its row, then its stored file. Locks follow
+   * versions, so a legal hold or a retention date refuses it in the database (423); governance
+   * retention can be bypassed by a server-side caller. Returns the deleted row, or null.
+   */
+  async deleteVersion(id: string, opts: { bypassGovernance?: boolean } = {}): Promise<ObjectRow | null> {
+    let row: ObjectRow | undefined;
+    try {
+      const q = await this.db.pool.connect();
+      try {
+        await q.query('BEGIN');
+        if (opts.bypassGovernance) await q.query(`SELECT set_config('storage.bypass_governance', 'on', true)`);
+        row = (await q.query<ObjectRow>(`DELETE FROM storage.object_versions WHERE id = $1 RETURNING *`, [id])).rows[0];
+        await q.query('COMMIT');
+      } catch (e) {
+        await q.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        q.release();
+      }
+    } catch (e) {
+      storageError(e);
+    }
+    if (!row) return null;
+    await this.store.delete(row.bucket_id, row.id);
+    await this.emit({ bucket: await this.bucket(row.bucket_id), name: row.name, deleted: row.id });
+    return row;
+  }
+
   async remove(
     claims: Claims,
     bucket: string,
@@ -593,12 +649,16 @@ export class StorageEngine {
           source.cache_control,
           source.encryption,
           id,
+          // A copy of a file that isn't scanned yet (or is infected) is in the same state.
+          source.scan_status ?? null,
+          source.scan_note ?? null,
         ];
         if (existing) {
           replaced = existing;
           const r = await q.query<ObjectRow>(
             `UPDATE storage.objects SET id = $9, size = $3, mime_type = $4, sha256 = $5, md5 = $6, cache_control = $7,
-                    encryption = $8, version = version + 1, updated_at = now() WHERE bucket_id = $1 AND name = $2 RETURNING *`,
+                    encryption = $8, scan_status = $10, scan_note = $11, scan_checked_at = NULL,
+                    version = version + 1, updated_at = now() WHERE bucket_id = $1 AND name = $2 RETURNING *`,
             v,
           );
           if (!r.rows[0]) throw new ApiError(403, 'Not allowed to overwrite the destination', 'forbidden');
@@ -606,8 +666,9 @@ export class StorageEngine {
         }
         return (
           await q.query<ObjectRow>(
-            `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256, md5, cache_control, encryption, id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+            `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256, md5, cache_control, encryption, id,
+                                          scan_status, scan_note)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
             v,
           )
         ).rows[0];
@@ -623,6 +684,60 @@ export class StorageEngine {
     const kept = old ? await this.retire(tb, old.id) : false;
     await this.emit({ bucket: tb, name: dst, added: row.id, deleted: old && !kept ? old.id : undefined });
     return row;
+  }
+
+  /**
+   * Scan again files stored while the virus scan couldn't run (pending). Each server takes a few
+   * that nobody checked in the last 10 minutes; clean ones become readable, infected ones are
+   * withheld from everyone but the service key and reported to Sentinel. Returns how many it checked.
+   */
+  async rescanPending(limit = 5): Promise<{ checked: number; clean: number; infected: number }> {
+    const out = { checked: 0, clean: 0, infected: 0 };
+    const inspector = this.inspector;
+    if (!inspector?.cfg.clamav) return out;
+    const { rows } = await this.db.query<ObjectRow>(
+      `UPDATE storage.objects SET scan_checked_at = now()
+        WHERE id IN (SELECT id FROM storage.objects
+                      WHERE scan_status = 'pending' AND size <= $2
+                        AND (scan_checked_at IS NULL OR scan_checked_at < now() - interval '10 minutes')
+                      ORDER BY scan_checked_at NULLS FIRST LIMIT $1 FOR UPDATE SKIP LOCKED)
+        RETURNING *`,
+      [limit, inspector.cfg.clamavMaxBytes],
+    );
+    for (const o of rows) {
+      const body = await this.open(o).catch(() => null);
+      if (!body) continue;
+      const r = await inspector.rescan(body as AsyncIterable<Buffer>, Number(o.size));
+      out.checked++;
+      if (r.clean) {
+        out.clean++;
+        await this.db.query(
+          `UPDATE storage.objects SET scan_status = NULL, scan_note = NULL WHERE id = $1 AND scan_status = 'pending'`,
+          [o.id],
+        );
+      } else if (r.signature) {
+        out.infected++;
+        await this.db.query(`UPDATE storage.objects SET scan_status = 'infected', scan_note = $2 WHERE id = $1`, [
+          o.id,
+          `ClamAV found ${r.signature}`,
+        ]);
+        inspector.report(
+          { bucket: o.bucket_id, name: o.name, mime: o.mime_type },
+          {
+            kind: 'malware_detected',
+            severity: 5,
+            reason: `ClamAV found ${r.signature} (rescan)`,
+            signature: r.signature,
+          },
+        );
+      } else {
+        await this.db.query(`UPDATE storage.objects SET scan_note = $2 WHERE id = $1`, [
+          o.id,
+          r.error ?? 'scan failed',
+        ]);
+      }
+    }
+    return out;
   }
 
   /** The plaintext of a stored file (or of a byte range of it, inclusive). */

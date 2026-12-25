@@ -1,4 +1,4 @@
-import { authAudit } from './audit-trail.js';
+import { authAudit, writeAuthAudit } from './audit-trail.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
@@ -268,8 +268,45 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/auth/v1/authorize', async (req, reply) => {
     const q = req.query as Record<string, string>;
     const p = provider(q.provider);
+    if (p.def.oauth1) return authorizeOAuth1(p, q, safeRedirect(cfg.auth, q.redirect_to), reply);
+    return reply.redirect(await authorizeUrl(q, null), 302);
+  });
+
+  /**
+   * Manual linking (supabase.auth.linkIdentity): a signed-in user adds another provider to their own
+   * account. The answer is the provider's URL (`{url}`, or a redirect without skip_http_redirect);
+   * when the browser comes back, the identity is linked to this user and a session is issued.
+   */
+  app.get('/auth/v1/user/identities/authorize', async (req, reply) => {
+    if (!cfg.auth.manualLinking)
+      throw new ApiError(404, 'Manual linking is turned off (AUTH_MANUAL_LINKING)', 'manual_linking_disabled');
+    const c = await requireUser(ctx, req);
+    if (c.is_anonymous === true)
+      throw new ApiError(
+        422,
+        'Anonymous users become permanent by setting an email first',
+        'anonymous_provider_disabled',
+      );
+    // Once the user has MFA, adding a way in needs the second factor, as adding a factor does.
+    const factors = await db.query(
+      `SELECT 1 FROM auth.mfa_factors WHERE user_id = $1 AND status = 'verified' LIMIT 1`,
+      [c.sub],
+    );
+    if (factors.rowCount && c.aal !== 'aal2')
+      throw new ApiError(403, 'This action requires an MFA-verified session (aal2)', 'insufficient_aal');
+    await ctx.auth.risk?.sensitive(req, c, 'identity_link');
+    const q = req.query as Record<string, string>;
+    if (provider(q.provider).def.oauth1)
+      throw new ApiError(422, 'This provider can only sign in, not be linked', 'provider_not_linkable');
+    const url = await authorizeUrl(q, c.sub);
+    if (q.skip_http_redirect === 'true') return { url };
+    return reply.redirect(url, 302);
+  });
+
+  /** The provider's authorization URL for an OAuth 2 / OIDC flow, remembered in auth.flow_state. */
+  async function authorizeUrl(q: Record<string, string>, linkUserId: string | null): Promise<string> {
+    const p = provider(q.provider);
     const redirectTo = safeRedirect(cfg.auth, q.redirect_to);
-    if (p.def.oauth1) return authorizeOAuth1(p, q, redirectTo, reply);
     let challenge: string | null = null;
     let method: 's256' | 'plain' | null = null;
     if (q.code_challenge) {
@@ -281,9 +318,10 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
     const nonce = isOidc(p.def) ? b64url(randomBytes(24)) : null; // bound into the signed ID token
     const { authorize } = await endpoints(p);
     const { rows } = await db.query(
-      `INSERT INTO auth.flow_state (provider, provider_verifier, redirect_to, code_challenge, code_challenge_method, nonce, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7)) RETURNING id`,
-      [p.name, verifier, redirectTo, challenge, method, nonce, FLOW_TTL_SEC],
+      `INSERT INTO auth.flow_state (provider, provider_verifier, redirect_to, code_challenge, code_challenge_method, nonce,
+                                    link_user_id, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8)) RETURNING id`,
+      [p.name, verifier, redirectTo, challenge, method, nonce, linkUserId, FLOW_TTL_SEC],
     );
     const url = new URL(authorize);
     const scopes = typeof q.scopes === 'string' ? q.scopes.replace(/[^\w:./ -]/g, '').slice(0, 500) : '';
@@ -306,8 +344,8 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       ),
     }).toString();
     if (!url.searchParams.get(scopeParam)) url.searchParams.delete(scopeParam);
-    return reply.redirect(url.toString(), 302);
-  });
+    return url.toString();
+  }
 
   /**
    * OAuth 1.0a sign-in (the deprecated Twitter one): get a request token, remember its secret with
@@ -473,7 +511,9 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!profile.id || profile.id === 'undefined')
       throw new ApiError(502, 'The provider returned no user id', 'oauth_failed');
 
-    const user = await tx((c) => upsertOAuthUser(c, p.name, profile));
+    const user = flow.link_user_id
+      ? await tx((c) => linkIdentity(c, flow.link_user_id, p.name, profile, req))
+      : await tx((c) => upsertOAuthUser(c, p.name, profile));
     if (isBanned(user)) return fail('user_banned', 'User is banned');
 
     if (flow.code_challenge) {
@@ -572,6 +612,49 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
    */
   const upsertOAuthUser = (c: pg.PoolClient, providerName: string, profile: Profile) =>
     upsertExternalUser(ctx, c, providerName, profile);
+
+  /**
+   * Manual linking: add the provider's identity to the user who started the flow. An identity that
+   * already belongs to another account is refused (it is that account's way in), never moved.
+   */
+  async function linkIdentity(
+    c: pg.PoolClient,
+    userId: string,
+    providerName: string,
+    profile: Profile,
+    req: FastifyRequest,
+  ): Promise<UserRow> {
+    const user = await findUserById(c, userId);
+    if (!user) throw new ApiError(404, 'User not found', 'user_not_found');
+    const owner = await c.query(
+      `SELECT user_id FROM auth.identities WHERE provider = $1 AND provider_id = $2 FOR UPDATE`,
+      [providerName, profile.id],
+    );
+    const identityData = { ...profile.raw, email: profile.email, email_verified: profile.emailVerified };
+    if (owner.rowCount) {
+      if (owner.rows[0].user_id !== userId)
+        throw new ApiError(422, 'This identity is already linked to another account', 'identity_already_exists');
+      await c.query(
+        `UPDATE auth.identities SET identity_data = $3, email = $4, last_sign_in_at = now() WHERE provider = $1 AND provider_id = $2`,
+        [providerName, profile.id, identityData, profile.email],
+      );
+      return user;
+    }
+    await c.query(
+      `INSERT INTO auth.identities (user_id, provider, provider_id, email, identity_data, last_sign_in_at)
+       VALUES ($1, $2, $3, $4, $5, now())`,
+      [userId, providerName, profile.id, profile.email, identityData],
+    );
+    await writeAuthAudit(c, cfg, req, {
+      action: 'identity_linked',
+      logType: 'account',
+      actorId: userId,
+      actorUsername: user.email ?? user.phone ?? '',
+      traits: { provider: providerName },
+    });
+    ctx.auth.notices.send(user, 'identity_linked', { provider: providerLabel(providerName) });
+    return user;
+  }
 
   // Step 3 (PKCE): the app exchanges the code plus its verifier for a session.
   ctx.auth.grants.set('pkce', async (req, body) => {

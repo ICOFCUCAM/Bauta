@@ -17,7 +17,13 @@ let anon: string;
 let service: string;
 
 before(async () => {
-  s = await freshServer(DB, { AUTH_EMAIL_CONFIRM: 'false', AUTH_EMAIL_RATE_LIMIT: '0' });
+  // The HTTP hook test's endpoint listens on 127.0.0.1: allow private addresses here (the refusal
+  // itself is covered in test/unit/auth-hooks.test.ts).
+  s = await freshServer(DB, {
+    AUTH_EMAIL_CONFIRM: 'false',
+    AUTH_EMAIL_RATE_LIMIT: '0',
+    WEBHOOK_ALLOW_PRIVATE_NETWORKS: 'true',
+  });
   anon = await s.ctx.jwt.anonKey;
   service = await s.ctx.jwt.serviceKey;
 });

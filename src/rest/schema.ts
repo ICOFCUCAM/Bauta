@@ -13,6 +13,44 @@ export interface Table {
   kind: 'table' | 'view';
   columns: Map<string, Column>;
   primaryKey: string[];
+  /** From `@deprecated` in the comment (D-12). */
+  deprecation?: Deprecation;
+}
+
+/**
+ * A deprecation marker in a table's, view's or function's comment (owner decision D-12):
+ * `@deprecated 2026-12-01 sunset=2027-06-30 link=https://example.com/migrate`. The first date is
+ * when it was deprecated; sunset and link are optional.
+ */
+export interface Deprecation {
+  since: Date;
+  sunset?: Date;
+  link?: string;
+}
+
+export function parseDeprecation(comment: string | null | undefined): Deprecation | undefined {
+  const m = /@deprecated\s+(\d{4}-\d{2}-\d{2})([^\n]*)/.exec(comment ?? '');
+  if (!m) return undefined;
+  const since = new Date(`${m[1]}T00:00:00Z`);
+  if (Number.isNaN(since.getTime())) return undefined;
+  const sunsetText = /\bsunset=(\d{4}-\d{2}-\d{2})\b/.exec(m[2])?.[1];
+  const sunset = sunsetText ? new Date(`${sunsetText}T00:00:00Z`) : undefined;
+  const link = /\blink=(https:\/\/[^\s<>"]+)/.exec(m[2])?.[1];
+  return {
+    since,
+    ...(sunset && !Number.isNaN(sunset.getTime()) ? { sunset } : {}),
+    ...(link ? { link } : {}),
+  };
+}
+
+/** Deprecation (RFC 9745), Sunset (RFC 8594) and Link rel="deprecation" headers. */
+export function deprecationHeaders(d: Deprecation | undefined): Record<string, string> {
+  if (!d) return {};
+  return {
+    deprecation: `@${Math.floor(d.since.getTime() / 1000)}`,
+    ...(d.sunset ? { sunset: d.sunset.toUTCString() } : {}),
+    ...(d.link ? { link: `<${d.link}>; rel="deprecation"; type="text/html"` } : {}),
+  };
 }
 
 /** A foreign key between two exposed relations, used for resource embedding. */
@@ -30,6 +68,7 @@ export interface Fn {
   args: { name: string; type: string }[];
   returnsSet: boolean;
   returnType: string;
+  deprecation?: Deprecation;
 }
 
 /**
@@ -53,6 +92,11 @@ export class SchemaCache {
   version = 0;
   private loadedAt = 0;
   private loading?: Promise<void>;
+  /** A digest of the exposed schemas' definitions when last loaded (see fingerprint()). */
+  private fingerprintAtLoad?: string;
+  private watchTimer?: NodeJS.Timeout;
+  /** Called when a load finds the schema changed: the server tells the others (coordination). */
+  onChange?: () => void;
 
   constructor(
     private db: Database,
@@ -99,16 +143,70 @@ export class SchemaCache {
   async load(): Promise<void> {
     if (this.loading) return this.loading;
     const others = [...this.profiles.values(), ...this.studio.values()].filter((c) => c !== this);
-    this.loading = Promise.all([this.doLoad(), ...others.map((c) => c.load())])
-      .then(() => undefined)
+    this.loading = Promise.all([this.fingerprint(), this.doLoad(), ...others.map((c) => c.load())])
+      .then(([fp]) => {
+        const changed = this.fingerprintAtLoad !== undefined && fp !== this.fingerprintAtLoad;
+        this.fingerprintAtLoad = fp;
+        if (changed) this.onChange?.();
+      })
       .finally(() => (this.loading = undefined));
     return this.loading;
+  }
+
+  /**
+   * A digest of what the cache reads in the exposed schemas: relations, columns, constraints,
+   * functions and enum labels. Cheap enough to check every few seconds.
+   */
+  async fingerprint(): Promise<string> {
+    const { rows } = await this.db.query<{ fp: string }>(
+      `WITH ns AS (SELECT oid FROM pg_namespace WHERE nspname = ANY($1))
+       SELECT md5(coalesce(string_agg(x, ',' ORDER BY x), '')) AS fp FROM (
+         SELECT concat_ws(':', c.oid, c.relname, c.relkind, c.relrowsecurity) AS x
+           FROM pg_class c WHERE c.relnamespace IN (SELECT oid FROM ns)
+         UNION ALL
+         SELECT concat_ws(':', a.attrelid, a.attnum, a.attname, a.atttypid, a.atttypmod, a.attnotnull, a.atthasdef, a.attgenerated)
+           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+          WHERE c.relnamespace IN (SELECT oid FROM ns) AND a.attnum > 0 AND NOT a.attisdropped
+         UNION ALL
+         SELECT concat_ws(':', k.oid, k.conname, k.contype, k.conkey::text, k.confrelid, k.confkey::text)
+           FROM pg_constraint k WHERE k.connamespace IN (SELECT oid FROM ns)
+         UNION ALL
+         SELECT concat_ws(':', p.oid, p.proname, p.proargtypes::text, p.prorettype, p.provolatile, p.proretset)
+           FROM pg_proc p WHERE p.pronamespace IN (SELECT oid FROM ns)
+         UNION ALL
+         SELECT concat_ws(':', e.oid, e.enumlabel, e.enumsortorder) FROM pg_enum e
+           JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typnamespace IN (SELECT oid FROM ns)
+       ) parts`,
+      [this.exposedNames],
+    );
+    return rows[0].fp;
+  }
+
+  /** Reload when the schema changed since the last load (DDL from psql, a migration, another server). */
+  async reloadIfChanged(): Promise<boolean> {
+    if (this.loading) return false;
+    const fp = await this.fingerprint();
+    if (fp === this.fingerprintAtLoad) return false;
+    await this.load();
+    return true;
+  }
+
+  /** Check for schema changes every `intervalMs` until stopWatching(). */
+  watch(intervalMs: number, onError: (e: unknown) => void) {
+    this.stopWatching();
+    this.watchTimer = setInterval(() => void this.reloadIfChanged().catch(onError), intervalMs);
+    this.watchTimer.unref();
+  }
+
+  stopWatching() {
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    this.watchTimer = undefined;
   }
 
   private async doLoad() {
     const tables = new Map<string, Table>();
     const rels = await this.db.query(
-      `SELECT n.nspname AS schema, c.relname AS name, c.relkind
+      `SELECT n.nspname AS schema, c.relname AS name, c.relkind, obj_description(c.oid, 'pg_class') AS comment
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = ANY($1) AND c.relkind IN ('r','p','v','m')`,
       [this.exposed],
@@ -120,6 +218,7 @@ export class SchemaCache {
         kind: r.relkind === 'r' || r.relkind === 'p' ? 'table' : 'view',
         columns: new Map(),
         primaryKey: [],
+        ...(parseDeprecation(r.comment) ? { deprecation: parseDeprecation(r.comment) } : {}),
       });
     }
     const cols = await this.db.query(
@@ -183,7 +282,8 @@ export class SchemaCache {
               coalesce(p.proargnames, ARRAY[]::text[]) AS arg_names,
               coalesce(p.proargmodes::text[], ARRAY[]::text[]) AS arg_modes,
               coalesce((SELECT array_agg(format_type(t, NULL) ORDER BY o)
-                          FROM unnest(p.proargtypes) WITH ORDINALITY AS u(t, o)), ARRAY[]::text[]) AS arg_types
+                          FROM unnest(p.proargtypes) WITH ORDINALITY AS u(t, o)), ARRAY[]::text[]) AS arg_types,
+              obj_description(p.oid, 'pg_proc') AS comment
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = ANY($1) AND p.prokind = 'f'`,
       [this.exposed],
@@ -199,6 +299,7 @@ export class SchemaCache {
         returnsSet: f.returns_set,
         returnType: f.return_type,
         args: (f.arg_types as string[]).map((type, i) => ({ name: inputNames[i] ?? `$${i + 1}`, type })),
+        ...(parseDeprecation(f.comment) ? { deprecation: parseDeprecation(f.comment) } : {}),
       });
     }
 

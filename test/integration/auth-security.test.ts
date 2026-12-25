@@ -49,6 +49,8 @@ before(async () => {
   extUrl = `http://127.0.0.1:${(ext.address() as AddressInfo).port}`;
 
   s = await freshServer('bauta_test_auth_security', {
+    // The hooks below are served on 127.0.0.1; a real deployment refuses private addresses.
+    WEBHOOK_ALLOW_PRIVATE_NETWORKS: 'true',
     AUTH_THIRD_PARTY_ISSUERS: JSON.stringify([
       { issuer: 'https://idp.example.com', jwks_url: `${extUrl}/jwks`, audience: 'bauta-app' },
     ]),

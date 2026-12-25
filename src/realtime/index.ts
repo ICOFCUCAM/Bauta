@@ -27,6 +27,15 @@ interface Subscription {
   filter: Record<string, string>;
 }
 
+/**
+ * Subscribers whose claims are the same see the same rows under RLS. exp and iat differ between
+ * tokens of one session without changing who the user is, so they are left out of the key.
+ */
+function groupKey(claims: Claims): string {
+  const { exp: _exp, iat: _iat, ...rest } = claims as Record<string, unknown>;
+  return JSON.stringify(rest, Object.keys(rest).sort());
+}
+
 interface Conn extends ChannelConn {
   subs: Map<string, Subscription>;
   /** The underlying socket (ws is a Phoenix facade for Supabase clients). */
@@ -150,11 +159,13 @@ export class Realtime {
     client.on('notification', (n) => {
       if (!n.payload) return;
       if (n.channel === 'bauta_broadcast') return this.channels.onNotify(n.payload);
+      let change: Change;
       try {
-        void this.dispatch(JSON.parse(n.payload));
+        change = JSON.parse(n.payload);
       } catch {
-        /* ignore malformed */
+        return; // malformed
       }
+      this.enqueue(change);
     });
     if (this.stopped) {
       await client.end().catch(() => {});
@@ -237,11 +248,39 @@ export class Realtime {
     return ok;
   }
 
+  /**
+   * Changes are delivered one at a time, in the order the database sent them (commit order), so a
+   * client never sees an UPDATE before the INSERT it follows (M6.11). Each change costs one query
+   * per group of subscribers with the same claims (see dispatch), not one per subscription.
+   */
+  private queue: Promise<void> = Promise.resolve();
+  private queued = 0;
+
+  private enqueue(change: Change) {
+    this.queued++;
+    realtimeStats.changesQueued = Math.max(realtimeStats.changesQueued, this.queued);
+    this.queue = this.queue
+      .then(() => this.dispatch(change))
+      .catch(() => {
+        /* one failed change must not stop the ones after it */
+      })
+      .finally(() => {
+        this.queued--;
+      });
+  }
+
+  /** Resolves when every change received so far has been delivered (tests, shutdown). */
+  async drained() {
+    while (this.queued > 0) await this.queue;
+  }
+
   private async dispatch(change: Change) {
     if (change.schema !== 'public') return;
     const t = await this.ctx.schema.table(change.table);
     if (!t) return;
     realtimeStats.changes++;
+    /** Subscriptions that want this change, grouped by the claims RLS will see. */
+    const groups = new Map<string, { claims: Claims; subs: { conn: Conn; sub: Subscription }[] }>();
     for (const conn of this.conns) {
       const exp = Number(conn.claims.exp);
       if (exp && exp * 1000 < Date.now()) {
@@ -263,21 +302,54 @@ export class Realtime {
             send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: 'DELETE', old: change.pk });
           continue;
         }
-        try {
-          const p = new Params();
-          const pkConds = Object.entries(change.pk).map(([k, v]) => `${ident(k)} = ${p.add(v)}`);
-          if (pkConds.length === 0) continue; // tables need a primary key for realtime
-          const filter = whereClause(t, sub.filter, p);
-          const sql = `SELECT * FROM ${qualified(t)} WHERE ${pkConds.join(' AND ')}${filter ? ' AND ' + filter.replace(/^ WHERE /, '') : ''}`;
-          const rows = await this.ctx.db.asUser(
-            conn.claims,
-            async (c) => (await c.query({ text: sql, values: p.values, types: API_TYPES })).rows,
-          );
-          if (rows.length)
-            send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: change.type, record: rows[0] });
-        } catch {
-          /* subscriber lacks privileges or the row vanished: deliver nothing */
+        const key = groupKey(conn.claims);
+        let g = groups.get(key);
+        if (!g) groups.set(key, (g = { claims: conn.claims, subs: [] }));
+        g.subs.push({ conn, sub });
+      }
+    }
+    if (!groups.size) return;
+    const pkEntries = Object.entries(change.pk);
+    if (pkEntries.length === 0) return; // tables need a primary key for realtime
+    realtimeStats.rlsChecks += groups.size;
+    for (const g of groups.values()) {
+      // One query for the group: the row as these claims may see it, with one column per distinct
+      // filter saying whether it matches.
+      const p = new Params();
+      const pkConds = pkEntries.map(([k, v]) => `${ident(k)} = ${p.add(v)}`);
+      const filters = new Map<string, string>();
+      const flagOf = new Map<Subscription, string | null>();
+      try {
+        for (const { sub } of g.subs) {
+          const cond = whereClause(t, sub.filter, p)?.replace(/^ WHERE /, '') ?? '';
+          if (!cond) {
+            flagOf.set(sub, null);
+            continue;
+          }
+          if (!filters.has(cond)) filters.set(cond, `__bauta_f${filters.size}`);
+          flagOf.set(sub, filters.get(cond)!);
         }
+      } catch {
+        continue; // a filter that no longer fits the table: nothing for this group
+      }
+      const flags = [...filters].map(([cond, name]) => `, (${cond}) AS ${name}`).join('');
+      const sql = `SELECT *${flags} FROM ${qualified(t)} WHERE ${pkConds.join(' AND ')}`;
+      let row: Record<string, unknown> | undefined;
+      try {
+        row = await this.ctx.db.asUser(
+          g.claims,
+          async (c) => (await c.query({ text: sql, values: p.values, types: API_TYPES })).rows[0],
+        );
+      } catch {
+        continue; // these subscribers lack privileges or the row vanished: deliver nothing
+      }
+      if (!row) continue;
+      const record = { ...row };
+      for (const name of filters.values()) delete record[name];
+      for (const { conn, sub } of g.subs) {
+        const flag = flagOf.get(sub);
+        if (flag && row[flag] !== true) continue;
+        send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: change.type, record });
       }
     }
   }
@@ -331,7 +403,12 @@ export class Realtime {
     app.post('/admin/v1/realtime/inspector-token', async (req) => {
       const c = await requireService(this.ctx, req);
       const role = String((req.body as { role?: unknown } | undefined)?.role ?? '');
-      if (role === 'anon') return { role, access_token: await this.ctx.jwt.anonKey, expires_at: null };
+      if (role === 'anon') {
+        // With legacy JWT keys turned off, the server's own publishable key.
+        const legacy = this.ctx.cfg.apiKeys.legacyEnabled || !this.ctx.apiKeys;
+        const key = legacy ? await this.ctx.jwt.anonKey : this.ctx.apiKeys!.internal.publishable;
+        return { role, access_token: key, expires_at: null };
+      }
       if (role !== 'service_role') throw new ApiError(400, 'role must be anon or service_role');
       const ttl = 600;
       const token = await this.ctx.jwt.signClaims({ role: 'service_role', inspector: true }, ttl);
@@ -413,6 +490,7 @@ export class Realtime {
         protocol: session ? 'phoenix' : 'bauta',
         connectedAt: new Date(),
         messagesIn: 0,
+        trace: (req as typeof req & { trace?: { traceId: string; spanId: string; keep: boolean } }).trace,
       };
       tagSocket(socket, conn.id);
       tagSocket(conn.ws, conn.id);
@@ -449,10 +527,15 @@ export class Realtime {
   }
 
   /** One Phoenix frame from a Supabase client (design 10). */
+  /** One message may carry the largest broadcast payload allowed (REALTIME_MAX_PAYLOAD_BYTES), plus its envelope. */
+  private get maxMessageBytes() {
+    return Math.max(16_000, this.ctx.cfg.realtime.maxPayloadBytes + 16 * 1024);
+  }
+
   private async onPhoenix(conn: Conn, socket: WebSocket, session: PhoenixSession, raw: Buffer, isBinary: boolean) {
     realtimeStats.messagesIn++;
     conn.messagesIn++;
-    if (raw.length > 64_000) return;
+    if (raw.length > this.maxMessageBytes) return;
     let f: PhoenixFrame | undefined;
     try {
       f = session.codec.decode(raw, isBinary);
@@ -608,7 +691,8 @@ export class Realtime {
   private async onMessage(conn: Conn, raw: string) {
     realtimeStats.messagesIn++;
     conn.messagesIn++;
-    if (raw.length > 16_000) return send(conn.ws, { type: 'error', message: 'message too large' });
+    if (Buffer.byteLength(raw) > this.maxMessageBytes)
+      return send(conn.ws, { type: 'error', message: 'message too large' });
     let msg: Record<string, unknown>;
     try {
       msg = JSON.parse(raw);

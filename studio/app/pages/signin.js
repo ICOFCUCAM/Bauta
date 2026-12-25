@@ -1,5 +1,5 @@
 // @ts-check
-import { api, ApiError } from '../api.js';
+import { api, ApiError, COOKIE_SESSION } from '../api.js';
 import { h, icon, replace, toast } from '../dom.js';
 
 /**
@@ -58,13 +58,17 @@ export function signInScreen(root, done, opts = {}) {
             e.preventDefault();
             api.save(key.value.trim());
             try {
+              // In the audit log; a service-key sign-in is also flagged as a security event.
+              await api.post('/admin/v1/me/sign-in', {});
               await done();
             } catch (x) {
               api.clear();
               replace(
                 err,
                 x instanceof ApiError && (x.status === 401 || x.status === 403)
-                  ? 'That is not a valid access token or service_role key.'
+                  ? x.code === 'service_key_interactive_disabled'
+                    ? message(x)
+                    : 'That is not a valid access token or service_role key.'
                   : message(x),
               );
             }
@@ -111,11 +115,13 @@ export function signInScreen(root, done, opts = {}) {
         onsubmit: async (/** @type {Event} */ e) => {
           e.preventDefault();
           try {
+            // The session comes back as an HttpOnly cookie, never into this page's scripts.
             const r = await api.request('POST', '/admin/v1/session', {
               body: { email: email.value, password: password.value },
+              headers: { 'x-bauta-studio': 'cookie' },
               anonymous: true,
             });
-            api.save(r.access_token);
+            api.save(r.access_token ?? COOKIE_SESSION);
             if (r.mfa === 'pending') return codeScreen(root, done);
             if (r.mfa === 'setup') return mfaSetupScreen(root, done, true);
             await done();
@@ -282,8 +288,12 @@ export function emailChangeScreen(root, token, done) {
 export async function ssoReturn(root, code, done) {
   window.history.replaceState(null, '', location.pathname);
   try {
-    const r = await api.request('POST', '/admin/v1/session/sso/exchange', { body: { code }, anonymous: true });
-    api.save(r.access_token);
+    const r = await api.request('POST', '/admin/v1/session/sso/exchange', {
+      body: { code },
+      headers: { 'x-bauta-studio': 'cookie' },
+      anonymous: true,
+    });
+    api.save(r.access_token ?? COOKIE_SESSION);
     if (r.mfa === 'pending') return codeScreen(root, done);
     if (r.mfa === 'setup') return mfaSetupScreen(root, done, true);
     await done();

@@ -1,0 +1,6 @@
+{
+  "name": "bauta-examples",
+  "api": { "port": 54321 },
+  "db": { "port": 54322, "image": "postgres:17-alpine" },
+  "auth": { "site_url": "http://localhost:3000" }
+}

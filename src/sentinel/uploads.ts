@@ -93,8 +93,10 @@ export function sniff(head: Buffer): string | null {
     .trimStart()
     .toLowerCase();
   if (text.startsWith('#!')) return 'executable/script';
-  if (/^(<\?xml[^>]*>\s*)?(<!doctype svg[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/.test(text)) return 'image/svg+xml';
-  if (/^(<!--[\s\S]*?-->\s*)*<(!doctype html|html|head|body|script|iframe)[\s>]/.test(text)) return 'text/html';
+  // Leading comments are skipped by indexOf, not a repeated regex group (which can backtrack badly).
+  const rest = skipComments(text.replace(/^<\?xml[^>]*>\s*/, '').replace(/^<!doctype svg[^>]*>\s*/, ''));
+  if (/^<svg[\s>]/.test(rest)) return 'image/svg+xml';
+  if (/^<(!doctype html|html|head|body|script|iframe)[\s>]/.test(skipComments(text))) return 'text/html';
   return null;
 }
 
@@ -155,7 +157,7 @@ const sameImage = (a: string, b: string) =>
 
 // ------------------------------------------------------------------ ClamAV (clamd INSTREAM)
 
-interface ScanResult {
+export interface ScanResult {
   clean: boolean;
   signature?: string;
   error?: string;
@@ -255,8 +257,12 @@ export async function clamPing(address: string, timeoutMs = 3000): Promise<boole
 export interface UploadScan {
   /** Called with every chunk before it is stored; throws UploadRejected to stop the upload. */
   push(chunk: Buffer): Promise<void>;
-  /** Called once the whole file is through; throws UploadRejected to refuse it. */
-  finish(): Promise<void>;
+  /**
+   * Called once the whole file is through; throws UploadRejected to refuse it. Resolves with the
+   * reason when the virus scan could not run and the file is accepted anyway: it is stored as
+   * waiting for a scan (only its owner can read it until a rescan passes).
+   */
+  finish(): Promise<string | void>;
   /** The upload failed for another reason: let go of the scan. */
   abort(): void;
 }
@@ -269,7 +275,7 @@ export class UploadInspector {
 
   constructor(
     readonly cfg: UploadConfig,
-    private report: (ctx: UploadContext, f: UploadFinding) => void,
+    readonly report: (ctx: UploadContext, f: UploadFinding) => void,
   ) {}
 
   /** Is clamd answering? (Cached for a minute; true when no virus scan is configured.) */
@@ -281,6 +287,27 @@ export class UploadInspector {
     return ok;
   }
   private pinged: { ok: boolean; at: number } | null = null;
+
+  /**
+   * Scan a stored file again (one that was stored waiting for a scan). Clean, infected (with the
+   * signature), or an error when the scan still can't run; never throws.
+   */
+  async rescan(body: AsyncIterable<Buffer | string>, size: number): Promise<ScanResult> {
+    if (!this.cfg.clamav) return { clean: false, error: 'no virus scanner is configured (SENTINEL_CLAMAV)' };
+    if (size > this.cfg.clamavMaxBytes)
+      return { clean: false, error: `file is larger than the ${this.cfg.clamavMaxBytes}-byte virus-scan limit` };
+    const av = new ClamScan(this.cfg.clamav, this.cfg.clamavTimeoutMs);
+    try {
+      for await (const c of body) await av.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      const r = await av.finish();
+      this.scanned++;
+      if (r.error) this.lastScanError = { message: r.error, at: Date.now() };
+      return r;
+    } catch (e) {
+      av.abort();
+      return { clean: false, error: (e as Error).message };
+    }
+  }
 
   begin(ctx: UploadContext, size?: number): UploadScan | null {
     const checks = this.cfg.checks !== 'off';
@@ -316,13 +343,14 @@ export class UploadInspector {
       this.report(ctx, f.kind === 'upload_blocked' ? { ...f, kind: 'upload_flagged' } : f);
     };
 
-    const unavailable = (message: string) => {
+    const unavailable = (message: string): string => {
       this.lastScanError = { message, at: Date.now() };
       this.report(ctx, { kind: 'av_unavailable', severity: 2, reason: message });
       if (this.cfg.clamavOnError === 'reject') {
         this.rejected++;
         throw new UploadRejected(`File not accepted: the virus scan could not run (${message})`, 'scan_unavailable');
       }
+      return message;
     };
 
     return {
@@ -362,11 +390,23 @@ export class UploadInspector {
             f,
           );
         }
-        unavailable(r.error ?? 'virus scan failed');
+        return unavailable(r.error ?? 'virus scan failed');
       },
       abort: () => {
         av?.abort();
       },
     };
   }
+}
+
+/** The text after any leading `<!-- … -->` comments and the whitespace between them (lower-cased input). */
+function skipComments(text: string): string {
+  let at = 0;
+  while (text.startsWith('<!--', at)) {
+    const end = text.indexOf('-->', at + 4);
+    if (end < 0) return '';
+    at = end + 3;
+    while (at < text.length && /\s/.test(text[at])) at++;
+  }
+  return text.slice(at);
 }

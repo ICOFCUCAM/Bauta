@@ -7,11 +7,11 @@ import { StripeSync, stripeSyncRoutes } from './integrations/stripe-sync.js';
 import { GitHubConnection, githubRoutes } from './integrations/github.js';
 import { PipelineManager, pipelineRoutes } from './pipelines/index.js';
 import { ReplicaSet, replicaRoutes } from './db/replicas.js';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import { vaultSettings, type Config } from './config.js';
-import { apiLoginProblem, authScope, Database } from './db/index.js';
+import { apiLoginProblem, authScope, Database, setupSqlLogin } from './db/index.js';
 import { Jwt } from './auth/jwt.js';
 import { SchemaCache } from './rest/schema.js';
 import { Sentinel } from './sentinel/index.js';
@@ -34,7 +34,7 @@ import { ProjectWebhooks, projectWebhookRoutes } from './admin/project-webhooks.
 import { oauthServerRoutes } from './auth/oauth-server.js';
 import { web3Grant } from './auth/web3.js';
 import { ssoRoutes } from './auth/sso.js';
-import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
+import { sealPlainWebhookSecrets, WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { adminRoutes } from './admin/routes.js';
 import { SettingsStore } from './settings/store.js';
 import { advisorRoutes } from './schema/advisor-routes.js';
@@ -68,6 +68,7 @@ import { Mailer } from './auth/mailer.js';
 import { PrivilegedAccess, privilegedRoutes } from './admin/privileged.js';
 import { customRoleRoutes, loadCustomRoles } from './admin/custom-roles.js';
 import { orgRoutes } from './admin/org.js';
+import { deploymentRoutes } from './admin/deployments.js';
 import { WorkflowEngine, workflowRoutes } from './workflows/index.js';
 import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
@@ -76,7 +77,9 @@ import { sentinelRoutes } from './sentinel/routes.js';
 import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
 import { claimsFor, requireService, type Ctx } from './context.js';
+import { registerIdentityLimits } from './sentinel/identity-limits.js';
 import { AccessService, adminTokenOf, claimsForActor, isAdminToken, policyFor } from './admin/access.js';
+import { useStudioCookie } from './admin/studio-cookie.js';
 import { MemberService } from './admin/members.js';
 import { createBackend } from './storage/backends.js';
 import { StorageEngine } from './storage/engine.js';
@@ -128,6 +131,7 @@ import {
 import { memberRoutes } from './admin/member-routes.js';
 import { secretScanningRoutes } from './admin/secret-scanning.js';
 import { memberSsoRoutes } from './admin/member-sso.js';
+import { scimRoutes } from './admin/scim.js';
 import { cliLoginRoutes } from './admin/cli-login.js';
 import { mcpOAuthRoutes } from './mcp/oauth.js';
 import { LicenceService } from './licensing/service.js';
@@ -135,11 +139,25 @@ import { licenceRoutes } from './licensing/routes.js';
 import { projectRoutes } from './admin/project.js';
 import { projectsRoutes } from './admin/projects.js';
 import { openApiSpec } from './openapi.js';
+import { openApiPath, validatedBodies } from './openapi-validation.js';
 import { Enforcer } from './opalava/enforce.js';
 import { OpalavaConnector } from './opalava/connector.js';
 import { opalavaRoutes } from './opalava/routes.js';
 import { complianceRoutes } from './compliance/routes.js';
 import { runGates } from './ops/gates.js';
+import { resealFunctionSecrets } from './functions/secret-key.js';
+import { sealAuthAudit } from './auth/audit-chain.js';
+import { queueMinute } from './admin/queue-policies.js';
+import { SloService } from './observability/slos.js';
+import { ErrorTracker } from './observability/errors.js';
+import { OtlpTraceExporter } from './observability/otlp-traces.js';
+import { ApiBreakdown } from './observability/breakdown.js';
+import { errorRoutes } from './observability/error-routes.js';
+import { sloRoutes } from './observability/slo-routes.js';
+import { AuditAnchors } from './sentinel/audit-anchor.js';
+import { anchorRoutes } from './sentinel/anchor-routes.js';
+import { OffsiteVerifier } from './backup/offsite-verify.js';
+import { scheduleRoutes } from './admin/schedules.js';
 import { VERSION } from './version.js';
 
 export { VERSION };
@@ -175,6 +193,10 @@ export interface Server {
   telemetry: Telemetry;
   sampler: MetricsSampler;
   alerts: AlertEngine;
+  /** SLOs and error budgets (M3.1). */
+  slos: SloService;
+  /** OTLP trace export (M3.4). */
+  otlp: OtlpTraceExporter;
   drains: DrainShipper;
   advisor: Advisor;
   branches: Branches;
@@ -253,6 +275,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
           )(cfg.sentinel.trustProxy)
         : cfg.sentinel.trustProxy,
     bodyLimit: 2 * 1024 * 1024,
+    // Body schemas (openapi-validation.ts) only check: no coercion, no defaults, nothing removed.
+    ajv: { customOptions: { coerceTypes: false, useDefaults: false, removeAdditional: false, strict: false } },
     // Reject __proto__ / constructor.prototype keys outright.
     onProtoPoisoning: 'error',
     onConstructorPoisoning: 'error',
@@ -263,9 +287,45 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     },
   });
 
+  // Studio's member session comes in an HttpOnly cookie; it becomes the request's credential only with
+  // Studio's own header (M1.14). Not in the CORS allow-list, so other sites can't send it.
+  app.addHook('onRequest', (req, _reply, done) => {
+    useStudioCookie(req);
+    done();
+  });
+
+  // TRUST_PROXY_SECRET: believe forwarded addresses only from the proxy that knows the secret. This
+  // hook is registered first, so nothing reads the client address before it has decided.
+  if (cfg.sentinel.proxySecret) {
+    const secret = Buffer.from(cfg.sentinel.proxySecret);
+    app.addHook('onRequest', (req, _reply, done) => {
+      const got = req.headers['x-bauta-proxy-secret'];
+      const given = Buffer.from(typeof got === 'string' ? got : '');
+      const ok = given.length === secret.length && timingSafeEqual(given, secret);
+      delete req.headers['x-bauta-proxy-secret'];
+      if (!ok)
+        for (const h of [
+          'x-forwarded-for',
+          'x-forwarded-host',
+          'x-forwarded-proto',
+          'x-forwarded-port',
+          'x-real-ip',
+          'forwarded',
+        ])
+          delete req.headers[h];
+      done();
+    });
+  }
+
   const routes: string[] = [];
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) routes.push(`${m} ${r.url}`);
+  });
+  // Request bodies of the validated route groups are checked against the OpenAPI spec (M5.5).
+  const bodySchemas = validatedBodies();
+  app.addHook('onRoute', (r) => {
+    const schema = bodySchemas.get(`${[r.method].flat()[0]} ${openApiPath(r.url)}`);
+    if (schema && !r.schema?.body) r.schema = { ...r.schema, body: schema };
   });
 
   // JWT secret rotation: values sealed with the previous secret keep opening until re-sealed.
@@ -302,6 +362,29 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await requireTls();
   const applied = await db.migrate(cfg.migrationsDir);
   for (const m of applied) app.log.info(`applied migration ${m.source}/${m.name}`);
+  if (cfg.databaseSqlUrl) {
+    // SQL from members without sql:owner logs in as this role (M1.13); same server as DATABASE_URL.
+    const u = new URL(cfg.databaseSqlUrl);
+    u.host = new URL(cfg.databaseUrl).host;
+    db.useSqlLogin(u.toString());
+    const problem = await setupSqlLogin(db, ['public', ...cfg.apiSchemas, ...cfg.dataApi.extraSearchPath], (m) =>
+      app.log.warn(m),
+    );
+    if (problem) {
+      await db.close();
+      throw new Error(`DATABASE_SQL_URL: ${problem}`);
+    }
+  }
+  // FUNCTION_SECRETS_KEY (M1.15): function secrets still sealed with the JWT secret or the previous
+  // key are re-sealed with it before anything reads them.
+  if (cfg.functionSecretsKey) {
+    const r = await resealFunctionSecrets(db, cfg);
+    if (r.resealed) app.log.info(`Re-sealed ${r.resealed} Edge Function secret value(s) with FUNCTION_SECRETS_KEY`);
+    if (r.unreadable)
+      app.log.error(
+        `${r.unreadable} Edge Function secret value(s) open with no key (FUNCTION_SECRETS_KEY, FUNCTION_SECRETS_KEY_PREVIOUS or BAUTA_JWT_SECRET): set them again`,
+      );
+  }
   // Settings changed in Studio replace environment variables (gap batch 2): applied before anything reads them.
   const settings = new SettingsStore(db, cfg, (m) => app.log.warn(m));
   await settings.load(true);
@@ -373,6 +456,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   coordinator.on((m) => {
     if (m.type === 'access') access.forgetRemote(m);
   });
+  // Schema changes reach every server: the one that saw the change tells the others at once, and
+  // each checks every few seconds for DDL run outside Bauta (psql, a migration tool).
+  schema.onChange = () => void coordinator.publish({ type: 'schema' });
+  coordinator.on((m) => {
+    if (m.type === 'schema') void schema.reloadIfChanged().catch((e) => warn(`schema reload failed: ${e.message}`));
+  });
+  schema.watch(cfg.schemaCheckIntervalSec * 1000, (e) => warn(`schema check failed: ${(e as Error).message}`));
   await coordinator.start();
   // Counters kept per server multiply every limit by the number of servers (P16).
   if (cfg.sentinel.requireSharedStore && counters.store === 'memory' && coordinator.servers > 1) {
@@ -420,6 +510,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     }),
   );
   if (cfg.sentinel.enabled) storage.inspector = uploadInspector;
+  // Files stored while the virus scan couldn't run are scanned again every minute.
+  const rescans =
+    cfg.sentinel.enabled && cfg.sentinel.uploads.clamav
+      ? setInterval(
+          () =>
+            void storage
+              .rescanPending()
+              .catch((e) => app.log.warn({ err: e }, 'rescanning files waiting for a virus scan failed')),
+          60_000,
+        )
+      : undefined;
+  rescans?.unref();
   // SENTINEL_UPLOAD_QUARANTINE: refused files are kept for review (read on each refusal).
   const quarantine = new Quarantine(db, storage);
   storage.quarantine = quarantine;
@@ -520,7 +622,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     else if (m.type === 'settings')
       void settings.load().catch((e) => warn(`settings: reload failed: ${(e as Error).message}`));
   });
-  const hooks = new AuthHooks(db, cfg.auth);
+  const hooks = new AuthHooks(db, cfg.auth, guardedFetch(cfg.webhooks.allowPrivateNetworks, cfg.env === 'production'));
   const drift = new DriftDetector(db, cfg, keys);
   auditor.drift = drift;
   const retention = new Retention(db, cfg.retention, warn, {
@@ -577,7 +679,33 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // first, so every request (refused ones included) is logged, and its trace covers every hook.
   const telemetry = new Telemetry(db, cfg.observability, warn);
   ctx.telemetry = telemetry;
+  // Requests by table, credential and client (M3.5), kept like the request counts.
+  const breakdown = new ApiBreakdown(db, () => cfg.observability.metricsRetentionDays);
+  telemetry.breakdown = breakdown;
+  // OTLP trace export (M3.4): the spans stored are also sent to an OpenTelemetry collector.
+  const otlp = new OtlpTraceExporter(cfg.observability.otlpTraces, VERSION, fetch, warn);
+  if (otlp.enabled) telemetry.exporter = otlp;
+  otlp.start();
+  const errors = new ErrorTracker(db, {
+    retentionDays: () => cfg.observability.logRetentionDays,
+    release: VERSION,
+    node: coordinator.nodeId,
+  });
+  ctx.errors = errors;
+  errors.onRegression = (g) =>
+    telemetry.log({
+      service: 'system',
+      level: 'warn',
+      event: 'error.regressed',
+      message: `An error marked resolved happened again: ${g.title}`,
+      data: { fingerprint: g.fingerprint, source: g.source },
+    });
+  errors.start();
   db.onQuery = (sql, ms, err) => telemetry.query(sql, ms, err);
+  db.traceparent = () => {
+    const t = telemetry.current();
+    return t ? `00-${t.traceId}-${t.spanId}-0${t.keep ? 1 : 0}` : undefined;
+  };
   app.addHook('onRequest', async (req, reply) => telemetry.beginRequest(req, reply));
   // Network restrictions (NETWORK_ALLOWLIST, changeable in Studio): addresses outside the list
   // are refused before anything else runs. Health probes stay open for load balancers.
@@ -632,8 +760,29 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     () => auth.mailer,
     (message, data) =>
       telemetry.log({ service: 'security', level: 'error', event: 'security.break_glass', message, data }),
+    { production: cfg.env === 'production' },
   );
   app.addHook('preHandler', async (req) => privileged.enforce(ctx, req));
+
+  // In production the service key is for servers, not for a person in a browser (M1.14, D-11): a
+  // browser request to the admin API with it is refused unless a break-glass is open for it. Starting
+  // the break-glass is allowed, so the alert reaches every owner. Browsers mark every request with
+  // Sec-Fetch-Site (or Origin); servers, the CLI and Edge Functions don't.
+  if (cfg.env === 'production')
+    app.addHook('preHandler', async (req) => {
+      const route = req.routeOptions.url;
+      if (!route?.startsWith('/admin/v1/') || adminTokenOf(req)) return;
+      if (req.headers['sec-fetch-site'] === undefined && req.headers.origin === undefined) return;
+      if (route === '/admin/v1/privileged/break-glass') return;
+      const c = await claimsFor(ctx, req, { optional: true }).catch(() => undefined);
+      if (c?.role !== 'service_role' || req.adminActor) return;
+      if (await privileged.serviceKeyGlassOpen()) return;
+      throw new ApiError(
+        403,
+        'The service_role key can’t be used from a browser in production. Sign in to Studio as a team member, or break the glass with the key (every owner is alerted).',
+        'service_key_interactive_disabled',
+      );
+    });
 
   // Request id, security headers and CORS on every response.
   app.addHook('onRequest', async (req, reply) => {
@@ -645,7 +794,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     }
     reply.header(
       'Access-Control-Expose-Headers',
-      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size',
+      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size, Traceparent, Deprecation, Sunset, Link',
     );
   });
 
@@ -666,6 +815,30 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
 
   sentinel.register(app);
+  // Limits by caller (M6.8): per API key, per user, per route group. Off unless configured.
+  registerIdentityLimits(app, {
+    limits: () => cfg.sentinel.identityLimits,
+    counters,
+    verify: (token) => jwt.verify(token).catch(() => null) as Promise<{ role?: string; sub?: string } | null>,
+    isAdminToken,
+    verifyAdminToken: async (token, req) => {
+      try {
+        req.adminActor ??= await access.resolve(token, req);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    onLimited: (req, scope) =>
+      sentinel.record({
+        ip: req.ip,
+        kind: 'identity_rate_limited',
+        severity: 2,
+        method: req.method,
+        path: req.url,
+        detail: { scope },
+      }),
+  });
   // Restrictions from OPALAVA decisions (address blocks, rate limits, suspended exports): held in
   // memory on every server, nothing to check while there are none.
   const opalavaEnforcer = new Enforcer(db, counters, warn);
@@ -717,7 +890,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
         .header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS')
         .header(
           'Access-Control-Allow-Headers',
-          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id,cache-control,if-none-match,if-match,if-range,upload-length,upload-metadata,upload-offset,upload-defer-length,tus-resumable,x-http-method-override,x-device-id',
+          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id,cache-control,if-none-match,if-match,if-range,upload-length,upload-metadata,upload-offset,upload-defer-length,tus-resumable,x-http-method-override,x-device-id,traceparent,tracestate',
         )
         .header('Access-Control-Max-Age', '86400');
       if (req.url.startsWith('/storage/v1/upload/resumable'))
@@ -754,6 +927,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
           request_id: req.id,
         });
       if (err instanceof ApiError) return send(err.status, err.code, err.message);
+      // A body that doesn't match the OpenAPI spec (openapi-validation.ts), e.g. "url must match format \"uri\"".
+      if ((err as { validation?: unknown }).validation)
+        return send(400, 'validation_failed', `Invalid request body: ${err.message.replace(/^body\/?/, '').trim()}`);
       const mapped = err.code ? pgStatus(err.code) : undefined;
       if (mapped) {
         // Repeated permission errors look like someone probing RLS boundaries.
@@ -766,6 +942,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       }
       if (err.statusCode && err.statusCode < 500) return send(err.statusCode, err.code ?? 'bad_request', err.message);
       req.log.error({ err }, 'unhandled error');
+      const trace = (req as typeof req & { trace?: { traceId: string } }).trace;
+      errors.capture({
+        source: 'server',
+        message: `${err.name || 'Error'}: ${err.message}`,
+        stack: err.stack,
+        service: req.routeOptions?.url?.split('/')[1] ?? null,
+        route: `${req.method} ${req.routeOptions?.url ?? req.url.split('?')[0]}`,
+        trace_id: trace?.traceId ?? null,
+        request_id: req.id,
+      });
       return send(500, 'internal_error', 'Internal server error');
     },
   );
@@ -774,7 +960,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     reply.code(404).send({ error: 'not_found', message: 'Not found', request_id: req.id }),
   );
 
-  await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
+  // A frame carries one message: room for the largest broadcast payload allowed, plus its envelope.
+  await app.register(websocket, {
+    options: { maxPayload: Math.max(64 * 1024, cfg.realtime.maxPayloadBytes + 16 * 1024) },
+  });
   const realtime = new Realtime(ctx);
   await realtime.start();
 
@@ -834,6 +1023,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     max: cfg.branches.max,
     defaultHours: cfg.branches.defaultHours,
     log: warn,
+    apiSchemas: cfg.apiSchemas,
   });
   // Studio's branch switcher: the database routes follow x-bauta-branch for administrators.
   db.followsBranch = true;
@@ -873,22 +1063,44 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   adminRoutes(app, ctx);
   settingsRoutes(app, ctx, settings, coordinator);
-  backupRoutes(app, ctx, backups, pitr);
+  // Audit chain heads anchored in a locked bucket on AUDIT_ANCHOR_SCHEDULE (M2.9), on one server.
+  const anchors = new AuditAnchors(db, new AuditSigner(cfg.jwtSecret), () => cfg.auditAnchors, app.log);
+  // Off-site copies read back and checked on BACKUP_OFFSITE_VERIFY_SCHEDULE (M2.3), on one server.
+  const offsiteVerifier = new OffsiteVerifier(db, backups, pitr, () => cfg.backups.offsiteVerifySchedule, app.log);
+  auditor.offsiteVerifier = offsiteVerifier;
+  backupRoutes(app, ctx, backups, pitr, offsiteVerifier);
+  scheduleRoutes(app, ctx, { backups, pitr, offsite: offsiteVerifier, anchors });
+  auditor.anchors = anchors;
+  anchorRoutes(app, ctx, anchors);
+  const anchorTimer = setInterval(() => {
+    if (!leader.isLeader) return;
+    void anchors.tick().catch((e) => warn(`audit anchor: ${(e as Error).message}`));
+  }, 60_000);
+  anchorTimer.unref();
+  const offsiteTimer = setInterval(() => {
+    if (!leader.isLeader) return;
+    void offsiteVerifier.tick().catch((e) => warn(`off-site backup check: ${(e as Error).message}`));
+  }, 600_000);
+  offsiteTimer.unref();
   const members = new MemberService(db, cfg, access, sentinel);
   members.mailer = auth.mailer;
   memberRoutes(app, ctx, members);
   privilegedRoutes(app, ctx, privileged);
   customRoleRoutes(app, ctx);
   orgRoutes(app, ctx);
+  deploymentRoutes(app, ctx, coordinator.nodeId);
   // Workflows (phase E3): function steps go through the server like any call, with the service role.
-  const workflowService = await ctx.jwt.serviceKey;
+  // With legacy JWT keys turned off, the server's own secret key (the one Edge Functions get).
+  const workflowService =
+    cfg.apiKeys.legacyEnabled || !ctx.apiKeys ? await ctx.jwt.serviceKey : ctx.apiKeys.internal.secret;
   const workflows = new WorkflowEngine(
     ctx,
-    async (name, body) => {
+    async (name, body, extra) => {
       const r = await app.inject({
         method: 'POST',
         url: `/functions/v1/${encodeURIComponent(name)}`,
         headers: {
+          ...extra,
           apikey: workflowService,
           authorization: `Bearer ${workflowService}`,
           'user-agent': 'Bauta-Workflows',
@@ -905,8 +1117,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // Custom roles changed on another server reach this one within 30 seconds.
   const rolesTimer = setInterval(() => void loadCustomRoles(db).catch(() => undefined), 30_000);
   rolesTimer.unref();
+  // The Auth audit trail's hash chain (0081): new entries are chained every few seconds, on any server.
+  const authChainTimer = setInterval(() => void sealAuthAudit(db).catch(() => undefined), 5_000);
+  authChainTimer.unref();
   secretScanningRoutes(app, ctx);
   memberSsoRoutes(app, ctx, members);
+  scimRoutes(app, ctx, members);
   cliLoginRoutes(app, ctx);
   mcpOAuthRoutes(app, ctx);
   const functions = new FunctionRuntime(ctx, {
@@ -919,6 +1135,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     },
   });
   await functions.start();
+  auditor.functionSandbox = () => (functions.deno ? functions.sandbox.state : null);
   const scheduler = functionRoutes(app, ctx, functions, coordinator.nodeId);
   if (cfg.functions.schedulerEnabled && functions.available) scheduler.start();
   const images = new ImageService({ storageDir: cfg.storageDir, ...cfg.images });
@@ -926,6 +1143,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   if (!functions.available) app.log.warn('Deno not found: Edge Functions are disabled');
   if (cfg.studioEnabled) studioRoutes(app);
   if (cfg.homepageEnabled) siteRoutes(app, { studio: cfg.studioEnabled, statusPage: cfg.observability.statusPage });
+  // Webhooks made before signing secrets were sealed: seal them now (see migration 0076).
+  const sealed = await sealPlainWebhookSecrets(ctx).catch((e) => {
+    app.log.warn({ err: e }, 'could not seal plain webhook signing secrets');
+    return 0;
+  });
+  if (sealed) app.log.info({ webhooks: sealed }, 'sealed plain webhook signing secrets');
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
   webhooks.start();
   const projectWebhooks = new ProjectWebhooks(ctx, cfg.webhooks.allowPrivateNetworks);
@@ -1056,11 +1279,43 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     },
     warn,
   );
+  // SLOs and error budgets (M3.1), sampled hourly on one server into a table split by day (M3.7).
+  const slos = new SloService(db, () => cfg.observability.metricsRetentionDays);
+  sloRoutes(app, ctx, slos);
+  app.get('/admin/v1/observability/breakdown', async (req) => {
+    await requireService(ctx, req);
+    const q = req.query as { by?: string; hours?: string; limit?: string };
+    await telemetry.flushRollups();
+    return breakdown.top(q.by ?? 'table', Number(q.hours) || 24, Number(q.limit) || 50);
+  });
+  app.get('/admin/v1/observability/trace-export', async (req) => {
+    await requireService(ctx, req);
+    return otlp.status();
+  });
+  errorRoutes(app, ctx, errors);
+  const sloTimer = setInterval(() => {
+    if (!leader.isLeader) return;
+    void slos.tick().catch((e) => warn(`SLO sampling: ${(e as Error).message}`));
+    void errors.maintain().catch((e) => warn(`error tracking upkeep: ${(e as Error).message}`));
+    void breakdown.maintain().catch((e) => warn(`API breakdown upkeep: ${(e as Error).message}`));
+  }, 300_000);
+  sloTimer.unref();
+  void slos.tick().catch((e) => warn(`SLO sampling: ${(e as Error).message}`));
+  void errors.maintain().catch((e) => warn(`error tracking upkeep: ${(e as Error).message}`));
+  void breakdown.maintain().catch((e) => warn(`API breakdown upkeep: ${(e as Error).message}`));
   const alerts = new AlertEngine(db, cfg.jwtSecret, {
+    sloBurnRate: (slo, windowMin) => slos.burnRate(slo, windowMin),
+    newErrorGroups: (minutes, source) => errors.newGroups(minutes, source),
     mailer: auth.mailer,
     fetch: outbound,
     log: (e) => telemetry.log({ service: 'system', ...e }),
     lastBackupAt: () => auditor.backups?.stats.lastSuccessAt ?? null,
+    pitr: () => ({
+      enabled: cfg.backups.pitr.enabled,
+      streaming: pitr.stats.slotActive,
+      retainedBytes: pitr.stats.retainedBytes,
+      lastPassedDrillAt: pitr.stats.lastPassedDrillAt,
+    }),
     pagerDutyUrl: cfg.observability.pagerDutyUrl,
     siteUrl: cfg.auth.externalUrl,
   });
@@ -1151,6 +1406,17 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       .catch((e) => warn(`behavioural baselines: ${(e as Error).message}`));
   }, 300_000);
   baselines.unref();
+  // Queue dead-letter settings and depth/age samples (M2.5): every minute, on one server.
+  const queueJob = setInterval(() => {
+    if (!leader.isLeader) return;
+    void queueMinute(db)
+      .then((r) => {
+        for (const [queue, n] of Object.entries(r.moved))
+          app.log.warn({ queue, dead_lettered: n }, 'queue messages moved to the dead-letter queue');
+      })
+      .catch((e) => warn(`queue dead-letter sweep: ${(e as Error).message}`));
+  }, 60_000);
+  queueJob.unref();
   // With several servers on one database, one of them runs the jobs that must run once.
   const leader = new Leader(
     () => cfg.databaseUrl,
@@ -1220,6 +1486,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     telemetry,
     sampler,
     alerts,
+    slos,
+    otlp,
     drains,
     advisor,
     branches,
@@ -1227,9 +1495,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     leader,
     opalava,
     async close() {
+      schema.stopWatching();
+      if (rescans) clearInterval(rescans);
       clearInterval(housekeeping);
       clearInterval(baselines);
       clearInterval(rolesTimer);
+      clearInterval(offsiteTimer);
+      clearInterval(anchorTimer);
+      clearInterval(sloTimer);
+      clearInterval(queueJob);
+      clearInterval(authChainTimer);
       risk.stop();
       await risk.settled();
       await opalava.stop();
@@ -1270,6 +1545,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await sentinel.stop();
       await coordinator.stop();
       await telemetry.stop();
+      await otlp.stop();
+      await errors.stop();
       await db.close();
     },
   };

@@ -280,7 +280,7 @@ export async function wrappersPage() {
     h('p', null, h('a', { href: '#/integrations' }, '← Integrations')),
     pageHeader(
       'Wrappers',
-      h('button', { onclick: pick, disabled: !api.can('sql:write') }, icon('plus'), 'New connection'),
+      h('button', { onclick: pick, disabled: !api.can('sql:owner') }, icon('plus'), 'New connection'),
       'Other databases and files, queried as foreign tables',
     ),
     w.superuser
@@ -656,7 +656,7 @@ export async function wrapperPage(params) {
               'div',
               { class: 'toolbar' },
               h('label', { class: 'inline' }, 'Into schema ', into),
-              h('button', { onclick: run, disabled: !api.can('sql:write') }, icon('download'), 'Import selected'),
+              h('button', { onclick: run, disabled: !api.can('sql:owner') }, icon('download'), 'Import selected'),
             ),
           ),
           remote.length === 0
@@ -711,7 +711,7 @@ export async function wrapperPage(params) {
       }
     })();
 
-  const write = api.can('sql:write');
+  const write = api.can('sql:owner');
   return h(
     'div',
     null,
@@ -1082,7 +1082,7 @@ async function newPipeline(/** @type {any} */ reqs) {
 /** Pipelines; `#/integrations/pipelines/new` opens the New pipeline dialog over the list. */
 export async function pipelinesPage(/** @type {string[]} */ _params = [], openNew = false) {
   const [reqs, list] = await Promise.all([api.get('/admin/v1/pipelines/requirements'), api.get('/admin/v1/pipelines')]);
-  const canCreate = reqs.ready && reqs.publications.length > 0 && api.can('sql:write');
+  const canCreate = reqs.ready && reqs.publications.length > 0 && api.can('sql:owner');
   if (openNew)
     setTimeout(() => (canCreate ? void newPipeline(reqs) : toast('A pipeline needs a publication first', 'error')));
   return h(
@@ -1156,7 +1156,7 @@ export async function pipelinePage(params) {
   const id = params[0];
   const base = `/admin/v1/pipelines/${encodeURIComponent(id)}`;
   const body = h('div');
-  const write = api.can('sql:write');
+  const write = api.can('sql:owner');
   /** @param {string} path @param {object} [payload] @param {string} [done] */
   const act = async (path, payload, done) => {
     try {

@@ -1,3 +1,4 @@
+import type pg from 'pg';
 import { branchSchema } from '../branches/scope.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor as resolveClaims, requireService, type Ctx } from '../context.js';
@@ -8,7 +9,9 @@ import type { Claims, Database } from '../db/index.js';
 import { API_TYPES, ApiError, Params, setMaxRows, insertSql, qualified, updateSet, whereClause } from './query.js';
 import { planRead, topLevelQuery } from './embed.js';
 import { generateTypes } from './typegen.js';
-import type { SchemaCache, Table } from './schema.js';
+import { tablesOpenApi } from './openapi-tables.js';
+import { generateTypesFor, TYPE_LANGS, type TypeLang } from './typegen-langs.js';
+import { deprecationHeaders, type SchemaCache, type Table } from './schema.js';
 
 type Query = Record<string, string | string[]>;
 
@@ -17,8 +20,15 @@ function single(q: Query, key: string): string | undefined {
   return Array.isArray(v) ? v[v.length - 1] : v;
 }
 
+type CountMode = 'exact' | 'planned' | 'estimated';
+/** With Prefer: count=estimated, totals under this many rows (by the planner's estimate) are counted exactly. */
+export const ESTIMATE_EXACT_BELOW = 10_000;
+const countMode = (v: string | undefined): CountMode | false =>
+  v === 'exact' || v === 'planned' || v === 'estimated' ? v : false;
+
 function prefer(req: FastifyRequest): Record<string, string> {
-  const out: Record<string, string> = {};
+  // No prototype: a header can't name __proto__ or constructor into it.
+  const out: Record<string, string> = Object.create(null);
   const h = req.headers.prefer;
   const raw = Array.isArray(h) ? h.join(',') : (h ?? '');
   for (const part of raw.split(',')) {
@@ -161,16 +171,21 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     return [cache, runAsOwner(claims, write ? 'write' : 'read')];
   }
 
-  async function tableOr404(cache: SchemaCache, name: string) {
+  async function tableOr404(cache: SchemaCache, name: string, reply?: FastifyReply) {
     const t = await cache.table(name);
     if (!t) throw new ApiError(404, `Relation "${name}" does not exist`, 'unknown_relation');
+    // A deprecated table or view says so on every answer (D-12).
+    if (reply && t.deprecation) reply.headers(deprecationHeaders(t.deprecation));
     return t;
   }
 
   // OpenAPI-ish description of what is exposed (service role only — avoids handing attackers a map).
-  app.get('/rest/v1/', async (req) => {
+  app.get('/rest/v1/', async (req, reply) => {
     await requireService(ctx, req);
     await schemaNow().load();
+    // OpenAPI 3.1 for the tables, views and functions, when asked for as PostgREST does (M5.5).
+    if (/application\/openapi\+json/.test(String(req.headers.accept ?? '')))
+      return reply.type('application/openapi+json; charset=utf-8').send(tablesOpenApi(schemaNow()));
     return {
       tables: [...schemaNow().tables.values()].map((t) => ({
         name: t.name,
@@ -182,11 +197,16 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     };
   });
 
-  // TypeScript types for the exposed schema (like `supabase gen types typescript`).
+  // Types for the exposed schema (like `supabase gen types typescript`); ?lang= python, dart,
+  // swift, kotlin or csharp for the other clients (M5.4). TypeScript stays the default.
   app.get('/rest/v1/_types', async (req, reply) => {
     await requireService(ctx, req);
+    const lang = String((req.query as { lang?: string }).lang ?? 'typescript').toLowerCase() as TypeLang;
+    if (!TYPE_LANGS.includes(lang))
+      throw new ApiError(400, `lang must be one of ${TYPE_LANGS.join(', ')}`, 'invalid_lang');
     await schemaNow().load();
-    return reply.type('text/plain; charset=utf-8').send(generateTypes(schemaNow()));
+    const text = lang === 'typescript' ? generateTypes(schemaNow()) : generateTypesFor(lang, schemaNow());
+    return reply.type('text/plain; charset=utf-8').send(text);
   });
 
   app.post('/rest/v1/_reload', async (req) => {
@@ -195,13 +215,17 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     return { tables: schemaNow().tables.size, functions: schemaNow().functions.size };
   });
 
-  /** Run a read plan; `count` adds an exact total computed with the same filters. */
+  /**
+   * Run a read plan; `count` adds a total computed with the same filters: exact (count(*)), planned
+   * (the planner's estimate, no scan), or estimated (exact when the estimate is under ESTIMATE_EXACT_BELOW
+   * rows, the estimate otherwise), as PostgREST's Prefer: count= does.
+   */
   async function read(
     cache: SchemaCache,
     claims: Claims,
     t: Table,
     q: Query,
-    withCount: boolean,
+    withCount: CountMode | false,
     route?: { req: FastifyRequest; reply: FastifyReply },
   ) {
     const p = new Params();
@@ -210,13 +234,30 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const from = `${qualified(t)} AS t0`;
     const sql = `SELECT ${plan.select} FROM ${from}${where}${plan.group}${plan.order}${plan.limit}`;
     // The count reuses the same select (and therefore the same bind parameters), without paging.
-    const countSql = `SELECT count(*) AS n FROM (SELECT ${plan.select} FROM ${from}${where}${plan.group}) AS counted`;
+    const inner = `SELECT ${plan.select} FROM ${from}${where}${plan.group}`;
+    const countSql = `SELECT count(*) AS n FROM (${inner}) AS counted`;
+    const planned = async (c: pg.PoolClient) =>
+      Number(
+        (
+          (await c.query(`EXPLAIN (FORMAT JSON) ${inner}`, p.values)).rows[0]['QUERY PLAN'] as {
+            Plan: { 'Plan Rows': number };
+          }[]
+        )[0].Plan['Plan Rows'],
+      );
+    const count = async (c: pg.PoolClient) => {
+      if (withCount === 'planned') return planned(c);
+      if (withCount === 'estimated') {
+        const estimate = await planned(c);
+        if (estimate >= ESTIMATE_EXACT_BELOW) return estimate;
+      }
+      return Number((await c.query(countSql, p.values)).rows[0].n);
+    };
     const run = (via: Database) =>
       via.asUser(
         claims,
         async (c) => {
           const r = await c.query({ text: sql, values: p.values, types: API_TYPES });
-          const total = withCount ? Number((await c.query(countSql, p.values)).rows[0].n) : undefined;
+          const total = withCount ? await count(c) : undefined;
           return { rows: r.rows, columns: r.fields.map((f) => f.name), total };
         },
         searchPath(t.schema),
@@ -236,7 +277,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.get('/rest/v1/:table', { exposeHeadRoute: false }, async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, false, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     const q = { ...(req.query as Query) };
     // Range: 0-24 pages like limit/offset; explicit limit and offset win.
     const range = parseRange(req.headers.range);
@@ -244,9 +285,11 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
       if (q.offset === undefined) q.offset = String(range.offset);
       if (q.limit === undefined && range.limit !== undefined) q.limit = String(range.limit);
     }
-    const { rows, columns, total } = await read(cache, claims, t, q, prefer(req).count === 'exact', { req, reply });
+    const mode = countMode(prefer(req).count);
+    const { rows, columns, total } = await read(cache, claims, t, q, mode, { req, reply });
     const offset = Number(single(q, 'offset') ?? 0);
-    if (total !== undefined && offset > 0 && offset >= total) {
+    // Only an exact count can say a range is past the end; an estimate may be wrong.
+    if (mode === 'exact' && total !== undefined && offset > 0 && offset >= total) {
       reply.header('Content-Range', `*/${total}`);
       throw new ApiError(416, `Requested range starts at ${offset}, past the ${total} rows`, 'range_not_satisfiable');
     }
@@ -258,15 +301,16 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.head('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, false, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
-    const { total } = await read(cache, claims, t, { ...(req.query as Query), limit: '0' }, true, { req, reply });
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
+    const mode = countMode(prefer(req).count) || 'exact';
+    const { total } = await read(cache, claims, t, { ...(req.query as Query), limit: '0' }, mode, { req, reply });
     reply.header('Content-Range', `*/${total}`);
     return reply.code(200).send();
   });
 
   app.post('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     if (t.kind !== 'table') throw new ApiError(405, 'Cannot insert into a view');
     const body = req.body;
     const rows = (Array.isArray(body) ? body : [body]) as Record<string, unknown>[];
@@ -303,7 +347,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.patch('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     const q = req.query as Query;
     const top = topLevelQuery(q);
     if (!hasFilter(top))
@@ -325,7 +369,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.delete('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     const q = req.query as Query;
     const top = topLevelQuery(q);
     if (!hasFilter(top))
@@ -350,6 +394,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     // A GET rpc reads (Accept-Profile); a POST may write (Content-Profile).
     const fn = await profile(req, reply, req.method !== 'GET').fn(name);
     if (!fn) throw new ApiError(404, `Function "${name}" does not exist`, 'unknown_function');
+    if (fn.deprecation) reply.headers(deprecationHeaders(fn.deprecation));
     const args = (req.method === 'GET' ? req.query : (req.body ?? {})) as Record<string, unknown>;
     if (typeof args !== 'object' || Array.isArray(args)) throw new ApiError(400, 'Arguments must be a JSON object');
     const known = new Map(fn.args.map((a) => [a.name, a]));
@@ -366,11 +411,20 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     // data, whatever the function does (read-only credentials, such as a read-only impersonation,
     // are otherwise only checked by HTTP method).
     const readOnly = req.method === 'GET' || req.method === 'HEAD';
-    const result = await db.asUser(
-      claims,
-      (c) => c.query({ text: sql, values: p.values, types: API_TYPES }),
-      searchPath(fn.schema, readOnly),
-    );
+    const run = (via: Database) =>
+      via.asUser(
+        claims,
+        (c) => c.query({ text: sql, values: p.values, types: API_TYPES }),
+        searchPath(fn.schema, readOnly),
+      );
+    // A GET call is read-only, so a healthy read replica may answer it (M6.5), as for table reads;
+    // a function that tries to write fails there and is answered by the primary, which refuses it
+    // the same way (READ ONLY). Studio's owner calls stay on the primary.
+    const replicas = ctx.replicas;
+    const result =
+      readOnly && replicas && !ownerMode(claims)
+        ? await replicas.read(replicas.route(req, reply), reply, run)
+        : await run(db);
     // Scalar functions come back as a single column named after the function.
     if (!fn.returnsSet && result.rows.length === 1 && result.fields.length === 1 && result.fields[0].name === fn.name) {
       return reply.type('application/json').send(JSON.stringify(result.rows[0][fn.name]));

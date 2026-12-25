@@ -2,12 +2,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import type { Server } from '../../src/server.js';
 import { connectWhenReady, pgRecoveryTime } from '../../src/backup/pitr.js';
+import { startFakeS3 } from './fake-s3.js';
 import { freshServer, newIp } from './helpers.js';
 
 /**
@@ -90,6 +91,8 @@ before(async () => {
     PITR_ENABLED: 'true',
     PITR_SLOT: SLOT,
     PITR_BASE_SCHEDULE: '@yearly',
+    // Drills run when a test asks; the scheduled drill test turns the schedule on itself.
+    PITR_DRILL_SCHEDULE: 'off',
     BACKUP_ENCRYPTION_KEY: KEY,
   });
   service = await s.ctx.jwt.serviceKey;
@@ -102,7 +105,8 @@ before(async () => {
 
 after(async () => {
   await s?.close();
-  for (const k of ['PITR_ENABLED', 'PITR_SLOT', 'PITR_BASE_SCHEDULE', 'BACKUP_ENCRYPTION_KEY']) delete process.env[k];
+  for (const k of ['PITR_ENABLED', 'PITR_SLOT', 'PITR_BASE_SCHEDULE', 'PITR_DRILL_SCHEDULE', 'BACKUP_ENCRYPTION_KEY'])
+    delete process.env[k];
   await until(
     'the WAL receiver to stop',
     async () => !(await s.pitr.slot().catch(() => ({ active: false }))).active,
@@ -146,6 +150,17 @@ test('WAL streams through the replication slot into an encrypted archive', async
 });
 
 test('a base backup is taken from the WAL stream, encrypted and checksummed', async () => {
+  // The first base backup starts by itself once WAL streams (in the background, so the WAL test
+  // above kept archiving meanwhile); a second one is refused until it finishes.
+  await until(
+    'the automatic first base backup',
+    async () => {
+      await s.pitr.tick();
+      const all = await s.pitr.bases();
+      return all.length > 0 && all.every((b) => b.state !== 'running');
+    },
+    600_000,
+  );
   const b = await s.pitr.createBase('manual');
   assert.equal(b.state, 'completed', b.error);
   assert.equal(b.file!.name, 'base.tar.gz.enc');
@@ -215,6 +230,88 @@ test('recover to a named restore point', async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+test('the archive is copied off-site, and recovery works after the local archive is deleted (M2.1)', async (t) => {
+  const s3 = await startFakeS3('pitr-offsite');
+  const cfg = s.ctx.cfg.backups;
+  cfg.s3 = {
+    backend: 's3',
+    endpoint: s3.url,
+    region: 'us-east-1',
+    bucket: s3.bucket,
+    accessKeyId: s3.accessKeyId,
+    secretAccessKey: s3.secretAccessKey,
+    forcePathStyle: true,
+    prefix: 'prod/',
+  };
+  const moved = `${DIR}-moved-aside`;
+  try {
+    await s.ctx.db.query(`INSERT INTO public.ledger (note) SELECT 'offsite ' || g FROM generate_series(1, 5) g`);
+    const expected = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.ledger`)).rows[0].n;
+    const target = (
+      await s.ctx.db.query(`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS t`)
+    ).rows[0].t as string;
+    await new Promise((r) => setTimeout(r, 30));
+    await s.ctx.db.query(`DELETE FROM public.ledger`);
+    await admin('SELECT pg_switch_wal()');
+    await s.pitr.tick();
+    const state = await s.pitr.syncOffsite();
+    assert.equal(state?.error, null, JSON.stringify(state));
+    const keys = [...s3.objects.keys()];
+    assert.ok(
+      keys.some((k) => k.startsWith('prod/pitr/wal/') && k.endsWith('.gz.enc')),
+      keys.join(' '),
+    );
+    assert.ok(
+      keys.some((k) => /^prod\/pitr\/base\/[^/]+\/status\.json$/.test(k)),
+      keys.join(' '),
+    );
+    assert.ok(keys.includes('prod/pitr/key.json'));
+    // A sync with nothing new locally uploads nothing. The switched segment can finish archiving
+    // just after the first sync, so let the archive settle first.
+    let before = state!.uploaded_files;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      await s.pitr.tick();
+      const now = (await s.pitr.syncOffsite())!.uploaded_files;
+      if (now === before) break;
+      before = now;
+    }
+    assert.equal((await s.pitr.syncOffsite())!.uploaded_files, before);
+    const status = (await api('GET', '/admin/v1/backups/pitr')).json();
+    assert.equal(status.offsite.error, null);
+    assert.ok(status.offsite.wal_files >= 1 && status.offsite.bases >= 1, JSON.stringify(status.offsite));
+
+    // The server's disk loses the archive: the WAL, the base backups and the key salt.
+    await rm(moved, { recursive: true, force: true });
+    await mkdir(moved, { recursive: true });
+    for (const d of ['wal', 'base', 'key.json']) await rename(path.join(DIR, 'pitr', d), path.join(moved, d));
+    assert.equal((await s.pitr.bases()).length, 0);
+
+    const dir = `${DIR}-recovered-offsite`;
+    await rm(dir, { recursive: true, force: true });
+    const rec = await s.pitr.prepare({ target, directory: dir });
+    assert.equal(rec.state, 'completed', rec.error);
+    assert.match(
+      rec.details.join(' '),
+      /Fetched from off-site first: \d+ base backup\(s\), \d+ WAL file\(s\), the key salt/,
+    );
+    assert.ok((await s.pitr.bases()).length >= 1, 'the base backups are back locally');
+    if (!PG_CTL) t.diagnostic('not started: no same-version PostgreSQL server binaries, or running as root');
+    else {
+      const n = await withRecovered(
+        dir,
+        async (c) => (await c.query(`SELECT count(*)::int AS n FROM public.ledger`)).rows[0].n,
+      );
+      assert.equal(n, expected, 'recovered from the off-site copy alone');
+    }
+    await rm(dir, { recursive: true, force: true });
+  } finally {
+    cfg.s3 = null;
+    await rm(moved, { recursive: true, force: true });
+    await s3.close();
+  }
+});
+
 test('the recovery drill proves recovery is exact, or says why it could not run', async () => {
   const d = await s.pitr.drill();
   if (PG_CTL) {
@@ -232,6 +329,84 @@ test('the recovery drill proves recovery is exact, or says why it could not run'
     'drill markers are cleaned up',
   );
   assert.ok(!existsSync(path.join(DIR, 'pitr/drills', d.id)));
+});
+
+test('drills run on PITR_DRILL_SCHEDULE; the PITR alert kinds measure what they say (M2.2)', async () => {
+  const cfg = s.ctx.cfg.backups.pitr;
+  assert.equal(await s.pitr.nextDrillAt(), null, 'no schedule: no scheduled drill');
+  cfg.drillSchedule = '@daily';
+  try {
+    // No scheduled drill yet: one is due now, and the next tick starts it on this (the leader) server.
+    const due = await s.pitr.nextDrillAt();
+    assert.ok(due && due.getTime() <= Date.now());
+    const before = (await s.pitr.recoveries()).filter((r) => r.kind === 'drill').length;
+    await until(
+      'the scheduled drill',
+      async () => {
+        (s.pitr as unknown as { ticks: number }).ticks = 0; // the slow checks run on this tick
+        await s.pitr.tick();
+        const drills = (await s.pitr.recoveries()).filter((r) => r.kind === 'drill' && r.scheduled);
+        return drills.length > 0 && drills[0].state !== 'running';
+      },
+      120_000,
+    );
+    const drills = (await s.pitr.recoveries()).filter((r) => r.kind === 'drill');
+    assert.equal(drills.length, before + 1);
+    assert.ok(['completed', 'skipped'].includes(drills[0].state), drills[0].error);
+    // The next one is a day after it, not now.
+    const next = await s.pitr.nextDrillAt();
+    assert.ok(next && next.getTime() > Date.now(), String(next));
+  } finally {
+    cfg.drillSchedule = null;
+  }
+
+  const rule = (kind: string) => ({
+    id: 'r',
+    name: kind,
+    kind,
+    params: {},
+    threshold: 0,
+    window_min: 5,
+    severity: 'warning' as const,
+    channels: [],
+    enabled: true,
+    public: false,
+  });
+  await s.pitr.refreshStats();
+  assert.equal(await s.alerts.measure(rule('pitr_streaming')), 0, 'the stream is running');
+  const retained = await s.alerts.measure(rule('wal_slot_retained_bytes'));
+  assert.equal(retained, s.pitr.stats.retainedBytes);
+  assert.ok(retained! >= 0);
+  assert.equal(await s.alerts.measure(rule('replica_lag_bytes')), 0, 'no replicas here; the WAL receiver is not one');
+  const age = await s.alerts.measure(rule('drill_age_days'));
+  if (s.pitr.stats.lastPassedDrillAt) assert.ok(age! < 1, String(age));
+  else assert.equal(age, 1e6, 'no drill has passed (PostgreSQL could not be started here)');
+  // A stopped stream reads 1.
+  const saved = s.pitr.stats.slotActive;
+  s.pitr.stats.slotActive = false;
+  assert.equal(await s.alerts.measure(rule('pitr_streaming')), 1);
+  s.pitr.stats.slotActive = saved;
+});
+
+test('measured recovery objectives come from the live stream and real drills (M2.4)', async () => {
+  const st = (
+    await s.app.inject({
+      method: 'GET',
+      url: '/admin/v1/backups/pitr',
+      headers: { authorization: `Bearer ${service}` },
+    })
+  ).json();
+  const o = st.objectives;
+  assert.ok(o, JSON.stringify(st).slice(0, 300));
+  assert.equal(typeof o.rpo.local_seconds, 'number', 'the stream is up, so its lag is measured');
+  assert.ok(o.rpo.local_seconds >= 0 && o.rpo.local_seconds < 60, String(o.rpo.local_seconds));
+  const passed = (await s.pitr.recoveries()).filter((r) => r.kind === 'drill' && r.state === 'completed');
+  if (passed.length) {
+    assert.equal(o.rto.drills, Math.min(10, passed.length));
+    assert.equal(o.rto.last_ms, passed[0].duration_ms);
+    assert.ok(o.rto.median_ms > 0 && o.rto.max_ms >= o.rto.median_ms);
+  } else assert.equal(o.rto, null, 'no drill passed here (no PostgreSQL server binaries)');
+  assert.equal(o.rpo.offsite_seconds, null, 'off-site copies are off in this test now');
 });
 
 test('the API: status, validation, restore points, recover, audit; service key only', async () => {

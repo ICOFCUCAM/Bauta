@@ -64,6 +64,10 @@ export function openApiSpec(): Record<string, unknown> {
         name: 'Organisation',
         description: 'One project signs its members in to the organisation’s other projects (OpenID Connect)',
       },
+      {
+        name: 'Deployments',
+        description: 'What was deployed when, by what, and how it went; the environments Studio can switch between',
+      },
       { name: 'Admin' },
       {
         name: 'Access',
@@ -203,9 +207,23 @@ export function openApiSpec(): Record<string, unknown> {
 
       // ------------------------------------------------------------------ rest
       '/rest/v1/': {
-        get: op('REST', 'Describe exposed tables and functions', SERVICE, {
-          responses: { 200: ok('Schema'), ...errors(403) },
-        }),
+        get: op(
+          'REST',
+          'Describe exposed tables and functions; with Accept: application/openapi+json, as an OpenAPI 3.1 document',
+          SERVICE,
+          {
+            parameters: [
+              {
+                name: 'Accept',
+                in: 'header',
+                required: false,
+                description: 'application/openapi+json for OpenAPI 3.1 (paths per table, view and function)',
+                schema: { type: 'string' },
+              },
+            ],
+            responses: { 200: ok('Schema, or the OpenAPI document'), ...errors(403) },
+          },
+        ),
       },
       '/rest/v1/_reload': {
         post: op('REST', 'Reload the schema cache', SERVICE, { responses: { 200: ok('Reloaded'), ...errors(403) } }),
@@ -535,6 +553,16 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Export'), ...errors(401, 404, 429) },
         }),
       },
+      '/auth/v1/user/identities/authorize': {
+        get: op('Auth', 'Link another sign-in provider to this account (AUTH_MANUAL_LINKING)', USER, {
+          parameters: [
+            query('provider', 'The provider to link'),
+            query('redirect_to', 'Where to go after linking'),
+            query('skip_http_redirect', 'true: return {url} instead of redirecting'),
+          ],
+          responses: { 200: ok('{url}'), 302: ok('To the provider'), ...errors(401, 403, 404, 422) },
+        }),
+      },
       '/auth/v1/user/identities/{id}': {
         delete: op('Auth', 'Unlink an OAuth identity (at least one sign-in method must remain)', USER, {
           parameters: [path('id', 'Identity id')],
@@ -701,6 +729,21 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 303: ok('To redirect_to with a code or tokens'), ...errors(400, 403) },
         }),
       },
+      '/auth/v1/sso/saml/logout': {
+        post: op('SSO', 'Sign out of Bauta and of the identity provider (SAML Single Logout)', USER, {
+          description:
+            'Ends the user’s Bauta sessions now. Returns the identity provider’s logout URL to send the browser to, or null when it has no Single Logout endpoint.',
+          requestBody: body({ type: 'object', properties: { redirect_to: { type: 'string' } } }),
+          responses: { 200: ok('{url}'), ...errors(401) },
+        }),
+      },
+      '/auth/v1/sso/saml/slo': {
+        get: op('SSO', 'Single Logout endpoint for the identity provider (HTTP-Redirect, signed messages only)', NONE, {
+          description:
+            'A LogoutRequest ends every Bauta session of that user and is answered with a LogoutResponse; a LogoutResponse to Bauta’s own request sends the browser to redirect_to.',
+          responses: { 303: ok('To the identity provider or redirect_to'), ...errors(400, 404) },
+        }),
+      },
       '/auth/v1/admin/sso/providers': {
         get: op('Auth admin', 'SAML identity providers and the details to give them', SERVICE, {
           responses: { 200: ok('OK') },
@@ -719,6 +762,10 @@ export function openApiSpec(): Record<string, unknown> {
                 metadata_url: { type: 'string' },
                 domains: { type: 'array', items: { type: 'string' } },
                 attribute_mapping: { type: 'object' },
+                want_encrypted_assertions: {
+                  type: 'boolean',
+                  description: 'Refuse assertions not encrypted to Bauta (needs AUTH_SAML_SP_PRIVATE_KEY)',
+                },
               },
             }),
             responses: { 201: ok('Created'), ...errors(400, 409) },
@@ -730,7 +777,7 @@ export function openApiSpec(): Record<string, unknown> {
           parameters: [path('id', 'Provider id')],
           responses: { 200: ok('OK'), ...errors(404) },
         }),
-        put: op('Auth admin', 'Change metadata, domains, attribute mapping, name, or disable it', SERVICE, {
+        put: op('Auth admin', 'Change metadata, domains, attribute mapping, name, encryption, or disable it', SERVICE, {
           parameters: [path('id', 'Provider id')],
           responses: { 200: ok('OK'), ...errors(400, 404, 409) },
         }),
@@ -806,6 +853,21 @@ export function openApiSpec(): Record<string, unknown> {
         post: op('Auth', 'Create an MFA challenge', USER, {
           parameters: [path('id', 'Factor id')],
           responses: { 200: ok('Challenge'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/factors/recovery-codes': {
+        post: op('Auth', 'Create 10 one-time recovery codes (shown once; replaces the old ones)', USER, {
+          description: 'Needs a verified factor, and an aal2 session once the user has one.',
+          responses: { 200: ok('{codes}'), ...errors(401, 403, 409) },
+        }),
+        get: op('Auth', 'How many recovery codes the user has, and how many are left', USER, {
+          responses: { 200: ok('{total, remaining}'), ...errors(401) },
+        }),
+      },
+      '/auth/v1/factors/recovery': {
+        post: op('Auth', 'Spend a recovery code: upgrades the session to aal2', USER, {
+          requestBody: body({ type: 'object', required: ['code'], properties: { code: { type: 'string' } } }),
+          responses: { 200: ok('Session', ref('Session')), ...errors(401, 409, 422, 429) },
         }),
       },
       '/auth/v1/factors/{id}/verify': {
@@ -908,8 +970,16 @@ export function openApiSpec(): Record<string, unknown> {
 
       // ------------------------------------------------------------------ rest extras
       '/rest/v1/_types': {
-        get: op('REST', 'TypeScript types for the exposed schema', SERVICE, {
-          responses: { 200: ok('TypeScript source (text/plain)') },
+        get: op('REST', 'Types for the exposed schema, in TypeScript or the language of another client', SERVICE, {
+          parameters: [
+            {
+              name: 'lang',
+              in: 'query',
+              description: 'typescript (default), python, dart, swift, kotlin or csharp',
+              schema: { type: 'string', enum: ['typescript', 'python', 'dart', 'swift', 'kotlin', 'csharp'] },
+            },
+          ],
+          responses: { 200: ok('Source code (text/plain)'), ...errors(400, 403) },
         }),
       },
 
@@ -943,6 +1013,58 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403, 413) },
         }),
       },
+      '/admin/v1/database/ddl': {
+        post: op(
+          'Database',
+          'Typed schema changes: operations become quoted SQL; with apply, they run in one transaction with a lock timeout (concurrent index statements after it)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['operations'],
+              properties: {
+                operations: {
+                  type: 'array',
+                  minItems: 1,
+                  maxItems: 100,
+                  items: {
+                    type: 'object',
+                    required: ['op'],
+                    properties: {
+                      op: {
+                        type: 'string',
+                        enum: [
+                          'create_table',
+                          'drop_table',
+                          'rename_table',
+                          'add_column',
+                          'drop_column',
+                          'rename_column',
+                          'alter_column',
+                          'create_index',
+                          'drop_index',
+                          'enable_rls',
+                          'disable_rls',
+                        ],
+                      },
+                      schema: { type: 'string', description: 'Defaults to public' },
+                      table: { type: 'string' },
+                      columns: {
+                        type: 'array',
+                        description: 'create_table: column specs; create_index: column names',
+                      },
+                      column: { description: 'add_column: a column spec; drop, rename and alter_column: its name' },
+                    },
+                  },
+                },
+                apply: { type: 'boolean', description: 'Run the changes; left out, only the SQL and its checks' },
+                lock_timeout_ms: { type: 'integer', minimum: 100, maximum: 600000, description: 'Default 5000' },
+              },
+            }),
+            responses: { 200: ok('Result'), ...errors(400, 403, 409) },
+          },
+        ),
+      },
       '/admin/v1/database/preview': {
         post: op(
           'Database',
@@ -970,7 +1092,19 @@ export function openApiSpec(): Record<string, unknown> {
           {
             requestBody: body({
               type: 'object',
-              properties: { query: { type: 'string' }, analyze: { type: 'boolean' } },
+              properties: {
+                query: { type: 'string' },
+                analyze: { type: 'boolean' },
+                role: {
+                  type: ['string', 'null'],
+                  enum: ['anon', 'authenticated', null],
+                  description: 'Plan the query as this API role, with its row level security; left out, as the owner',
+                },
+                claims: {
+                  type: 'object',
+                  description: 'JWT claims for the role (e.g. sub), seen by auth.uid() and auth.jwt() in policies',
+                },
+              },
             }),
             responses: { 200: ok('Result'), ...errors(400, 403) },
           },
@@ -1340,6 +1474,37 @@ export function openApiSpec(): Record<string, unknown> {
           },
         ),
       },
+      '/admin/v1/branches/masking': {
+        get: op(
+          'Branches',
+          'Masking rules for branches made with data, the strategies, and columns that look personal',
+          SERVICE,
+          { responses: { 200: ok('Result'), ...errors(403) } },
+        ),
+        put: op('Branches', 'Replace the masking rules (checked against main’s columns)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['rules'],
+            properties: {
+              rules: {
+                type: 'array',
+                maxItems: 500,
+                items: {
+                  type: 'object',
+                  required: ['table', 'column', 'strategy'],
+                  properties: {
+                    schema: { type: 'string' },
+                    table: { type: 'string' },
+                    column: { type: 'string' },
+                    strategy: { type: 'string', enum: ['null', 'redact', 'email', 'phone', 'hash', 'zero'] },
+                  },
+                },
+              },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
       '/admin/v1/branches/{name}/diff': {
         get: op(
           'Branches',
@@ -1503,6 +1668,22 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(403, 404, 501) },
         }),
       },
+      '/admin/v1/queues/{name}/dead-letter': {
+        get: op('Queues', "The queue's dead-letter setting, or null", SERVICE, {
+          parameters: [path('name', 'Queue')],
+          responses: { 200: ok('{queue_name, max_reads, dead_letter_queue} or null'), ...errors(403, 404, 501) },
+        }),
+        put: op('Queues', 'Set {max_reads, dead_letter_queue?}, or remove with {dead_letter: null}', SERVICE, {
+          parameters: [path('name', 'Queue')],
+          responses: { 200: ok('The setting'), ...errors(400, 403, 404, 501) },
+        }),
+      },
+      '/admin/v1/queues/{name}/samples': {
+        get: op('Queues', 'Depth, oldest age and dead-lettered count per minute (14 days kept)', SERVICE, {
+          parameters: [path('name', 'Queue'), query('hours', 'How far back, 1–336 (default 24)', { type: 'integer' })],
+          responses: { 200: ok('Samples, oldest first'), ...errors(403, 404, 501) },
+        }),
+      },
       '/admin/v1/queues/{name}/purge': {
         post: op('Queues', 'Delete every waiting message', SERVICE, {
           parameters: [path('name', 'Queue')],
@@ -1576,6 +1757,21 @@ export function openApiSpec(): Record<string, unknown> {
           parameters: [path('id', 'Trace id (32 hex) or request id')],
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
+      },
+      '/admin/v1/observability/kpis': {
+        get: op(
+          'Observability',
+          'Service tiles for the Overview: function invocations, errors and p95; realtime connections now and at peak; webhook deliveries, queue and workflow runs; sign-ins; database cache hit, wraparound and replica lag',
+          SERVICE,
+          {
+            parameters: [
+              query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+              query('from', 'Start (ISO date)'),
+              query('to', 'End (ISO date)'),
+            ],
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
       },
       '/admin/v1/observability/overview': {
         get: op(
@@ -1715,6 +1911,12 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
       },
+      '/admin/v1/cli': {
+        get: op('Platform', 'The CLI’s command reference (what `bauta help` prints), in sections', SERVICE, {
+          parameters: [],
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+      },
       '/admin/v1/usage': {
         get: op(
           'Observability',
@@ -1766,6 +1968,171 @@ export function openApiSpec(): Record<string, unknown> {
         get: op('Observability', 'Incidents, newest first', SERVICE, {
           parameters: [query('open', 'true: only firing')],
           responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/alerts/silences': {
+        get: op('Observability', 'Silences that have not ended (all=true: also past ones)', SERVICE, {
+          parameters: [query('all', 'true: include ended silences')],
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+        post: op('Observability', 'Silence one rule, a severity, or every rule for a while', SERVICE, {
+          requestBody: json({
+            type: 'object',
+            required: ['reason'],
+            properties: {
+              rule_id: { type: 'string', nullable: true },
+              severity: { type: 'string', nullable: true, enum: ['info', 'warning', 'critical'] },
+              starts_at: { type: 'string', format: 'date-time' },
+              ends_at: { type: 'string', format: 'date-time' },
+              duration_minutes: { type: 'integer' },
+              reason: { type: 'string' },
+            },
+          }),
+          responses: { 201: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/silences/{id}': {
+        delete: op('Observability', 'End a silence now', SERVICE, {
+          parameters: [path('id', 'Silence id')],
+          responses: { 204: { description: 'Ended' }, ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/incidents/{id}': {
+        get: op('Observability', 'An incident with its notes, acknowledgement, assignee and rule', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+        patch: op('Observability', 'Assign an incident or set its runbook link', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          requestBody: json({
+            type: 'object',
+            properties: {
+              assignee: { type: 'string', nullable: true },
+              runbook_url: { type: 'string', nullable: true },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/incidents/{id}/acknowledge': {
+        post: op('Observability', 'Acknowledge an incident (and take it, when nobody is assigned)', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/incidents/{id}/notes': {
+        post: op('Observability', 'Add a note to an incident', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          requestBody: json({ type: 'object', required: ['text'], properties: { text: { type: 'string' } } }),
+          responses: { 201: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/incidents/{id}/resolve': {
+        post: op('Observability', 'Resolve an incident by hand', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404, 409) },
+        }),
+      },
+      '/admin/v1/observability/breakdown': {
+        get: op(
+          'Observability',
+          'Requests by table, credential or client: count, server errors, latency and bytes',
+          SERVICE,
+          {
+            parameters: [
+              query('by', 'table, key or client'),
+              query('hours', 'Over the last … hours (default 24)'),
+              query('limit', 'At most 500'),
+            ],
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+      },
+      '/admin/v1/observability/trace-export': {
+        get: op(
+          'Observability',
+          'OTLP trace export: on or off, spans sent, queued, dropped and the last error',
+          SERVICE,
+          {
+            responses: { 200: ok('Result'), ...errors(403) },
+          },
+        ),
+      },
+      '/admin/v1/errors': {
+        get: op(
+          'Observability',
+          'Error groups: unhandled server errors and failed functions, grouped by cause',
+          SERVICE,
+          {
+            parameters: [
+              query('status', 'open, resolved or ignored'),
+              query('source', 'server or function'),
+              query('q', 'Search titles and culprits'),
+              query('limit', 'At most 500'),
+            ],
+            responses: { 200: ok('Result'), ...errors(403) },
+          },
+        ),
+      },
+      '/admin/v1/errors/{fingerprint}': {
+        get: op('Observability', 'An error group with its latest occurrences, traces and releases', SERVICE, {
+          parameters: [path('fingerprint', 'Group fingerprint (32 hex characters)')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+        patch: op('Observability', 'Resolve, ignore or reopen an error group', SERVICE, {
+          parameters: [path('fingerprint', 'Group fingerprint (32 hex characters)')],
+          requestBody: json({
+            type: 'object',
+            required: ['status'],
+            properties: { status: { type: 'string', enum: ['open', 'resolved', 'ignored'] } },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/slos': {
+        get: op('Observability', 'Service level objectives with their error budgets and burn rates', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+        post: op('Observability', 'Create an SLO (availability or latency, measured from request counts)', SERVICE, {
+          requestBody: json({
+            type: 'object',
+            required: ['name', 'kind', 'objective'],
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              service: { type: 'string', nullable: true },
+              route_prefix: { type: 'string', nullable: true },
+              kind: { type: 'string', enum: ['availability', 'latency'] },
+              objective: { type: 'number', description: 'Percent good, e.g. 99.9' },
+              latency_ms: { type: 'integer', description: 'For latency SLOs: a measured bucket bound' },
+              window_days: { type: 'integer', default: 28 },
+              runbook_url: { type: 'string', nullable: true },
+              enabled: { type: 'boolean' },
+            },
+          }),
+          responses: { 201: ok('Result'), ...errors(400, 403, 409) },
+        }),
+      },
+      '/admin/v1/slos/{id}': {
+        get: op('Observability', 'An SLO with its status and hourly budget history', SERVICE, {
+          parameters: [path('id', 'SLO id or name'), query('hours', 'History to return (default 168)')],
+          responses: { 200: ok('Result'), ...errors(403, 404) },
+        }),
+        patch: op('Observability', 'Change an SLO', SERVICE, {
+          parameters: [path('id', 'SLO id or name')],
+          requestBody: json({ type: 'object' }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+        delete: op('Observability', 'Delete an SLO and its history', SERVICE, {
+          parameters: [path('id', 'SLO id or name')],
+          responses: { 204: { description: 'Deleted' }, ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/slos/{id}/burn-alerts': {
+        post: op('Observability', 'Add the fast (14.4× over 1h) and slow (6× over 6h) burn-rate alert rules', SERVICE, {
+          requestBody: json({ type: 'object', properties: { channels: { type: 'array', items: { type: 'string' } } } }),
+          parameters: [path('id', 'SLO id or name')],
+          responses: { 201: ok('Result'), ...errors(403, 404) },
         }),
       },
       '/admin/v1/alerts/channels': {
@@ -1879,6 +2246,19 @@ export function openApiSpec(): Record<string, unknown> {
         get: op('Storage', 'The current object and its previous versions', SERVICE, {
           parameters: objectPath,
           responses: { 200: ok('Current object and versions') },
+        }),
+      },
+      '/storage/v1/object/version/{id}/retention': {
+        put: op('Storage', 'Set a previous version’s retention date and legal hold (locks follow versions)', SERVICE, {
+          parameters: [path('id', 'Version id')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              retain_until: { type: ['string', 'null'], format: 'date-time' },
+              legal_hold: { type: 'boolean' },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404, 423) },
         }),
       },
       '/storage/v1/object/version/{id}': {
@@ -2578,6 +2958,29 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Off-site backups') },
         }),
       },
+      '/admin/v1/schedules': {
+        get: op(
+          'Platform',
+          "Every schedule in one list: SQL cron, scheduled functions, workflows and Bauta's own",
+          SERVICE,
+          {
+            description:
+              'Each row: kind, name, schedule, next run, a waiting retry, the last run and its result, retries, and failures in the last 24 hours.',
+            responses: { 200: ok('{schedules}') },
+          },
+        ),
+      },
+      '/admin/v1/backups/offsite/verify': {
+        post: op('Backups', 'Read every off-site copy back and check it now (runs in the background)', SERVICE, {
+          responses: { 202: ok('Started'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/backups/offsite/verifications': {
+        get: op('Backups', 'Off-site checks, newest first: what was checked and every problem found', SERVICE, {
+          parameters: [query('limit', 'Max 200 (default 20)', { type: 'integer' })],
+          responses: { 200: ok('Checks') },
+        }),
+      },
       '/admin/v1/backups/{id}/offsite': {
         post: op('Backups', 'Copy a backup off-site now', SERVICE, {
           parameters: [path('id', 'Backup id')],
@@ -2911,6 +3314,30 @@ export function openApiSpec(): Record<string, unknown> {
           },
         ),
       },
+      '/sentinel/v1/audit-log/anchors': {
+        get: op(
+          'Sentinel',
+          'Audit anchors: the signed chain heads written to a locked bucket, and the checks against them',
+          SERVICE,
+          {
+            parameters: [query('limit', 'Writes and checks to return (default 20)')],
+            responses: {
+              200: ok(
+                'configured, location, schedule, check_schedule, lock_mode, retain_days, bucket_object_lock, next_write_at, next_check_at, writes, checks',
+              ),
+              ...errors(403),
+            },
+          },
+        ),
+        post: op('Sentinel', 'Write an audit anchor now (needs security:write)', SERVICE, {
+          responses: { 200: ok('The anchor written'), ...errors(400, 403, 409) },
+        }),
+      },
+      '/sentinel/v1/audit-log/anchors/check': {
+        post: op('Sentinel', 'Check both audit chains against the newest anchor in the bucket now', SERVICE, {
+          responses: { 200: ok('The check, with any problems in detail.problems'), ...errors(400, 403, 409) },
+        }),
+      },
       '/sentinel/v1/audit-log/signing-key': {
         get: op('Sentinel', "The installation's audit signing key (Ed25519), to check exports offline", SERVICE, {
           responses: { 200: ok('key_id, algorithm, public_key'), ...errors(403) },
@@ -3185,6 +3612,16 @@ export function openApiSpec(): Record<string, unknown> {
           },
         ),
       },
+      '/admin/v1/me/sign-in': {
+        post: op(
+          'Access',
+          'Record a Studio sign-in with a key (audited; a service-key sign-in is a security event)',
+          SERVICE,
+          {
+            responses: { 200: ok('{recorded: true}'), ...errors(401) },
+          },
+        ),
+      },
       '/admin/v1/me': {
         get: op('Access', 'The acting credential and its permissions', SERVICE, {
           description: 'Works with the service key (every permission) or any access token.',
@@ -3276,6 +3713,51 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 204: ok('Ended'), ...errors(404) },
         }),
       },
+      '/admin/v1/scim/tokens': {
+        get: op('Access', 'SCIM tokens (access:manage); never their values', SERVICE, {
+          responses: { 200: ok('Tokens'), ...errors(403) },
+        }),
+        post: op('Access', 'Make a SCIM token for /scim/v2 (users) or /admin/scim/v2 (members); shown once', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'target'],
+            properties: { name: { type: 'string' }, target: { type: 'string', enum: ['users', 'members'] } },
+          }),
+          responses: { 201: ok('Token'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/scim/tokens/{id}': {
+        delete: op('Access', 'Revoke a SCIM token', SERVICE, {
+          parameters: [path('id', 'Token id')],
+          responses: { 204: { description: 'Revoked' }, ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/scim/role-mappings': {
+        get: op('Access', 'Group → role mappings for SCIM-provisioned members, and the groups seen', SERVICE, {
+          responses: { 200: ok('Mappings'), ...errors(403) },
+        }),
+        put: op('Access', 'Replace the group → role mappings (never owner); members’ roles follow at once', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['mappings'],
+            properties: {
+              mappings: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['group_name', 'role'],
+                  properties: {
+                    group_name: { type: 'string', description: '"*" for members in no mapped group' },
+                    role: { type: 'string' },
+                    precedence: { type: 'integer', description: 'Lowest wins (default 100)' },
+                  },
+                },
+              },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
       '/admin/v1/members': {
         get: op('Access', 'Team members (access:manage)', SERVICE, {
           responses: { 200: ok('Members'), ...errors(403) },
@@ -3288,7 +3770,11 @@ export function openApiSpec(): Record<string, unknown> {
             required: ['email', 'role'],
             properties: {
               email: { type: 'string' },
-              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+              role: {
+                type: 'string',
+                description:
+                  'owner, admin, developer, security, read_only, billing, or a custom role (POST /admin/v1/roles)',
+              },
             },
           }),
           responses: { 201: ok('The member, with invite_url and email_sent'), ...errors(400, 403, 409) },
@@ -3300,7 +3786,11 @@ export function openApiSpec(): Record<string, unknown> {
           requestBody: body({
             type: 'object',
             properties: {
-              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+              role: {
+                type: 'string',
+                description:
+                  'owner, admin, developer, security, read_only, billing, or a custom role (POST /admin/v1/roles)',
+              },
               status: { enum: ['active', 'disabled'] },
             },
           }),
@@ -3330,9 +3820,21 @@ export function openApiSpec(): Record<string, unknown> {
             properties: {
               name: { type: 'string', maxLength: 64 },
               scopes: { type: 'array', items: { type: 'string' } },
-              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+              role: {
+                type: 'string',
+                description:
+                  'owner, admin, developer, security, read_only, billing, or a custom role (POST /admin/v1/roles)',
+              },
               full_access: { type: 'boolean', default: false },
-              expires_in_days: { type: ['integer', 'null'], minimum: 1, maximum: 365, default: 90 },
+              expires_in_days: {
+                anyOf: [
+                  { type: 'integer', minimum: 1, maximum: 365 },
+                  { type: 'null' },
+                  { type: 'string', enum: ['never'] },
+                ],
+                default: 90,
+                description: 'Days, 1 to 365; null or "never" for a token that never expires (owners only)',
+              },
               expires_at: { type: 'string', format: 'date-time' },
               allowed_cidrs: { type: 'array', maxItems: 20, items: { type: 'string' } },
             },
@@ -3365,7 +3867,14 @@ export function openApiSpec(): Record<string, unknown> {
             type: 'object',
             properties: {
               grace_hours: { type: 'integer', minimum: 0, maximum: 168, default: 0 },
-              expires_in_days: { type: ['integer', 'null'], minimum: 1, maximum: 365 },
+              expires_in_days: {
+                anyOf: [
+                  { type: 'integer', minimum: 1, maximum: 365 },
+                  { type: 'null' },
+                  { type: 'string', enum: ['never'] },
+                ],
+                description: 'Days, 1 to 365; null or "never" for never (owners only)',
+              },
               expires_at: { type: 'string', format: 'date-time' },
             },
           }),
@@ -4466,13 +4975,27 @@ export function openApiSpec(): Record<string, unknown> {
         ),
       },
       '/admin/v1/advisors/indexes': {
-        get: op('Advisors', 'Index suggestions for the slowest statements, measured on a rolled-back copy', SERVICE, {
-          responses: { 200: ok('Suggestions') },
-        }),
-        post: op('Advisors', 'Index suggestions for one query', SERVICE, {
-          requestBody: body({ type: 'object', required: ['query'], properties: { query: { type: 'string' } } }),
-          responses: { 200: ok('Suggestions'), ...errors(400) },
-        }),
+        get: op(
+          'Advisors',
+          'Index suggestions for the slowest statements; never builds an index (measured with hypopg when installed, otherwise not measured)',
+          SERVICE,
+          { responses: { 200: ok('Suggestions') } },
+        ),
+        post: op(
+          'Advisors',
+          'Index suggestions for one query, or for the workload with measure: true; without hypopg each index is tried in a rolled-back transaction',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: {
+                query: { type: 'string', description: 'The SELECT to analyse' },
+                measure: { type: 'boolean', description: 'With no query: measure the workload’s suggestions' },
+              },
+            }),
+            responses: { 200: ok('Suggestions'), ...errors(400) },
+          },
+        ),
       },
       '/sentinel/v1/baselines': {
         get: op('Sentinel', 'Behavioural baselines per credential and the anomalies found', SERVICE, {
@@ -4606,6 +5129,49 @@ export function openApiSpec(): Record<string, unknown> {
         delete: op('Organisation', 'Remove a project: new sign-ins stop at once', SERVICE, {
           responses: { 204: ok('Removed') },
         }),
+        patch: op('Organisation', 'Label a linked project with the environment it serves (null removes it)', SERVICE, {
+          requestBody: body({ type: 'object', properties: { environment: { type: ['string', 'null'] } } }),
+          responses: { 200: ok('Updated'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/deployments': {
+        get: op(
+          'Deployments',
+          'Deployment history: server starts on a new version, upgrades, deployments reported by an external deployer, and GitHub deploy runs',
+          SERVICE,
+          { parameters: [query('limit', '1 to 500, default 50')], responses: { 200: ok('Result'), ...errors(403) } },
+        ),
+        post: op(
+          'Deployments',
+          'Record a deployment (an upgrade or an external deployer such as DeployPro), or finish one reported earlier by passing its id',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['status'],
+              properties: {
+                id: { type: 'string', description: 'A deployment reported earlier, to update' },
+                version: { type: 'string' },
+                release: { type: 'string' },
+                previous_version: { type: 'string' },
+                source: { type: 'string', enum: ['upgrade', 'external'] },
+                status: { type: 'string', enum: ['running', 'succeeded', 'failed', 'rolled_back', 'aborted'] },
+                detail: { type: 'object', description: 'Up to 16 kB: build link, commit, steps' },
+                started_at: { type: 'string', format: 'date-time' },
+                finished_at: { type: 'string', format: 'date-time' },
+              },
+            }),
+            responses: { 200: ok('Updated'), 201: ok('Recorded'), ...errors(400, 403, 404) },
+          },
+        ),
+      },
+      '/admin/v1/environments': {
+        get: op(
+          'Deployments',
+          'Named environments for the Studio selector: this project, linked projects labelled with an environment, and open branches as previews',
+          SERVICE,
+          { responses: { 200: ok('Result'), ...errors(403) } },
+        ),
       },
       '/admin/v1/workflows': {
         get: op('Workflows', 'Workflows with their last run and the last 24 hours', SERVICE, {
@@ -5504,6 +6070,14 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('OK'), ...errors(404) },
         }),
       },
+      '/auth/v1/admin/audit/verify': {
+        get: op('Auth admin', "Check the Auth audit trail's hash chain from its base to its head", SERVICE, {
+          responses: {
+            200: ok('ok, entries, erased, unchained, base, head, and the first problem if any'),
+            ...errors(),
+          },
+        }),
+      },
       '/auth/v1/admin/audit': {
         get: op('Auth admin', 'The Auth audit trail (auth.audit_log_entries), newest first', SERVICE, {
           parameters: [
@@ -5616,10 +6190,52 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Names') },
         }),
       },
+      '/admin/v1/function-variables': {
+        get: op('Edge Functions', 'Plain (non-secret) variables, with their values', SERVICE, {
+          responses: { 200: ok('Variables') },
+        }),
+      },
+      '/admin/v1/function-variables/{name}': {
+        parameters: [path('name', 'Variable name: A-Z, 0-9 and _')],
+        put: op('Edge Functions', 'Set a plain variable (its value is stored and shown in clear)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['value'],
+            properties: {
+              value: { type: 'string', maxLength: 16384 },
+              description: { type: 'string', maxLength: 300 },
+              functions: {
+                type: ['array', 'null'],
+                items: { type: 'string' },
+                description: 'Only these functions get it; null: every function',
+              },
+            },
+          }),
+          responses: { 200: ok('Saved'), ...errors(400, 409) },
+        }),
+        delete: op('Edge Functions', 'Delete a plain variable', SERVICE, {
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
       '/admin/v1/function-secrets/{name}': {
         parameters: [path('name', 'Secret name')],
         put: op('Edge Functions', 'Set a secret', SERVICE, {
-          requestBody: body({ type: 'object', required: ['value'], properties: { value: { type: 'string' } } }),
+          requestBody: body({
+            type: 'object',
+            properties: {
+              value: {
+                type: 'string',
+                maxLength: 16384,
+                description: 'Needed for a new secret; a new value keeps the old one as a version',
+              },
+              description: { type: 'string', maxLength: 300 },
+              functions: {
+                type: ['array', 'null'],
+                items: { type: 'string' },
+                description: 'Only these functions see it; null: every function',
+              },
+            },
+          }),
           responses: { 200: ok('Saved'), ...errors(400) },
         }),
         delete: op('Edge Functions', 'Delete a secret', SERVICE, { responses: { 204: ok('Deleted'), ...errors(404) } }),

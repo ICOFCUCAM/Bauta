@@ -52,7 +52,8 @@ async function signIn(key: string) {
 
 test('create a read-only token in Studio, sign in with it, and see only what it may do', async () => {
   await signIn(await s.ctx.jwt.serviceKey);
-  await page.click('a[data-nav=access]');
+  await page.click('.rail a[data-module=settings]');
+  await page.click('#context a[data-nav=access]');
   await page.waitForSelector('h1:has-text("Access")');
   await page.getByRole('button', { name: 'Generate new token' }).click();
   const dlg = page.locator('dialog[open]');
@@ -91,6 +92,20 @@ test('create a read-only token in Studio, sign in with it, and see only what it 
   assert.equal(r.rows.length, 2);
   assert.equal(r.del, 403);
   assert.match(r.msg, /data:write/);
+
+  // Deployments (M4.6): a read-only token sees the history but cannot record a deployment.
+  await page.goto(`${base}/studio/#/deployments`);
+  await page.waitForSelector('h1:has-text("Deployments")');
+  await page.locator('tr', { hasText: 'Server start' }).first().waitFor();
+  const post = await page.evaluate(async (key) => {
+    const res = await fetch('/admin/v1/deployments', {
+      method: 'POST',
+      headers: { apikey: key, 'content-type': 'application/json' },
+      body: JSON.stringify({ version: '1.0.0', status: 'succeeded' }),
+    });
+    return res.status;
+  }, token);
+  assert.equal(post, 403);
 
   await page.goto(`${base}/studio/#/access`);
   await page.waitForSelector('.error-card:has-text("access:manage")');

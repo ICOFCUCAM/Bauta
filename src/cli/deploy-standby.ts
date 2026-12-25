@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { bold, CliError, dim, green, type Io } from './out.js';
 import { newSecret } from './project.js';
+import { limits, pinnable } from './deploy.js';
 
 /**
  * `bauta deploy add-standby`: a streaming standby of the deployment's database that Bauta can
@@ -47,13 +48,15 @@ echo 'Primary ready for a standby. Restart it once: docker compose restart db'
 export const START_STANDBY = `#!/bin/sh
 # db-standby's start: on first start it copies the primary, then follows it (streaming replication).
 set -eu
+# The postgres image runs commands as postgres with gosu (Debian, current Alpine) or su-exec (older Alpine).
+if command -v gosu >/dev/null 2>&1; then AS_PG=gosu; else AS_PG=su-exec; fi
 export PGDATA=/var/lib/postgresql/data
 : "\${PRIMARY_HOST:?}" "\${REPLICATION_PASSWORD:?}"
 if [ ! -s "$PGDATA/PG_VERSION" ]; then
   mkdir -p "$PGDATA"
   chown postgres:postgres "$PGDATA"
   chmod 700 "$PGDATA"
-  until PGPASSWORD="$REPLICATION_PASSWORD" su-exec postgres pg_basebackup -h "$PRIMARY_HOST" -p "\${PRIMARY_PORT:-5432}" \\
+  until PGPASSWORD="$REPLICATION_PASSWORD" "$AS_PG" postgres pg_basebackup -h "$PRIMARY_HOST" -p "\${PRIMARY_PORT:-5432}" \\
       -U replicator -D "$PGDATA" -R -X stream -S ${SLOT} -c fast; do
     echo "db-standby: can't copy $PRIMARY_HOST yet (has standby/prepare-primary.sh run there?); retrying in 10s"
     find "$PGDATA" -mindepth 1 -delete
@@ -74,6 +77,8 @@ export const REJOIN = `#!/bin/sh
 # which the new primary never received, are discarded. Add -e FORCE_COPY=1 to copy the new
 # primary from scratch instead if pg_rewind can't.
 set -eu
+# The postgres image runs commands as postgres with gosu (Debian, current Alpine) or su-exec (older Alpine).
+if command -v gosu >/dev/null 2>&1; then AS_PG=gosu; else AS_PG=su-exec; fi
 export PGDATA=/var/lib/postgresql/data
 : "\${PRIMARY_HOST:?set PRIMARY_HOST to the new primary}" "\${POSTGRES_PASSWORD:?}" "\${REPLICATION_PASSWORD:?}"
 PORT="\${PRIMARY_PORT:-5432}"
@@ -82,27 +87,27 @@ psql -h "$PRIMARY_HOST" -p "$PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 -q
   "SELECT pg_create_physical_replication_slot('${SLOT}') WHERE NOT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = '${SLOT}')"
 if [ "\${FORCE_COPY:-}" = 1 ]; then
   find "$PGDATA" -mindepth 1 -delete
-  PGPASSWORD="$REPLICATION_PASSWORD" su-exec postgres pg_basebackup -h "$PRIMARY_HOST" -p "$PORT" -U replicator \\
+  PGPASSWORD="$REPLICATION_PASSWORD" "$AS_PG" postgres pg_basebackup -h "$PRIMARY_HOST" -p "$PORT" -U replicator \\
     -D "$PGDATA" -R -X stream -S ${SLOT} -c fast
 else
-  if ! su-exec postgres pg_rewind -D "$PGDATA" -P \\
+  if ! "$AS_PG" postgres pg_rewind -D "$PGDATA" -P \\
       --source-server="host=$PRIMARY_HOST port=$PORT user=postgres password=$POSTGRES_PASSWORD dbname=postgres"; then
     echo "pg_rewind failed: run again with -e FORCE_COPY=1 to copy the new primary instead (replaces this server's data)"
     exit 1
   fi
-  su-exec postgres sh -c "cat >> '$PGDATA/postgresql.auto.conf'" <<CONF
+  "$AS_PG" postgres sh -c "cat >> '$PGDATA/postgresql.auto.conf'" <<CONF
 primary_conninfo = 'host=$PRIMARY_HOST port=$PORT user=replicator password=$REPLICATION_PASSWORD'
 primary_slot_name = '${SLOT}'
 CONF
-  su-exec postgres touch "$PGDATA/standby.signal"
+  "$AS_PG" postgres touch "$PGDATA/standby.signal"
 fi
 echo "Done: start it with docker compose up -d (it follows $PRIMARY_HOST)"
 `;
 
 const standbyService = (o: { primaryHost: string; ports?: string; ownStack?: boolean }) => `  db-standby:
     # A streaming copy of the database, ready to take over (docs/database.md#failover).
-    image: postgres:17-alpine
-    restart: unless-stopped
+    image: ${pinnable('POSTGRES')}
+${limits('STANDBY', '2g', '2', 1024)}    restart: unless-stopped
     entrypoint: ['/bin/sh', '/standby/start.sh']
     environment:
       PRIMARY_HOST: ${o.primaryHost}

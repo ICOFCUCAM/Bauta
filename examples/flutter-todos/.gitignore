@@ -1,0 +1,5 @@
+.dart_tool/
+build/
+pubspec.lock
+packages/todos_core/.dart_tool/
+packages/todos_core/pubspec.lock

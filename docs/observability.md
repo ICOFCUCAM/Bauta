@@ -81,27 +81,53 @@ Each request carries a [W3C trace context](https://www.w3.org/TR/trace-context/)
 
 Spans are stored for requests that failed (5xx), took `TRACE_SLOW_MS` (1 s) or longer, were sampled (`TRACE_SAMPLE_RATE`, 1%), arrived with the sampled flag set, or were sent with `X-Bauta-Trace: 1` by an administrator. `GET /admin/v1/traces/{trace id or request id}` returns the spans (Studio shows them as a waterfall) and every log entry of the request.
 
+The trace is carried further:
+
+- **Browsers** may send `traceparent` and `tracestate` (allowed by CORS), and can read the `traceparent` answered.
+- **Postgres**: a request's transaction has `application_name` set to `bauta 00-<trace>-<span>-<flags>`, so a slow or blocked query in `pg_stat_activity`, Database → Queries, or the Postgres log (`%a` in `log_line_prefix`) can be tied to its request. Your SQL can read it with `current_setting('application_name')`.
+- **Database webhooks**: a delivery queued by a request's change records that request's `traceparent`, sends a `traceparent` header continuing the trace, and is a `webhook <name>` span in it (stored when the trace is sampled or the delivery fails). Changes made outside a request (jobs, SQL from psql) start no trace.
+- **Realtime**: each channel join is a `realtime join <topic>` span in the trace of the request that opened the connection.
+
+A request span's parent is the caller's span, when the caller sent one.
+
+### OTLP export
+
+Stored spans can also be sent to an OpenTelemetry collector (Jaeger, Tempo, Honeycomb, Datadog, Grafana Cloud…) over OTLP/HTTP JSON, set with the standard variables: `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (the full URL), or `OTEL_EXPORTER_OTLP_ENDPOINT` (`/v1/traces` is added); `OTEL_EXPORTER_OTLP_HEADERS` (`key=value,…`, values URL-encoded, e.g. `x-honeycomb-team=…`); `OTEL_SERVICE_NAME` (`bauta`). Each server sends its own spans every 5 seconds in batches; when the collector fails they are kept for the next attempt (up to 10,000; older ones are dropped and counted). The same spans are exported as are stored, so `TRACE_SAMPLE_RATE` and the other rules above decide both. `GET /admin/v1/observability/trace-export` shows whether it is on, what was sent, what is queued or dropped, and the last error (the endpoint without credentials).
+
 ## Dashboards
 
 Each has a time range (15 minutes to 90 days, or `from`/`to`) and, for requests, the same figures for the previous period of equal length.
 
-| Dashboard      | API                                       | Shows                                                                                                                                                                                                                                                                                           |
-| -------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview       | `/admin/v1/observability/overview`        | Requests, server and client error rates, p50/p95/p99 latency, data out, per service; the health score and firing alerts                                                                                                                                                                         |
-| API & services | `/admin/v1/observability/services/{name}` | Per route: requests, errors, p50/p90/p95/p99, data out; status classes                                                                                                                                                                                                                          |
-| Storage        | `/admin/v1/observability/storage`         | Shown on API & services for `storage`: bytes and objects per bucket, bytes uploaded and downloaded per bucket and over time, the storage error rate, operations with p95, image transformation cache hits (from `storage.access_log`)                                                           |
-| Auth           | `/admin/v1/observability/auth`            | Sign-ups, sign-ins by method (succeeded and failed), refreshes, OAuth, MFA, recoveries, the new-account funnel, DAU/WAU/MAU, users per provider                                                                                                                                                 |
-| Database       | `/admin/v1/observability/database`        | Connections (also by role and application), commits, cache hit rate, lock waits, longest query, size; the built-in pooler's clients, server connections, waiting clients and transactions; queries running now, blocked queries, top statements (`pg_stat_statements`), the performance advisor |
-| Functions      | `/admin/v1/observability/functions`       | Invocations, errors, cold starts, p50/p95 and slowest durations per function; running instances                                                                                                                                                                                                 |
-| Realtime       | `/admin/v1/observability/realtime`        | Connections, subscriptions, messages in and out, joins, errors per minute                                                                                                                                                                                                                       |
-| Webhooks       | `/admin/v1/observability/webhooks`        | Per destination: success rate, retries, p50/p95 latency, last success and error; error codes; the queue (waiting, retrying, delayed, given up)                                                                                                                                                  |
-| Servers        | `/admin/v1/observability/infrastructure`  | Every server: up or down, CPU, memory, event loop delay, free disk, connection pool                                                                                                                                                                                                             |
+| Dashboard      | API                                       | Shows                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview       | `/admin/v1/observability/overview`        | Requests by status class, server and client error rates, p50/p95/p99 latency over time, the latency histogram (`totals.histogram`: requests per bucket, `le_ms` its upper bound), data out, per service; the health score and firing alerts                                                                                                                                                                                           |
+| Service tiles  | `/admin/v1/observability/kpis`            | What Studio's Overview shows per service: function invocations, errors and p95; realtime connections now (null when the newest sample is over five minutes old) and at peak; webhook deliveries, a minute, failed and waiting; workflow runs and failures; sign-ins and failed sign-ins; database cache hit, wraparound and replica lag (null with no replica)                                                                        |
+| API & services | `/admin/v1/observability/services/{name}` | Per route: requests, errors, p50/p90/p95/p99, data out; status classes; the [breakdown](#api-breakdown) by table, credential and client                                                                                                                                                                                                                                                                                               |
+| Storage        | `/admin/v1/observability/storage`         | Shown on API & services for `storage`: bytes and objects per bucket, bytes uploaded and downloaded per bucket and over time, the storage error rate, operations with p95, image transformation cache hits (from `storage.access_log`)                                                                                                                                                                                                 |
+| Auth           | `/admin/v1/observability/auth`            | Sign-ups, sign-ins by method (succeeded and failed), refreshes, OAuth, MFA, recoveries, the new-account funnel, DAU/WAU/MAU, users per provider                                                                                                                                                                                                                                                                                       |
+| Database       | `/admin/v1/observability/database`        | Connections (also by role and application), commits, cache hit rate, lock waits, longest query, size; the built-in pooler's clients, server connections, waiting clients and transactions; WAL written, checkpoints forced by WAL volume, disk reads and writes, temporary files, dead rows awaiting vacuum, transaction ID age; queries running now, blocked queries, top statements (`pg_stat_statements`), the performance advisor |
+| Functions      | `/admin/v1/observability/functions`       | Invocations, errors, cold starts, p50/p95 and slowest durations per function; running instances                                                                                                                                                                                                                                                                                                                                       |
+| Realtime       | `/admin/v1/observability/realtime`        | Connections, subscriptions, messages in and out, joins, errors per minute                                                                                                                                                                                                                                                                                                                                                             |
+| Webhooks       | `/admin/v1/observability/webhooks`        | Per destination: success rate, retries, p50/p95 latency, last success and error; error codes; the queue (waiting, retrying, delayed, given up)                                                                                                                                                                                                                                                                                        |
+| Servers        | `/admin/v1/observability/infrastructure`  | Every server: up or down, CPU, memory, event loop delay, free disk, connection pool                                                                                                                                                                                                                                                                                                                                                   |
 
 Request figures come from per-minute statistics (`bauta.request_stats`) with a latency histogram, so dashboards stay fast over months (`METRICS_RETENTION_DAYS`, 90). Percentiles are estimated from the histogram's buckets (1, 2, 5, 10, 25, 50, 100, 250, 500 ms, 1, 2.5, 5, 10, 30 s). Storage also has its own dashboards under Storage → Usage. Each dashboard has a **Go to logs** button: the Logs tab filtered to that service, with the same time range. The range picker offers 10 minutes to 30 days, including 28 days, and a custom range.
 
 ## Metrics API
 
 Each server samples every minute (`bauta.metric_points`): `process_cpu_percent`, `process_memory_rss_bytes`, `process_heap_used_bytes`, `event_loop_delay_p99_ms`, `db_pool_total|idle|waiting`, `disk_free_bytes` and `disk_free_percent` (labels `dir`: `storage`, `backups`), `realtime_connections`, `realtime_connections_percent` (of `REALTIME_MAX_CONNECTIONS`), `realtime_subscriptions`, `realtime_*_per_min`, `realtime_authz_per_min`, `realtime_authz_denied_per_min`, `realtime_authz_p95_ms` and `realtime_authz_avg_ms` (channel authorization checks), `function_instances`. One server also records `db_connections` (by `state`), `db_connections_total|max|percent`, `db_lock_waits`, `db_longest_query_seconds`, `db_size_bytes`, `db_cache_hit_percent`, `db_commits|rollbacks|deadlocks_per_min`, `storage_bytes`, `storage_objects` and `auth_users` (node `project`).
+
+The database server's own work comes from Postgres's statistics views, as rates per minute between samples: `db_wal_bytes_per_min`, `db_wal_records_per_min`, `db_wal_buffers_full_per_min` (`pg_stat_wal`); `db_checkpoints_timed_per_min`, `db_checkpoints_requested_per_min` (checkpoints forced by WAL volume, a sign that `max_wal_size` is small for the write load) and `db_checkpoint_buffers_per_min` (`pg_stat_checkpointer` on Postgres 17, `pg_stat_bgwriter` before); `db_io_read_bytes_per_min`, `db_io_write_bytes_per_min`, `db_io_fsyncs_per_min` (`pg_stat_io`, Postgres 16+); `db_temp_bytes_per_min` and `db_temp_files_per_min` (queries that spilled to disk: raise `work_mem` or fix the query). And levels: `db_xid_age` and `db_xid_wraparound_percent` (the age of the database's oldest unfrozen transaction ID, against the limit of about 2.1 billion at which Postgres stops accepting writes), and `db_dead_rows_percent` (dead rows as a share of all rows in the project's tables: Postgres's estimate of what vacuum has yet to reclaim). A counter reset (`pg_stat_reset`, a restart) skips one sample; a view the server doesn't have is left out. The host's CPU, memory and disk are on the Servers dashboard when Bauta runs on the database host; for a separate database host, use that host's own monitoring (for example `node_exporter`).
+
+## API breakdown
+
+Every request is also counted by what it was for, per minute (`bauta.api_breakdown`, kept for `METRICS_RETENTION_DAYS` and split by day):
+
+- **table**: the REST table, the RPC function (`rpc:<name>`) or the storage bucket (`bucket:<name>`). A request for a table that does not exist (404) is not counted.
+- **key**: the credential, as in [behavioural baselines](#behavioural-baselines): `api_key:<id>` (shown with its name), `token:<id>`, `member:<id>`, `service_role`, `role:anon`, `role:authenticated`.
+- **client**: the user agent's product and major version: `supabase-js/2`, `Chrome/131`, `Safari/18`, `curl/8`, `python-httpx/0`, or else the first product it names.
+
+Each server keeps at most 300 values of each a minute; the rest are counted as `(other)`. `GET /admin/v1/observability/breakdown?by=table|key|client&hours=24&limit=50` returns the top values with requests, server errors, the average duration and bytes out; Studio shows it under Observability → API & services.
 
 - `GET /admin/v1/observability/metrics` lists the metrics.
 - `GET /admin/v1/observability/metrics?name=disk_free_percent&labels={"dir":"storage"}&range=7d&agg=min&by_node=true` returns a series.
@@ -111,27 +137,39 @@ Each server samples every minute (`bauta.metric_points`): `process_cpu_percent`,
 
 A rule measures something over a window and fires when it crosses its threshold (above, or below for free disk space). Rules are checked every minute by one server.
 
-| Kind                                                                           | Measures                                                                                              |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `error_rate` (`service`, `min_requests`)                                       | % of requests answered 5xx                                                                            |
-| `latency_p95` (`service`)                                                      | p95 latency in ms                                                                                     |
-| `failed_logins`                                                                | Failed sign-ins                                                                                       |
-| `security_events` (`min_severity`, 4 by default)                               | Sentinel events at or above a severity                                                                |
-| `function_errors` (`function`)                                                 | Failed invocations                                                                                    |
-| `webhook_dead`, `webhook_backlog`                                              | Deliveries given up / waiting                                                                         |
-| `disk_free_percent`                                                            | Lowest free disk space (below the threshold fires)                                                    |
-| `db_connections_percent`, `db_lock_waits`, `db_longest_query_seconds`          | Database saturation                                                                                   |
-| `event_loop_delay`                                                             | A server's event loop delay (p99, ms)                                                                 |
-| `backup_age_hours`                                                             | Hours since the last successful backup                                                                |
-| `servers_down`                                                                 | Servers that stopped reporting                                                                        |
-| `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                                                          |
-| `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"`                                       |
-| `audit_actions` (`action`, `actor`, `target`)                                  | Audit log entries matching, e.g. `action: "member.role.*"` with threshold 0 (any); needs `audit:read` |
-| `realtime_connections_percent`                                                 | Realtime connections as a % of the limit                                                              |
-| `realtime_authz_p95`, `realtime_authz_denied`                                  | Channel authorization time (p95, ms) / refused joins                                                  |
-| `database_unavailable`                                                         | 1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound         |
-| `cron_failures`                                                                | Failed SQL cron runs and scheduled function runs                                                      |
-| `leaked_secret_keys`                                                           | Secret API keys marked leaked and not yet revoked ([api-access.md](api-access.md#leaked-secret-keys)) |
+| Kind                                                                           | Measures                                                                                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `error_rate` (`service`, `min_requests`)                                       | % of requests answered 5xx                                                                                              |
+| `latency_p95` (`service`)                                                      | p95 latency in ms                                                                                                       |
+| `failed_logins`                                                                | Failed sign-ins                                                                                                         |
+| `security_events` (`min_severity`, 4 by default)                               | Sentinel events at or above a severity                                                                                  |
+| `function_errors` (`function`)                                                 | Failed invocations                                                                                                      |
+| `webhook_dead`, `webhook_backlog`                                              | Deliveries given up / waiting                                                                                           |
+| `disk_free_percent`                                                            | Lowest free disk space (below the threshold fires)                                                                      |
+| `db_connections_percent`, `db_lock_waits`, `db_longest_query_seconds`          | Database saturation                                                                                                     |
+| `db_xid_wraparound_percent`                                                    | Transaction ID age, % of the wraparound limit (vacuum is not freezing; alert at, say, 50)                               |
+| `db_dead_rows_percent`                                                         | Dead rows awaiting vacuum, % of all rows                                                                                |
+| `db_temp_bytes_per_min`                                                        | Bytes of temporary files written per minute (queries spilling to disk)                                                  |
+| `event_loop_delay`                                                             | A server's event loop delay (p99, ms)                                                                                   |
+| `backup_age_hours`                                                             | Hours since the last successful backup                                                                                  |
+| `pitr_streaming`                                                               | 1 while point-in-time recovery is on and its WAL stream is not running (threshold 0)                                    |
+| `wal_slot_retained_bytes`                                                      | Bytes of WAL the database server keeps for the PITR replication slot (it grows while the stream is down)                |
+| `replica_lag_bytes`                                                            | Bytes the furthest streaming replica is behind in replay (0 without replicas)                                           |
+| `drill_age_days`                                                               | Days since a recovery drill last proved recovery exact (1000000 when none has)                                          |
+| `servers_down`                                                                 | Servers that stopped reporting                                                                                          |
+| `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                                                                            |
+| `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"`                                                         |
+| `audit_actions` (`action`, `actor`, `target`)                                  | Audit log entries matching, e.g. `action: "member.role.*"` with threshold 0 (any); needs `audit:read`                   |
+| `realtime_connections_percent`                                                 | Realtime connections as a % of the limit                                                                                |
+| `realtime_authz_p95`, `realtime_authz_denied`                                  | Channel authorization time (p95, ms) / refused joins                                                                    |
+| `database_unavailable`                                                         | 1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound                           |
+| `cron_failures`                                                                | Failed SQL cron runs and scheduled function runs                                                                        |
+| `leaked_secret_keys`                                                           | Secret API keys marked leaked and not yet revoked ([api-access.md](api-access.md#leaked-secret-keys))                   |
+| `slo_burn_rate` (`slo`)                                                        | An SLO's error budget burn rate ([SLOs](#slos))                                                                         |
+| `error_groups_new` (`source`)                                                  | Error groups new or regressed in the window ([Errors](#errors))                                                         |
+| `queue_backlog`, `queue_oldest_age_seconds` (`queue`)                          | Messages waiting in the deepest queue (or the one named) / age of its oldest message, from the per-minute queue samples |
+| `workflow_failure_rate` (`workflow`, `min_runs`)                               | % of finished workflow runs that failed (not judged until `min_runs`, 5 by default, have finished)                      |
+| `cdn_purges_failing`                                                           | CDN purges that failed and are waiting to be retried                                                                    |
 
 When a rule fires, an **incident** opens and its **channels** are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:
 
@@ -145,6 +183,44 @@ When a rule fires, an **incident** opens and its **channels** are told; while it
 | `pagerduty` | Integration (routing) key | Events API v2: trigger, then resolve (same dedup key)                                                              |
 
 Targets are stored encrypted and never returned; URLs on private networks are refused (as for webhooks). **Send a test** checks a channel. Firing and resolution are also in the log (`alert.firing`, `alert.resolved`).
+
+### Silences
+
+A **silence** keeps the channels quiet for one rule, every rule of a severity, or every rule, for up to 30 days (planned maintenance, a known outage at a provider). While it lasts, incidents still open and are recorded (marked silenced, logged as `alert.silenced`), but nobody is told. If a rule still fires when its silence ends, its channels are told then; an incident that opens and resolves inside a silence sends nothing. A silence needs a reason, can start later, and can be ended early; both are in the audit log (`alert.silence`, `alert.unsilence`). Studio: Observability → Alerts → New silence. API: `GET /admin/v1/alerts/silences` (`all=true` for past ones), `POST` (`rule_id` or `severity` or neither, `duration_minutes` or `ends_at`, `starts_at`, `reason`), `DELETE /admin/v1/alerts/silences/{id}`.
+
+### Incidents
+
+An incident can be **acknowledged** (it records who and when, and assigns the incident to them if nobody is), **assigned** to someone else, given **notes** (a timeline of what was tried), and **resolved** by hand (if its rule still fires at the next check, a new incident opens). A rule's **runbook link** is copied onto each incident it opens and can be changed on the incident. Every change is in the audit log (`incident.acknowledge`, `incident.update`, `incident.note`, `incident.resolve`). Studio: Observability → Alerts, click an incident. API: `GET /admin/v1/alerts/incidents/{id}`, `POST …/acknowledge`, `PATCH` (`assignee`, `runbook_url`), `POST …/notes` (`text`), `POST …/resolve`.
+
+## SLOs
+
+A service level objective says what share of requests must be good over a rolling window (1 to 90 days, at most `METRICS_RETENTION_DAYS`):
+
+- **availability**: not answered with a server error (5xx);
+- **latency**: answered within `latency_ms`, one of the bounds the request histogram counts in (25, 50, 100, 250, 500, 1000, 2500, 5000 ms…).
+
+An SLO can cover all requests, one `service` (`rest`, `auth`, `storage`, `functions`…), or routes starting with a `route_prefix`. It is measured from the per-minute request counts every server records, so it covers every server.
+
+| Figure                 | Meaning                                                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| SLI                    | % good over the window                                                                                                                          |
+| Error budget           | The share allowed to be bad (100% − objective). **Left**: 1 − bad share ÷ budget (100% untouched, 0 spent, below 0 overspent)                   |
+| Requests left          | Bad requests the budget still allows at the window's volume                                                                                     |
+| Burn rate (1h, 6h, 3d) | Bad share over that period ÷ budget. 1× spends the budget exactly over the window; 14.4× over an hour spends 2% of a 30-day budget in that hour |
+
+**Burn alerts** adds the two rules the Google SRE workbook recommends: **fast burn**, 14.4× over 1 hour (critical), and **slow burn**, 6× over 6 hours (warning). An `slo_burn_rate` rule takes the lower of the burn over its window and over a twelfth of it, so a spike that has stopped does not keep paging, and a short blip does not page at all. Pick the rules' channels on the Alerts tab.
+
+One sample per SLO per hour is kept, for the budget history, in a table split by day (dropped whole when older than `METRICS_RETENTION_DAYS`). Studio: Observability → SLOs. API: `GET/POST /admin/v1/slos`, `GET/PATCH/DELETE /admin/v1/slos/{id}` (id or name; `GET` returns the hourly samples, `?hours=`), `POST /admin/v1/slos/{id}/burn-alerts`. Reading needs `metrics:read`, changing `alerts:write`.
+
+## Errors
+
+Unhandled server errors (the ones behind a `500 internal_error`) and functions that throw, fail to load or run out of time are captured with their stack and grouped by **cause**: the error's type and the top stack frames in your code, with line and column numbers, query strings and install paths taken out, so a redeploy keeps the group and two errors thrown at the same place with different ids are one group. Without a stack, the message is used with numbers, ids, quoted values and hex taken out. A function's errors are grouped per function; one that answers 500 by itself is not an error here.
+
+Each group shows its first and last seen, count, the releases it happened in (the server version, or the function version), and its latest occurrences, each linked to its request's trace. **Resolve** a group when it is fixed: if it happens again it reopens as a **regression** (logged as `error.regressed`). **Ignore** a group to keep it out of the open list (it is still counted). The `error_groups_new` alert rule (`source`: `server` or `function`) counts groups that are new or regressed in its window; threshold 0 alerts on any.
+
+Messages and stacks are scrubbed of credentials (bearer tokens, JWTs, keys, passwords in URLs and JSON) before they are stored. At most 20 occurrences a minute are stored per group; every one is counted. Occurrences are kept in a table split by day and dropped whole after `LOG_RETENTION_DAYS`; groups not seen in that time are deleted.
+
+Studio: Observability → Errors. API: `GET /admin/v1/errors` (`status`, `source`, `q`), `GET /admin/v1/errors/{fingerprint}`, `PATCH /admin/v1/errors/{fingerprint}` (`status`: `open`, `resolved` or `ignored`). Reading needs `logs:read`, changing `alerts:write`.
 
 ## Log drains
 
@@ -183,11 +259,11 @@ A part Bauta cannot measure says **Not measured** (for example the free space of
 
 ## Index advisor
 
-Advisors → **Indexes**, or `GET /admin/v1/advisors/indexes` (the workload) and `POST /admin/v1/advisors/indexes {"query": "SELECT ..."}` (one query; needs `sql:read`).
+Advisors → **Indexes**, or `GET /admin/v1/advisors/indexes` (the workload), `POST /admin/v1/advisors/indexes {"measure": true}` (the workload, measured) and `POST /admin/v1/advisors/indexes {"query": "SELECT ..."}` (one query; needs `sql:read`).
 
 Bauta plans the 50 statements that take the most time in `pg_stat_statements` (statements with `$1` parameters are planned generically, which needs PostgreSQL 16). Where a plan reads a table of 1,000 rows or more by a full scan with a filter, it proposes an index on the filtered columns: equality columns first, then one range column. Tables whose leading column is already indexed are skipped.
 
-The gain is measured, not guessed: the index is built inside a transaction that is always rolled back, the planner is asked again, and the costs before and after are shown. Suggestions under a 10% gain are left out. The trial build locks writes to that table while it runs (it gives up after 2 seconds of waiting for a lock), so it is skipped on tables over 256 MB, which are proposed without a measured gain. Each suggestion comes with `CREATE INDEX CONCURRENTLY` to run by hand, and **Review and apply** for a plain `CREATE INDEX`. Only `SELECT` statements are analysed; nothing else is planned.
+The gain is measured, not guessed. When the `hypopg` extension is installed, each index is created as a hypothetical index, which the planner considers but nothing builds, and every request is measured that way (`"method": "hypothetical"`). Without it, a `GET` never builds anything: its suggestions say they are not measured, and **Measure with trial indexes** (a `POST`) measures them. A trial index is built inside a transaction that is always rolled back (`"method": "trial"`), the planner is asked again, and the costs before and after are shown. The response's `measure` says which was used. Suggestions under a 10% gain are left out. The trial build locks writes to that table while it runs (it gives up after 2 seconds of waiting for a lock), so it is skipped on tables over 256 MB, which are proposed without a measured gain. Each suggestion comes with `CREATE INDEX CONCURRENTLY` to run by hand, and **Review and apply** for a plain `CREATE INDEX`. Only `SELECT` statements are analysed; nothing else is planned.
 
 ## Behavioural baselines
 

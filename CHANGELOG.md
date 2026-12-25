@@ -6,6 +6,99 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Developer experience (master mandate, phase M5)
+
+Five developer-experience items (`docs/roadmap/MASTER-MANDATE.md`, M5). Every change is additive: no endpoint, response or default changed for valid requests.
+
+- **Supabase compatibility** (M5.1): `supabase-js` tests for `functions.invoke`, presence, OAuth with PKCE, MFA, one-time codes, resumable (TUS) uploads, image transforms, and a real `supabase/migrations` folder through `bauta migration up --dir`. Two known differences are listed in `docs/supabase-comparison.md`.
+- **Framework smoke apps** (M5.2): Next.js, React, Vue, SvelteKit, Astro, Nuxt and Angular apps install the client from the checkout, build, and run the Connect snippet against a test server; one CI job per framework. The SvelteKit snippet now targets SvelteKit 3; an Angular target was added to Connect.
+- **Examples** (M5.3): `examples/` with tested starters: a Next.js todo app (server actions, HttpOnly session cookies, row level security, checked in a browser as two users), a Python command-line app (ruff, mypy strict, pytest) and a Flutter app whose Dart core is analysed and tested in CI.
+- **Types for more languages** (M5.4): `GET /rest/v1/_types?lang=python|dart|swift|kotlin|csharp` and `bauta types --lang`. Names from the schema are escaped per language and made unique. Golden files in `test/golden/types/` are compiled in CI with each client's toolchain.
+- **Request validation** (M5.5): bodies of the admin groups are checked against `/openapi.json` before the handler runs; a body of the wrong shape gets `400 validation_failed` naming the field. Three spec entries were corrected to match their handlers (custom member roles, `expires_in_days: "never"`, function secret scopes).
+- **OpenAPI for your tables** (M5.5): `GET /rest/v1/` with `Accept: application/openapi+json` returns OpenAPI 3.1 for the tables, views and functions, with JSON Schema rows; tests check that returned rows match it.
+- **Fixed: WAL archiving paused during scheduled base backups** (found while checking M5): the point-in-time recovery loop waited for a scheduled base backup to finish, so on a large database finished WAL segments were neither archived nor copied off-site until it did. The scheduled backup now runs in the background, as off-site copies already did. The multipart path of off-site uploads (files over 16 MB) is now tested.
+
+### Studio (master mandate, phase M4)
+
+The Studio redesign: one application shell with specialised working areas per module (`docs/roadmap/MASTER-MANDATE.md`, M4; `docs/roadmap/STUDIO-CONSOLE.md`). No page address, API or permission was removed; old addresses still open their pages.
+
+- **Shell and navigation** (M4.1, M4.C2): a header with the project, organisation, environment, branch, search, connection status, notifications, help and profile; a module rail grouped Project, Database, Services, Developer tools, Operations and Platform; a contextual sidebar per module from one navigation definition, which also builds the breadcrumb. Loading and error states per route.
+- **Design tokens** (M4.2): spacing, type, elevation and motion scales, one dark-theme block, reduced motion, distinct icons.
+- **Module workspaces** (M4.C3): Database, Authentication, Storage, Functions, Realtime, Webhooks, Integrations, Monitoring, Security and Settings each keep the shared shell with working areas of their own; a Client libraries page.
+- **Connect centre** (M4.C4): Framework, Server, Direct, ORM and MCP, in guided steps, with commands, environment and files, the package manager of your choice, copy-all, syntax highlighting and a check against this server. An MCP page.
+- **Charts** (M4.3): y-axes with gridlines, legends, multi-series lines, stacked bars and a latency histogram; tooltips on hover and keyboard focus; a table view for each chart.
+- **Overview** (M4.4): grouped into Project, Service health, Infrastructure, Developer activity and Operational status, with service tiles for functions, realtime, events, authentication and the database from `GET /admin/v1/observability/kpis` (measured figures only; what is not measured says so).
+- **Topology** (M4.5): client applications, background jobs and external services as nodes from real data; an inspector with metrics, a 24-hour trend and connections; arrow-key movement, a layer filter, rates on busy links and a 30-second refresh.
+- **Deployments and environments** (M4.6, migration 0091): a deployment history from server starts, `bauta upgrade`, deployers that report in (`POST /admin/v1/deployments`, for DeployPro) and GitHub deploy runs. Linked projects can be labelled with the environment they serve; the header's environment chip then becomes a selector (`GET /admin/v1/environments`).
+- **Function tabs** (M4.7): a function's page has tabs with their own addresses; the editor, test and invocations stay together.
+- **Validation** (M4.C6): browser tests for every rail and sidebar entry, the new pages in both themes and at 390 px, a read-only token's view of Deployments, and the pages that had none (Projects, Organisation, OPALAVA, Security decisions, Compliance).
+
+### Observability (master mandate, phase M3)
+
+Seven items from the observability and operations register (`docs/roadmap/MASTER-MANDATE.md`, M3).
+
+- **SLOs and error budgets** (M3.1, migration 0086): availability and latency objectives per service, measured from the request counts, with the budget left, burn rates over 1 hour, 6 hours and 3 days, and one-click fast and slow burn-rate alerts (`slo_burn_rate`). Observability → SLOs.
+- **Incident handling** (M3.1): acknowledge, assign, add notes, resolve; a runbook link from the rule. Incidents open in a dialog with their timeline.
+- **Error tracking** (M3.2, migration 0087): server 5xx errors and Edge Function errors are grouped by a fingerprint of their stack (in-app frames, without line numbers or install paths), with first and last seen, counts per hour and release, the last trace, and regressions when a resolved group comes back. Secrets are scrubbed before storing. Observability → Errors; alert kind `error_groups_new`.
+- **More alert kinds and silences** (M3.3, migration 0088): `queue_backlog`, `queue_oldest_age_seconds`, `workflow_failure_rate`, `cdn_purges_failing`. Silences mute a rule for up to 30 days with a reason; an incident still firing when the silence ends is notified then.
+- **Traces carried further, and exported** (M3.4, migration 0089): `traceparent` is allowed and exposed by CORS; a request's transaction sets `application_name` to its traceparent (visible in `pg_stat_activity` and the Postgres log); webhook deliveries send `traceparent` and are spans in the trace; Realtime joins are spans. Stored spans can be sent to an OpenTelemetry collector with the standard `OTEL_EXPORTER_OTLP_*` variables (`GET /admin/v1/observability/trace-export`).
+- **Database server metrics and API breakdown** (M3.5, migration 0090): WAL, checkpoints, disk I/O, temporary files, transaction ID age and dead rows on the Database dashboard, with alert kinds `db_xid_wraparound_percent`, `db_dead_rows_percent` and `db_temp_bytes_per_min`. Requests broken down by table, credential and client (`GET /admin/v1/observability/breakdown`). Each Edge Function invocation records its peak memory, and stats split cold from warm runs.
+- **The assistant reads operations data** (M3.6): read-only `search_logs`, `get_trace`, `list_error_groups` and `list_incidents` tools, for administrators who may read them, with personal data and secrets removed before anything reaches the model.
+- **New telemetry tables are split by day** (M3.7, D-18): SLO samples, error events and the API breakdown; retention drops whole days. Existing tables are unchanged.
+- **In-place restores work with partitioned tables** (M3.7): a `--clean` restore no longer tries to drop what a partition inherits from its table (its copy of the primary key, its attached indexes), which Postgres refuses. When psql stops on an error, pg_restore is now stopped too, so a failed restore reports the error instead of waiting forever.
+
+Fixed along the way:
+
+- The caller's span id in an incoming `traceparent` was dropped, so a request appeared as a new root in outside tracers. It is now the request span's parent.
+
+### Reliability (master mandate, phase M2)
+
+Nine items from the recovery and reliability register (`docs/roadmap/MASTER-MANDATE.md`, M2).
+
+- **The PITR archive goes off-site** (M2.1): WAL segments and base backups are copied to the backup bucket (`BACKUP_S3_*`) as they are made, and a recovery fetches what the server no longer has.
+- **Recovery drills on a schedule** (M2.2): `PITR_DRILL_SCHEDULE` (weekly by default) recovers into a scratch database and checks it. New alert kinds: `pitr_streaming`, `wal_slot_retained_bytes`, `replica_lag_bytes`, `drill_age_days`.
+- **Off-site copies are read back and checked on a schedule** (M2.3, migration 0083): `BACKUP_OFFSITE_VERIFY_SCHEDULE` (weekly) checks every file against its recorded SHA-256; damage raises a posture finding. `POST /admin/v1/backups/offsite/verify` runs it now.
+- **Disaster recovery plan** (M2.4): `docs/operations/disaster-recovery.md`, with scenarios, what to keep outside the host and a drill cadence. The Backups page shows the recovery objectives measured from real drills.
+- **Queue dead-letter policies** (M2.5, migration 0082): a maximum read count and a dead-letter queue per queue; depth and oldest-message age are sampled.
+- **Migrations use a lock timeout** (M2.6): `MIGRATION_LOCK_TIMEOUT` (10 s), so a migration behind a long transaction fails fast instead of blocking every query.
+- **Retries for scheduled functions and SQL cron** (M2.7, migration 0084): up to 10 retries with backoff, per schedule. Each scheduled run carries an idempotency key (`idempotency-key` header, `bauta.cron_idempotency_key` setting), and so do workflow function and HTTP steps. `GET /admin/v1/schedules` and Studio's "Every schedule" list everything that runs by itself. Delivery guarantees are documented per subsystem (docs/functions.md).
+- **Edge Functions run in an OS sandbox** (M2.8, D-10): bubblewrap namespaces with a read-only file system holding only what the function needs, as another user (65534) when the server runs as root, with limits on open files, file size and core dumps. `FUNCTIONS_SANDBOX=auto` uses it when the host allows user namespaces and says so in the posture audit when it cannot. The Docker image installs bubblewrap.
+- **Audit anchors** (M2.9, D-20, migration 0085): both audit chains' heads, signed, written hourly to a bucket with S3 Object Lock (`AUDIT_ANCHOR_S3_*`) and checked daily against the database. A rebuilt or shortened chain raises a critical finding.
+
+Fixed along the way:
+
+- **Edge Functions run the dependency versions their lockfile pins.** They ran without the lockfile recorded and verified at deploy (`--no-lock`), so when another function brought a newer version of the same package into the shared cache, a function could run that version instead, or fail to start. They now run with their lockfile, frozen.
+- Scheduled off-site checks (M2.3) never started, because a schedule that had never run was never due.
+- The CI files `bauta` generates asked for a token with `sql:write`; applying migrations needs `sql:owner` since M1.13.
+
+### Security (master mandate, phase M1)
+
+Seventeen fixes from the security and correctness audit (`docs/roadmap/MASTER-MANDATE.md`, register M1).
+
+- **SQL editor** (M1.1): its own connection pool; every connection's session settings are reset when it goes back; only the rows shown (1,000) are read from the server.
+- **AI policy tester** (M1.2): setup SQL from the assistant is limited to policies, RLS, table grants, policy comments and test rows, and runs on the connection without the vault key; with `AI_ALLOW_DATA=false` database errors that can quote data reach the model as their SQLSTATE only; the `ai.chat` audit entry records every statement the model ran.
+- **Edge Functions can't call the management API or MCP** (M1.3), including through the project's own address.
+- **HTTPS auth hooks** (M1.4) go through the same address guard as webhooks and don't follow redirects.
+- **Broadcasts larger than 8,000 bytes are delivered** (M1.5): the payload is stored and only its id is sent through `NOTIFY` (migration 0075).
+- **Generated deployments trust only Caddy** to say who the client is (M1.6): `TRUST_PROXY_SECRET`, sent by Caddy; other containers on the shared network can't choose a client address.
+- **Database webhook signing secrets and headers are sealed at rest** (M1.7, migration 0076); the plain columns stay until you drop them.
+- **Schema changes reach every server's schema cache** (M1.8), including changes made outside Bauta (`SCHEMA_CHECK_INTERVAL`).
+- **Failed queue messages go to a dead-letter queue** (M1.9): when a queue-triggered workflow run fails for good, its message moves to `<queue>_dlq` (or a queue you name; `false` keeps the old delete) with the run's error.
+- **Privileged access** (M1.10): SQL writes to `bauta.*`, user erasure, releasing a legal hold and full-access tokens can need a second person, bound to the exact request body (`body_sha256`, migration 0077). Service-key sign-ins to Studio are audited; posture findings for them and for legacy JWT keys.
+- **Files that couldn't be virus-scanned** (over the scan size, or during a scanner outage) are held as pending, readable only by their owner and the service key, and rescanned (M1.11, migration 0078); in production uploads are refused while the scanner is down (D-5). `bauta deploy init --clamav` adds ClamAV.
+- **End users** (M1.12, migration 0079): MFA recovery codes (10 one-time codes, stored hashed); linking another sign-in method by hand (`AUTH_MANUAL_LINKING=true`, off by default); identities carry `identity_id` and `user_id`, as `unlinkIdentity()` expects.
+- **Developers can no longer become owners** (M1.13, D-4): `sql:write` now runs on a restricted database role (`bauta_sql`, `DATABASE_SQL_URL`); full SQL is the new `sql:owner`; Edge Functions with the service key need the new `functions:privileged`. Neither can be put in a custom role. New deployments protect the dangerous operations by default.
+- **Studio** (M1.14, D-11): member sessions live in an `HttpOnly`, `SameSite=Strict` cookie, not in `sessionStorage`; in production a browser can't use the service key for the management API unless break-glass is open; new deployments start with legacy JWT keys off (`API_LEGACY_KEYS_ENABLED=false`).
+- **Edge Function secrets get their own key** (M1.15, D-15): `FUNCTION_SECRETS_KEY` (generated for new deployments), with `FUNCTION_SECRETS_KEY_PREVIOUS` for rotation and re-sealing on start. Every secret setting can be read from a file (`NAME_FILE`).
+- **CI** (M1.16, D-21): secret scanning (gitleaks) over files and commits, image scanning (Trivy; critical findings with a fix fail), dependency review on pull requests, and every action pinned to a commit. The runtime image no longer contains npm, npx or corepack.
+- **The Auth audit trail is append-only and hash-chained** (M1.17, migration 0081), with `GET /auth/v1/admin/audit/verify`; erasure and retention keep it verifiable.
+
+### Changed (master mandate, phase M1)
+
+- `sql:write` means the restricted SQL role; members who need owner SQL need `sql:owner` (owners and admins have it). Existing deployments need the `bauta_sql` role to give `sql:write` anything ([how](docs/deployment.md#the-sql-role-for-developers)).
+- In production (`NODE_ENV=production`), Studio refuses a service-key sign-in from a browser (`service_key_interactive_disabled`); sign in as a team member. The CLI and server-to-server calls are unchanged.
+- Retention never deletes the newest Auth audit entry.
+
 ### Added
 
 - **Studio navigation** (transformation plan, phase F). The sidebar is now Command · Build · Intelligence · Operations; every page keeps its address. The command menu reaches the new pages (API explorer, index suggestions, capacity, topology, baselines, approvals, custom roles, workflows, organisation), and related pages link to each other (API docs → Try it, Functions and Webhooks → Workflows, Access → Privileged access and Organisation).
