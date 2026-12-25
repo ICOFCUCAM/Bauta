@@ -300,12 +300,13 @@ Team members can sign in to Studio through the company's OpenID Connect provider
 
 ## Image transformations
 
-| Variable                   | Default    | Description                                                                |
-| -------------------------- | ---------- | -------------------------------------------------------------------------- |
-| `IMAGE_TRANSFORMS_ENABLED` | `true`     | Serve `/storage/v1/render/image/...`                                       |
-| `IMAGE_WORKERS`            | `2`        | Separate processes that decode images (crash isolation and parallelism)    |
-| `IMAGE_MAX_INPUT_PIXELS`   | `40000000` | Largest source image in pixels (width × height). Decompression-bomb guard. |
-| `IMAGE_MAX_INPUT_BYTES`    | `26214400` | Largest source file that can be transformed (25 MB)                        |
+| Variable                   | Default      | Description                                                                                                                       |
+| -------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `IMAGE_TRANSFORMS_ENABLED` | `true`       | Serve `/storage/v1/render/image/...`                                                                                              |
+| `IMAGE_WORKERS`            | `2`          | Separate processes that decode images (crash isolation and parallelism)                                                           |
+| `IMAGE_MAX_INPUT_PIXELS`   | `40000000`   | Largest source image in pixels (width × height). Decompression-bomb guard.                                                        |
+| `IMAGE_MAX_INPUT_BYTES`    | `26214400`   | Largest source file that can be transformed (25 MB)                                                                               |
+| `IMAGE_CACHE_MAX_BYTES`    | `1073741824` | Largest total size of the rendered-variant cache (1 GB). Over it, the least recently used variants are removed until it is at 90% |
 
 ## Edge Functions
 

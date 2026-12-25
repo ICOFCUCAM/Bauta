@@ -468,6 +468,7 @@
 <tr><td><code>IMAGE_WORKERS</code></td><td><code>2</code></td><td>Separate processes that decode images (crash isolation and parallelism)</td></tr>
 <tr><td><code>IMAGE_MAX_INPUT_PIXELS</code></td><td><code>40000000</code></td><td>Largest source image in pixels (width × height). Decompression-bomb guard.</td></tr>
 <tr><td><code>IMAGE_MAX_INPUT_BYTES</code></td><td><code>26214400</code></td><td>Largest source file that can be transformed (25 MB)</td></tr>
+<tr><td><code>IMAGE_CACHE_MAX_BYTES</code></td><td><code>1073741824</code></td><td>Largest total size of the rendered-variant cache (1 GB). Over it, the least recently used variants are removed until it is at 90%</td></tr>
 </tbody>
 </table></div>
 <h2 id="edge-functions">Edge Functions</h2>

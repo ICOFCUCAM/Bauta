@@ -293,6 +293,8 @@ export interface Config {
     /** Decompression-bomb guard: largest input in pixels (width x height). */
     maxPixels: number;
     maxInputBytes: number;
+    /** Largest total size of the rendered-variant cache; the least recently used variants go first. */
+    cacheMaxBytes: number;
   };
   backups: BackupConfig;
   /** Audit chain heads anchored in a locked bucket (M2.9, src/sentinel/audit-anchor.ts). */
@@ -1787,6 +1789,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       workers: int('IMAGE_WORKERS', 2, 1, 32),
       maxPixels: int('IMAGE_MAX_INPUT_PIXELS', 40_000_000, 1_000_000, 268_402_689),
       maxInputBytes: int('IMAGE_MAX_INPUT_BYTES', 25 * 1024 * 1024, 1024, 200 * 1024 * 1024),
+      cacheMaxBytes: int('IMAGE_CACHE_MAX_BYTES', 1024 * 1024 * 1024, 1024 * 1024, 2 ** 50),
     },
     backups,
     auditAnchors,

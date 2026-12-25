@@ -540,6 +540,7 @@ mutation {
 <ul>
 <li><strong>Accepted sources:</strong> JPEG, PNG, GIF (first frame), WebP and AVIF, identified by their file signature. SVG, HEIC, TIFF and anything disguised as an image return <code>422</code> without ever reaching a decoder.</li>
 <li><strong>Privacy:</strong> EXIF and other metadata, <strong>including GPS location</strong>, is removed from every output. Photo orientation is applied first.</li>
+<li><strong>Cache size:</strong> rendered variants are cached on disk up to <code>IMAGE_CACHE_MAX_BYTES</code> in total (1 GB by default). A variant's time is refreshed when it is served, and when the cache grows past the limit the least recently used variants are removed until it is at 90%; a removed variant is rendered again from the original on its next request.</li>
 <li><strong>Safety:</strong> inputs larger than <code>IMAGE_MAX_INPUT_PIXELS</code> (decompression bombs) or <code>IMAGE_MAX_INPUT_BYTES</code> are refused. Decoding runs in separate worker processes, so a decoder crash can't take down the API; the worker is replaced automatically.</li>
 <li>Deleting an object also deletes its cached variants. At most 25 variants are kept per image.</li>
 </ul>

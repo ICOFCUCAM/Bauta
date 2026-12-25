@@ -434,6 +434,7 @@ Images are never enlarged. Results are cached on disk and served with an `ETag` 
 
 - **Accepted sources:** JPEG, PNG, GIF (first frame), WebP and AVIF, identified by their file signature. SVG, HEIC, TIFF and anything disguised as an image return `422` without ever reaching a decoder.
 - **Privacy:** EXIF and other metadata, **including GPS location**, is removed from every output. Photo orientation is applied first.
+- **Cache size:** rendered variants are cached on disk up to `IMAGE_CACHE_MAX_BYTES` in total (1 GB by default). A variant's time is refreshed when it is served, and when the cache grows past the limit the least recently used variants are removed until it is at 90%; a removed variant is rendered again from the original on its next request.
 - **Safety:** inputs larger than `IMAGE_MAX_INPUT_PIXELS` (decompression bombs) or `IMAGE_MAX_INPUT_BYTES` are refused. Decoding runs in separate worker processes, so a decoder crash can't take down the API; the worker is replaced automatically.
 - Deleting an object also deletes its cached variants. At most 25 variants are kept per image.
 
