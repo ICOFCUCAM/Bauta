@@ -24,6 +24,8 @@ export interface ControlConfig {
   sessionHours?: number;
   /** A host whose last capacity report is older than this does not count (seconds). */
   hostFreshSec?: number;
+  /** Requests allowed per client address per minute, all routes but /health (default 300). */
+  requestsPerMinute?: number;
   /** Proxies whose X-Forwarded-For is believed (addresses or CIDRs); none by default. */
   trustProxy?: string[];
   /** Seals authenticator seeds at rest (at least 32 characters; CONTROL_MFA_KEY). */
@@ -133,6 +135,12 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
   });
   const sessionHours = cfg.sessionHours ?? 12;
   const hostFreshSec = cfg.hostFreshSec ?? 300;
+  // Every request, per client address: the control plane's counterpart of Sentinel's global rate
+  // limit in the data plane. Sign-in, sign-up and second-factor checks keep their own tighter limits.
+  const requestLimit = new Limiter(cfg.requestsPerMinute ?? 300, 60_000);
+  app.addHook('onRequest', async (req) => {
+    if (req.url !== '/health') requestLimit.take(req.ip);
+  });
   const signupLimit = new Limiter(5, 60 * 60_000);
   const signinLimit = new Limiter(10, 15 * 60_000);
 

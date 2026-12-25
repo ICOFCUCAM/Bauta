@@ -555,3 +555,15 @@ test('two-factor for superadmins: every superadmin route refuses without it; sen
   const { rows } = await s.pool.query(`SELECT action FROM control.audit WHERE target = $1 ORDER BY id`, [root.id]);
   assert.ok(rows.some((r) => r.action === 'admin.mfa.reset'));
 });
+
+test('every route is rate-limited per client address; /health is not', async () => {
+  const from = (url: string) => s.app.inject({ method: 'GET', url, remoteAddress: '198.51.100.250' });
+  const codes: number[] = [];
+  for (let i = 0; i < 301; i++) codes.push((await from('/v1/me')).statusCode);
+  assert.ok(codes.slice(0, 300).every((c) => c === 401));
+  assert.equal(codes[300], 429);
+  assert.equal((await from('/v1/organizations')).statusCode, 429);
+  assert.equal((await from('/health')).statusCode, 200);
+  // Another address is not affected.
+  assert.equal((await s.app.inject({ method: 'GET', url: '/v1/me', remoteAddress: newIp() })).statusCode, 401);
+});
