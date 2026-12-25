@@ -179,7 +179,9 @@ test('SLO samples are kept hourly in day partitions, and old days are dropped wh
   await s.slos.tick(now); // the same hour: no second sample
   const slo = (await call('GET', '/admin/v1/slos/slotest availability')).json();
   assert.equal(slo.samples.length, 1);
-  assert.equal(Number(slo.samples[0].total), slo.status.total);
+  // The live status counts requests made since the sample (other tests run alongside): never fewer.
+  const sampled = Number(slo.samples[0].total);
+  assert.ok(sampled > 0 && sampled <= slo.status.total, `${sampled} sampled, ${slo.status.total} now`);
   // The sample landed in today's partition, not the default.
   const where = await db.query(`SELECT tableoid::regclass::text AS t FROM bauta.slo_samples LIMIT 1`);
   assert.match(where.rows[0].t, new RegExp(`slo_samples_p${now.toISOString().slice(0, 10).replace(/-/g, '')}`));
