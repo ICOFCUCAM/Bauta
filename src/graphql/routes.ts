@@ -12,6 +12,8 @@ import {
   type GraphQLSchema,
 } from 'graphql';
 import { claimsFor, type Ctx } from '../context.js';
+import { ownerMode, type Database } from '../db/index.js';
+import { replicaRetryable } from '../db/replicas.js';
 import { ApiError } from '../rest/query.js';
 import { buildGraphqlSchema, depthLimit, type GqlContext } from './schema.js';
 
@@ -72,18 +74,35 @@ export function graphqlRoutes(app: FastifyInstance, ctx: Ctx) {
     const variables =
       b.variables && typeof b.variables === 'object' ? (b.variables as Record<string, unknown>) : undefined;
     try {
-      const result = await db.asUser(claims, async (client) => {
-        const r = await execute({
-          schema: gqlSchema,
-          document,
-          variableValues: variables,
-          operationName,
-          contextValue: { client, batches: new Map() } satisfies GqlContext,
+      const run = (via: Database) =>
+        via.asUser(claims, async (client) => {
+          const r = await execute({
+            schema: gqlSchema,
+            document,
+            variableValues: variables,
+            operationName,
+            contextValue: { client, batches: new Map() } satisfies GqlContext,
+          });
+          // A mutation is all or nothing: any error rolls the whole request back.
+          if (op.operation === 'mutation' && r.errors?.length) throw new Rollback(r);
+          // Resolver errors come back in the result; on a replica, one the primary could answer
+          // (connection lost, recovery conflict, a write) is thrown so the router falls back.
+          if (via !== db) {
+            // A GraphQLError a resolver throws is the caller's mistake, not the replica's.
+            const retry = r.errors
+              ?.map((e) => e.originalError)
+              .find((e) => e && !(e instanceof GraphQLError) && replicaRetryable(e));
+            if (retry) throw retry;
+          }
+          return r;
         });
-        // A mutation is all or nothing: any error rolls the whole request back.
-        if (op.operation === 'mutation' && r.errors?.length) throw new Rollback(r);
-        return r;
-      });
+      // A query only reads, so a healthy read replica may answer it (M6.5); mutations and Studio's
+      // owner requests stay on the primary.
+      const replicas = ctx.replicas;
+      const result =
+        op.operation === 'query' && replicas && !ownerMode(claims)
+          ? await replicas.read(replicas.route(req, reply), reply, run)
+          : await run(db);
       return reply.send(
         result.errors
           ? {

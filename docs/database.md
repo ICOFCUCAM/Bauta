@@ -206,7 +206,7 @@ Before saving, Bauta connects and checks that it really is a standby of this dat
 
 **Health.** Every server checks every replica every 5 seconds. A replica that has replayed everything the primary has written is 0 seconds behind; otherwise it is as far behind as its last replayed commit. It serves reads while it is a standby of this database and no further behind than its limit (10 seconds by default, `max_lag_seconds`). When it lags, can't be reached, or was promoted, reads go back to the primary on their own, and return once it recovers.
 
-**Routing.** When replicas are registered, every REST read answer says where it came from in `x-bauta-served-by` (`replica:<name>` or `primary`). Reads are spread at random over the healthy replicas.
+**Routing.** When replicas are registered, REST reads (table and view `GET`s, and function calls with `GET`, which are read only) and GraphQL queries go to the replicas; writes, function calls with `POST` and GraphQL mutations stay on the primary. Every answer that could have come from a replica says where it came from in `x-bauta-served-by` (`replica:<name>` or `primary`). Reads are spread at random over the healthy replicas.
 
 - Writes, RPC calls, GraphQL, Realtime and Studio always use the primary.
 - A client that must see what it just wrote sends `x-bauta-read-from: primary`.

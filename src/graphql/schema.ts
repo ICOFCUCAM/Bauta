@@ -45,6 +45,14 @@ export interface GqlContext {
   client: pg.PoolClient;
   /** Batches to-one lookups: key -> pending row. */
   batches: Map<string, Batch>;
+  /** Batches to-many relations (M6.5): one query per relation and arguments, not per parent row. */
+  manyBatches?: Map<string, ManyBatch>;
+}
+
+interface ManyBatch {
+  keys: Map<string, unknown>;
+  rows?: Promise<Map<string, Record<string, unknown>[]>>;
+  counts?: Promise<Map<string, number>>;
 }
 
 interface Batch {
@@ -351,6 +359,7 @@ export function buildGraphqlSchema(cache: SchemaCache): GraphQLSchema {
                 type: connection(child),
                 args: collectionArgs(child),
                 resolve: (row, args, ctx, info) => {
+                  if (fk.columns.length === 1) return readMany(ctx, child, fk, row, args, info);
                   const p = new Params();
                   const join = fk.columns.map((col, i) => `t0.${ident(col)} = ${p.add(row[fk.refColumns[i]])}`);
                   return readCollection(ctx, child, args, info, p, join);
@@ -498,6 +507,95 @@ export function buildGraphqlSchema(cache: SchemaCache): GraphQLSchema {
       },
       total: wants(info, 'totalCount')
         ? async () => (await ctx.client.query(countSql, p.values)).rows[0].n as number
+        : undefined,
+    };
+  }
+
+  /**
+   * A to-many relation over a single-column foreign key, batched (M6.5): the parents that ask for
+   * it with the same arguments in one tick share one query, which pages each parent's rows with
+   * row_number() over the same order and filters as readCollection; totalCount is one grouped count.
+   */
+  async function readMany(
+    ctx: GqlContext,
+    t: Table,
+    fk: ForeignKey,
+    parent: Record<string, unknown>,
+    args: Parameters<typeof readCollection>[2],
+    info: GraphQLResolveInfo,
+  ) {
+    const first = args.first ?? DEFAULT_ROWS;
+    if (first < 0 || first > MAX_ROWS) throw new GraphQLError(`first must be from 0 to ${MAX_ROWS}`);
+    const offset = args.after ? dec(args.after) + 1 : (args.offset ?? 0);
+    if (offset < 0) throw new GraphQLError('offset must not be negative');
+    const value = parent[fk.refColumns[0]];
+    const empty = {
+      edges: [],
+      pageInfo: { hasNextPage: false, hasPreviousPage: offset > 0, startCursor: null, endCursor: null },
+    };
+    if (value === null || value === undefined) return { ...empty, total: async () => 0 };
+    const col = fk.columns[0];
+    const type = t.columns.get(col)?.type;
+    if (!type) throw new GraphQLError(`Unknown column ${col}`);
+    ctx.manyBatches ??= new Map();
+    const bkey = JSON.stringify([t.schema, t.name, col, first, offset, args.filter ?? null, args.orderBy ?? null]);
+    let b = ctx.manyBatches.get(bkey);
+    if (!b || b.rows) {
+      b = { keys: new Map() };
+      ctx.manyBatches.set(bkey, b);
+    }
+    const key = String(value);
+    b.keys.set(key, value);
+    const batch = b;
+    // Collect the parents resolved in this tick, then load their rows in one query.
+    await new Promise((r) => setImmediate(r));
+    const scope = (p: Params) => {
+      // The column's own type (from the catalog), so an index on it can be used.
+      const conds = [
+        `t0.${ident(col)} = ANY(${p.add([...batch.keys.values()])}::${type}[])`,
+        ...where(t, args.filter, p),
+      ];
+      return ` WHERE ${conds.join(' AND ')}`;
+    };
+    batch.rows ??= (async () => {
+      const p = new Params();
+      const w = scope(p);
+      const sql = `SELECT * FROM (
+          SELECT ${selectList(t, 't0', enums)}, t0.${ident(col)}::text AS "__key",
+                 row_number() OVER (PARTITION BY t0.${ident(col)}${orderBy(t, args.orderBy)}) - 1 AS "__rn"
+            FROM ${qualified(t)} AS t0${w}) AS ranked
+        WHERE "__rn" >= ${offset} AND "__rn" < ${offset + first + 1}
+        ORDER BY "__key", "__rn"`;
+      const out = new Map<string, Record<string, unknown>[]>();
+      for (const r of (await ctx.client.query(sql, p.values)).rows as Record<string, unknown>[]) {
+        const k = r.__key as string;
+        if (!out.has(k)) out.set(k, []);
+        out.get(k)!.push(r);
+      }
+      return out;
+    })();
+    const rows = (await batch.rows).get(key) ?? [];
+    const page = rows.slice(0, first);
+    return {
+      edges: page.map((node, i) => ({ cursor: enc(offset + i), node })),
+      pageInfo: {
+        hasNextPage: rows.length > first,
+        hasPreviousPage: offset > 0,
+        startCursor: page.length ? enc(offset) : null,
+        endCursor: page.length ? enc(offset + page.length - 1) : null,
+      },
+      total: wants(info, 'totalCount')
+        ? async () => {
+            batch.counts ??= (async () => {
+              const p = new Params();
+              const r = await ctx.client.query(
+                `SELECT t0.${ident(col)}::text AS k, count(*)::int AS n FROM ${qualified(t)} AS t0${scope(p)} GROUP BY 1`,
+                p.values,
+              );
+              return new Map(r.rows.map((x) => [x.k as string, x.n as number]));
+            })();
+            return (await batch.counts).get(key) ?? 0;
+          }
         : undefined,
     };
   }

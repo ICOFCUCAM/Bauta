@@ -252,3 +252,79 @@ test('validation, depth limit, introspection, and schema changes', async () => {
   });
   assert.equal(m.statusCode, 403);
 });
+
+test('to-many relations are batched: one query for all parents, the same pages as one by one (M6.5)', async () => {
+  // More authors and posts, so pages and counts differ per parent.
+  const ids = Array.from({ length: 6 }, (_, i) => `00000000-0000-0000-0000-0000000001${String(i).padStart(2, '0')}`);
+  await s.ctx.db.query(
+    `INSERT INTO public.authors (id, name) SELECT unnest($1::uuid[]), 'Writer ' || generate_series(1, 6)`,
+    [ids],
+  );
+  await s.ctx.db.query(
+    `INSERT INTO public.posts (author_id, title, state)
+       SELECT a, 'Post ' || n || ' of ' || a, CASE WHEN n % 3 = 0 THEN 'draft' ELSE 'published' END::public.post_state
+         FROM unnest($1::uuid[]) WITH ORDINALITY AS x(a, i), generate_series(1, (i::int) + 1) AS n`,
+    [ids],
+  );
+  const pg = await import('pg');
+  const sent: string[] = [];
+  const orig = pg.default.Client.prototype.query;
+  const count =
+    <T>(fn: () => Promise<T>) =>
+    async () => {
+      sent.length = 0;
+      (pg.default.Client.prototype as unknown as { query: unknown }).query = function (
+        this: unknown,
+        q: unknown,
+        ...rest: unknown[]
+      ) {
+        const text = typeof q === 'string' ? q : String((q as { text?: string })?.text);
+        if (/FROM "public"\."posts"/.test(text)) sent.push(text);
+        return (orig as (...x: unknown[]) => unknown).call(this, q, ...rest);
+      };
+      try {
+        return await fn();
+      } finally {
+        pg.default.Client.prototype.query = orig;
+      }
+    };
+  const nested = `{
+    authorsCollection(orderBy: [{ name: AscNullsLast }]) {
+      edges { node { id name
+        postsCollection(first: 2, offset: 1, orderBy: [{ title: DescNullsLast }], filter: { title: { like: "Post%" } }) {
+          totalCount
+          edges { cursor node { title state } }
+          pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+        }
+      } }
+    }
+  }`;
+  for (const key of [anon, ada]) {
+    const r = await count(() => gql(nested, undefined, key))();
+    assert.equal(r.errors, undefined, JSON.stringify(r.errors));
+    // One page query and one count for all eight authors, not sixteen.
+    assert.equal(sent.length, 2, sent.join('\n---\n'));
+    // The same answer as asking for each author's posts on their own.
+    for (const e of r.data.authorsCollection.edges) {
+      const one = await gql(
+        `query($a: UUID) { postsCollection(first: 2, offset: 1, orderBy: [{ title: DescNullsLast }],
+            filter: { author_id: { eq: $a }, title: { like: "Post%" } }) {
+          totalCount edges { cursor node { title state } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } } }`,
+        { a: e.node.id },
+        key,
+      );
+      assert.equal(one.errors, undefined, JSON.stringify(one.errors));
+      assert.deepEqual(e.node.postsCollection, one.data.postsCollection, e.node.name);
+    }
+  }
+  // Under RLS the drafts of the eight authors are hidden from anon.
+  const anonCount = (await gql(`{ authorsCollection { edges { node { postsCollection { totalCount } } } } }`)).data;
+  const total = anonCount.authorsCollection.edges.reduce(
+    (n: number, e: { node: { postsCollection: { totalCount: number } } }) => n + e.node.postsCollection.totalCount,
+    0,
+  );
+  assert.equal(
+    total,
+    (await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.posts WHERE state = 'published'`)).rows[0].n,
+  );
+});

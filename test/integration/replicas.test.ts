@@ -69,7 +69,11 @@ before(async () => {
     CREATE FUNCTION public.count_hit() RETURNS int LANGUAGE sql VOLATILE SECURITY DEFINER
       AS 'INSERT INTO public.hits DEFAULT VALUES; SELECT count(*)::int FROM public.hits';
     CREATE VIEW public.counted AS SELECT public.count_hit() AS hits;
-    GRANT SELECT ON public.counted TO anon;`);
+    GRANT SELECT ON public.counted TO anon;
+    CREATE FUNCTION public.on_standby() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT pg_is_in_recovery()';
+    GRANT EXECUTE ON FUNCTION public.on_standby() TO anon;
+    GRANT EXECUTE ON FUNCTION public.count_hit() TO anon;
+    GRANT INSERT ON public.items TO anon;`);
   await call('POST', '/rest/v1/_reload');
   const u = new URL(REPLICA_URL!);
   u.pathname = `/${DB}`;
@@ -155,6 +159,54 @@ test('REST reads go to a healthy replica, and to the primary when asked or when 
   const stats = (await call('GET', '/admin/v1/replicas/eu-1')).json;
   assert.ok(stats.reads_served >= 2);
   assert.ok(stats.fallbacks >= 1);
+});
+
+test('RPC GET calls and GraphQL queries are read from the replica; writes stay on the primary (M6.5)', async (t) => {
+  if (!replica) return t.skip('TEST_REPLICA_DATABASE_URL is not set');
+  await caughtUp();
+  // A read-only function called with GET: the standby answers.
+  let r = await rest('/rest/v1/rpc/on_standby');
+  assert.equal(r.status, 200);
+  assert.equal(r.servedBy, 'replica:eu-1');
+  assert.equal(r.json, true);
+  r = await rest('/rest/v1/rpc/on_standby', { 'x-bauta-read-from': 'primary' });
+  assert.equal(r.servedBy, 'primary');
+  assert.equal(r.json, false);
+  // A function that writes, called with GET: the standby can't, the primary is asked and refuses
+  // it too (a GET is read only), so the answer is the same as without replicas.
+  r = await rest('/rest/v1/rpc/count_hit');
+  assert.equal(r.servedBy, 'primary');
+  assert.notEqual(r.status, 200);
+  assert.match(JSON.stringify(r.json), /read-only transaction/);
+  // POST may write, so it never goes to a replica.
+  const post = await s.app.inject({
+    method: 'POST',
+    url: '/rest/v1/rpc/count_hit',
+    headers: { apikey: anon },
+    payload: {},
+  });
+  assert.equal(post.statusCode, 200, post.body);
+  assert.equal(post.headers['x-bauta-served-by'], undefined);
+
+  const gql = async (query: string) => {
+    const g = await s.app.inject({ method: 'POST', url: '/graphql/v1', headers: { apikey: anon }, payload: { query } });
+    return { servedBy: g.headers['x-bauta-served-by'], json: g.json() };
+  };
+  const q = await gql(`{ itemsCollection(orderBy: [{ id: AscNullsLast }]) { edges { node { name } } } }`);
+  assert.equal(q.json.errors, undefined, JSON.stringify(q.json.errors));
+  assert.equal(q.servedBy, 'replica:eu-1');
+  assert.deepEqual(
+    q.json.data.itemsCollection.edges.map((e: { node: { name: string } }) => e.node.name),
+    ['kettle', 'teapot', 'mug'],
+  );
+  // A caller's mistake is answered as an error, and doesn't take the replica out of service.
+  const bad = await gql(`{ itemsCollection(first: 5000) { edges { node { name } } } }`);
+  assert.match(bad.json.errors[0].message, /first must be/);
+  const m = await gql(`mutation { insertIntoitemsCollection(objects: [{ id: 4, name: "cup" }]) { affectedCount } }`);
+  assert.equal(m.json.errors, undefined, JSON.stringify(m.json.errors));
+  assert.equal(m.json.data.insertIntoitemsCollection.affectedCount, 1);
+  assert.equal(m.servedBy, undefined, 'mutations run on the primary');
+  assert.equal((await gql(`{ itemsCollection { totalCount } }`)).servedBy, 'replica:eu-1');
 });
 
 test('a replica that falls behind its limit stops serving reads until it catches up', async (t) => {

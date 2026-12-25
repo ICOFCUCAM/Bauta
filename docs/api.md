@@ -347,7 +347,8 @@ mutation {
   - on text also `like`, `ilike` and `startsWith`;
   - combined with `and`, `or` and `not`.
 - **Ordering:** `orderBy` with `AscNullsFirst` … `DescNullsLast`. Rows are always ordered by the primary key last, so pages are stable.
-- **Relationships:** foreign keys become fields. To-one relations are named after the referenced table; to-many relations are `<table>Collection`. To-one lookups are batched per request.
+- **Relationships:** foreign keys become fields. To-one relations are named after the referenced table; to-many relations are `<table>Collection`. To-one lookups are batched per request, and so are to-many relations over a one-column foreign key: all the parents in a page that ask for the same relation with the same arguments share one query (each parent still gets its own page of `first` rows), and `totalCount` is one grouped count.
+- **Read replicas:** with [read replicas](database.md#read-replicas) registered, queries are answered by a healthy replica (the answer's `x-bauta-served-by` says which); mutations always run on the primary.
 - **Global ids:** `nodeId` on rows with a primary key, and `node(nodeId:)` to fetch any of them.
 - **Types:** `bigint` and `numeric` are strings (`BigInt`, `BigFloat`), and JSON is a string, as in pg_graphql.
 - **Mutations are all or nothing:** a request runs in one transaction as the caller, and RLS applies to every table it touches. An error, or more rows affected than `atMost` (default 1), rolls back every mutation in the request.

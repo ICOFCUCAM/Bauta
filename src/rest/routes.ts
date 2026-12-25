@@ -407,11 +407,20 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     // data, whatever the function does (read-only credentials, such as a read-only impersonation,
     // are otherwise only checked by HTTP method).
     const readOnly = req.method === 'GET' || req.method === 'HEAD';
-    const result = await db.asUser(
-      claims,
-      (c) => c.query({ text: sql, values: p.values, types: API_TYPES }),
-      searchPath(fn.schema, readOnly),
-    );
+    const run = (via: Database) =>
+      via.asUser(
+        claims,
+        (c) => c.query({ text: sql, values: p.values, types: API_TYPES }),
+        searchPath(fn.schema, readOnly),
+      );
+    // A GET call is read-only, so a healthy read replica may answer it (M6.5), as for table reads;
+    // a function that tries to write fails there and is answered by the primary, which refuses it
+    // the same way (READ ONLY). Studio's owner calls stay on the primary.
+    const replicas = ctx.replicas;
+    const result =
+      readOnly && replicas && !ownerMode(claims)
+        ? await replicas.read(replicas.route(req, reply), reply, run)
+        : await run(db);
     // Scalar functions come back as a single column named after the function.
     if (!fn.returnsSet && result.rows.length === 1 && result.fields.length === 1 && result.fields[0].name === fn.name) {
       return reply.type('application/json').send(JSON.stringify(result.rows[0][fn.name]));
