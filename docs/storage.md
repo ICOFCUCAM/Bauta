@@ -235,7 +235,7 @@ const { data } = await idx.queryVectors({
 });
 ```
 
-**Speed.** When the [pgvector](https://github.com/pgvector/pgvector) extension is installed in the database, each index gets an HNSW index (up to 2,000 dimensions) and queries use it; with a filter, pgvector 0.8 and later keeps scanning until it has `topK` matches. Without pgvector, distances are computed exactly in SQL, which scans the whole index: fine for tens of thousands of vectors. Studio (Storage → Vector buckets) lists buckets and indexes, browses vectors and finds the nearest ones to any of them.
+**Speed.** When the [pgvector](https://github.com/pgvector/pgvector) extension is installed in the database, each index gets an HNSW index (up to 2,000 dimensions) and queries use it once it is built. The build runs in the background with `CREATE INDEX CONCURRENTLY`, so writes carry on while it runs and queries use exact search until it is ready; a build that failed or was cancelled is replaced on the next query, and deleting an index drops its HNSW index concurrently too; with a filter, pgvector 0.8 and later keeps scanning until it has `topK` matches. Without pgvector, distances are computed exactly in SQL, which scans the whole index: fine for tens of thousands of vectors. Studio (Storage → Vector buckets) lists buckets and indexes, browses vectors and finds the nearest ones to any of them.
 
 ## Analytics buckets
 

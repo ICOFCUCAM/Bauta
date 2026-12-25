@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { ConcurrentIndexes } from '../db/concurrent-index.js';
 import type { Database } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
 
@@ -160,14 +161,17 @@ export function compileFilter(filter: unknown, nonFilterable: string[], params: 
 
 export class VectorStore {
   private pgvector?: { schema: string | null; at: number };
-  private ensured = new Set<string>();
+  /** HNSW indexes are built concurrently in the background (M6.13). */
+  readonly indexes: ConcurrentIndexes;
 
-  constructor(private db: Database) {}
+  constructor(private db: Database) {
+    this.indexes = new ConcurrentIndexes(db);
+  }
 
   /** Look for pgvector again on the next query (after installing or removing it). */
   forget() {
     this.pgvector = undefined;
-    this.ensured.clear();
+    this.indexes.reset();
   }
 
   /** The schema pgvector is installed in, or null; checked at most once a minute. */
@@ -184,18 +188,22 @@ export class VectorStore {
     return `"${name.replace(/"/g, '""')}"`;
   }
 
-  /** Create the HNSW index for a vector index when pgvector is installed (best effort). */
-  async ensureHnsw(ix: IndexRow) {
+  /**
+   * Start building the HNSW index for a vector index when pgvector is installed (best effort). The
+   * build runs concurrently in the background, so writes to bauta.vectors carry on and queries use
+   * an exact scan until the index is ready. The returned promise settles when the build does.
+   */
+  async ensureHnsw(ix: IndexRow): Promise<void> {
     const schema = await this.pgvectorSchema();
-    if (!schema || ix.dimension > HNSW_MAX_DIM || this.ensured.has(ix.id)) return;
+    if (!schema || ix.dimension > HNSW_MAX_DIM) return;
     const s = this.qi(schema);
     const id = BigInt(ix.id).toString();
-    await this.db.query(
-      `CREATE INDEX IF NOT EXISTS vectors_hnsw_${id} ON bauta.vectors
-         USING hnsw ((data::${s}.vector(${ix.dimension})) ${s}.${PGVECTOR_OP[ix.metric].ops})
+    return this.indexes.ensure(
+      'bauta',
+      `vectors_hnsw_${id}`,
+      `bauta.vectors USING hnsw ((data::${s}.vector(${ix.dimension})) ${s}.${PGVECTOR_OP[ix.metric].ops})
          WHERE index_id = ${id}`,
     );
-    this.ensured.add(ix.id);
   }
 
   async createBucket(name: string, by: string) {
@@ -244,7 +252,7 @@ export class VectorStore {
       [bucket, name, dimension, metric, nonFilterable],
     );
     if (!r.rows[0]) throw new ApiError(409, `Index ${name} already exists in ${bucket}`, 'conflict');
-    await this.ensureHnsw(r.rows[0]).catch(() => {});
+    void this.ensureHnsw(r.rows[0]).catch(() => {});
     return r.rows[0];
   }
 
@@ -277,9 +285,12 @@ export class VectorStore {
 
   async deleteIndex(bucket: string, name: string) {
     const ix = await this.index(bucket, name);
-    await this.db.query(`DROP INDEX IF EXISTS bauta.vectors_hnsw_${BigInt(ix.id).toString()}`);
+    const hnsw = `vectors_hnsw_${BigInt(ix.id).toString()}`;
+    // A build still running here is waited for, so the drop doesn't race it.
+    await this.indexes.settled('bauta', hnsw);
     await this.db.query(`DELETE FROM bauta.vector_indexes WHERE id = $1`, [ix.id]);
-    this.ensured.delete(ix.id);
+    // Dropped concurrently too: a plain DROP INDEX would block writes to every vector index.
+    await this.indexes.drop('bauta', hnsw);
   }
 
   async put(ix: IndexRow, vectors: { key: string; data: number[]; metadata: Record<string, unknown> }[]) {
@@ -330,7 +341,7 @@ export class VectorStore {
     const id = BigInt(ix.id).toString();
     let distance: string;
     if (schema) {
-      await this.ensureHnsw(ix).catch(() => {});
+      void this.ensureHnsw(ix).catch(() => {});
       const s = this.qi(schema);
       const t = `${s}.vector(${ix.dimension})`;
       distance = `(v.data::${t}) OPERATOR(${s}.${PGVECTOR_OP[ix.metric].op}) ($1::real[]::${t})`;

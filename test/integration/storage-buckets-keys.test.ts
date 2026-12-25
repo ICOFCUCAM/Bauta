@@ -244,6 +244,8 @@ test('vector buckets with pgvector: the same answers, through an HNSW index', as
   await vectorSuite('hnsw-vectors', async () => {
     // An HNSW index for this vector index, and the nearest-neighbour query uses it.
     const ix = (await s.ctx.db.query(`SELECT id FROM bauta.vector_indexes WHERE bucket = 'hnsw-vectors'`)).rows[0].id;
+    // The index is built concurrently in the background (M6.13): wait for that build.
+    await s.vectors.indexes.settled('bauta', `vectors_hnsw_${ix}`);
     const c = await s.ctx.db.pool.connect();
     try {
       await c.query('BEGIN');
