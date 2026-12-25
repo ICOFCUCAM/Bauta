@@ -264,6 +264,11 @@ function tipEl() {
   if (!tip) {
     tip = h('div', { class: 'chart-tip', role: 'tooltip', id: 'chart-tip', hidden: true });
     document.body.appendChild(tip);
+    // A page replaced under the pointer never sends mouseleave: hide the tooltip on every move.
+    const hide = () => {
+      if (tip) tip.hidden = true;
+    };
+    window.addEventListener('hashchange', hide);
   }
   return tip;
 }
