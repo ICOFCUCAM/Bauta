@@ -711,7 +711,7 @@ the handlers.
 | M6.13 | Vector indexes built concurrently in the background                                                                                                                     | Test                                  |
 | M6.14 | REST round trips: settings in one statement; `Prefer: count=planned`                                                                                                    | Test and a measured before/after      |
 | M6.15 | SCIM 2.0 for users and members with group → role mapping; SAML for Studio members; SAML Single Logout and encrypted assertions (D-9)                                    | Tests with the fake IdP               |
-| M6.16 | Local embedding model; embedding jobs (table and column → vector column) through the queue; `search(text)` with hybrid ranking (D-17)                                   | Tests with a small model              |
+| M6.16 | ✅ Local embedding model; embedding jobs (table and column → vector column) through the queue; `search(text)` with hybrid ranking (D-17)                                | Tests with a small model              |
 | M6.17 | Control-plane design document for owner review (D-1)                                                                                                                    | Owner review                          |
 
 ## Part 11. Testing strategy and acceptance criteria

@@ -433,6 +433,39 @@ A consumer that fails doesn't delete its message, so the message comes back when
 - **What arrives in the dead-letter queue** is `{"message": …, "queue": …, "msg_id": …, "read_ct": …, "enqueued_at": …, "error": …, "failed_at": …}`: the same shape a failed [workflow](functions.md#workflows) run leaves in its trigger's dead-letter queue.
 - **Depth and age.** Every minute, each queue's length, its oldest message's age and how many messages moved to dead letters are sampled and kept 14 days: `GET /admin/v1/queues/<name>/samples?hours=24`. `GET /admin/v1/queues` shows each queue's dead-letter setting.
 
+## Semantic search
+
+A **search index** keeps an embedding (a vector of meaning) for every row of one text column, so
+you can search by meaning as well as by words. Studio: **Database → Semantic search**; API:
+[`/search/v1`](api.md#semantic-search-searchv1).
+
+**The model** runs on your own server: Hugging Face Text Embeddings Inference with
+`intfloat/multilingual-e5-small` (384 dimensions, Norwegian, English and about 100 other
+languages, about 1 GB of memory, CPU only). `bauta deploy init --embeddings` adds it as the
+`embeddings` service and sets `EMBEDDINGS_URL`; it downloads the model (about 470 MB) from
+huggingface.co on its first start. Nothing is sent to an outside service.
+
+**How rows are kept up to date.** Creating an index adds a trigger to the table and queues every
+row. The trigger queues a row in the same transaction when it is inserted, when its text column
+changes, or when its key changes; a delete removes its vector at once. The trigger never calls the
+model, so inserts, updates and deletes work the same whether the model is running or not. A worker
+takes queued rows in batches under a two-minute lease (a crashed worker's rows are taken again);
+when the model fails, each row waits 5 seconds, then 10, 20 … up to 10 minutes, and is never
+dropped. A row that changes while it is being embedded is embedded again with its new text. Rows
+with no text get no vector. The table itself is never altered: vectors live in `bauta.embeddings`.
+
+**How search ranks.** A search runs two rankings over the rows the caller may read (row level
+security applies): vector similarity (cosine) to the query, and PostgreSQL full-text rank with the
+index's text search configuration (`simple` by default; `norwegian` or `english` add stemming).
+The two are merged with Reciprocal Rank Fusion: each row scores 1 / (60 + rank) in each list it
+appears in. e5 models are given `query: ` before the search text and `passage: ` before each row,
+as they were trained. When the model cannot be reached, search still answers with full-text
+ranking alone and says so (`semantic: false`).
+
+**Limits in this version.** The table needs a one-column primary key. Vector ranking compares the
+query with every vector of the index, which is fine up to a few hundred thousand rows; changing
+the model or its dimensions needs the index to be created again.
+
 ## Connection pooler
 
 Bauta has its own connection pooler, inside the server process: no PgBouncer or Supavisor container. It speaks PostgreSQL's protocol, so any driver, ORM or `psql` connects to it as to the database, and many clients share a few database connections. Turn it on with ports:

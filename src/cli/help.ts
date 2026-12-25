@@ -112,7 +112,7 @@ ${bold('Operations')}
   evidence export [--remote] [--from d] [--to d] [--out f]   A signed compliance evidence pack for a period
                                  (default: the last 90 days; owners and admins)
   evidence verify <pack> [--fingerprint hex]   Check a pack offline: signature, key and every file
-  deploy init --domain d [--email e] [--pitr] [--clamav] [--yes]   A secure production deployment (Docker + HTTPS)
+  deploy init --domain d [--email e] [--pitr] [--clamav] [--embeddings] [--yes]  A secure production deployment (Docker + HTTPS)
   deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--unlisted] [--dir deploy]
                                  Another project on the same server: its own database and Bauta, one Caddy
   deploy projects [--dir deploy] The projects on this server (and refresh the list Studio shows)

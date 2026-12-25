@@ -122,6 +122,33 @@ test('deploy init --clamav runs ClamAV beside Bauta; without it, no scanner and 
   );
 });
 
+test('deploy init --embeddings runs the local embedding model beside Bauta, unpublished', async () => {
+  const dir = path.join(work, 'deploy-embeddings');
+  assert.equal(
+    await main(['deploy', 'init', dir, '--domain', 'api.example.com', '--embeddings', '--yes'], capture()),
+    0,
+  );
+  const compose = await readFile(path.join(dir, 'docker-compose.yml'), 'utf8');
+  assert.match(
+    compose,
+    /\n {2}embeddings:\n {4}image: ghcr\.io\/huggingface\/text-embeddings-inference:cpu-1\.8\$\{EMBEDDINGS_IMAGE_DIGEST:-\}\n/,
+  );
+  assert.match(compose, /'--model-id', 'intfloat\/multilingual-e5-small'/);
+  assert.match(compose, /\n {2}embeddings-data:\n/);
+  assert.doesNotMatch(compose.split('embeddings:')[1].split('caddy:')[0], /ports:/, 'the model is not published');
+  const cfg = loadConfig(parseEnv(await readFile(path.join(dir, 'bauta.env'), 'utf8')));
+  assert.equal(cfg.embeddings.url, 'http://embeddings:80');
+  assert.equal(cfg.embeddings.dimensions, 384);
+  const cfgCheck = spawnSync('docker', ['compose', 'config', '--quiet'], { cwd: dir });
+  if (!cfgCheck.error) assert.equal(cfgCheck.status, 0, cfgCheck.stderr?.toString());
+  const plain = await readFile(path.join(work, 'deploy', 'docker-compose.yml'), 'utf8');
+  assert.doesNotMatch(plain, /text-embeddings-inference/);
+  assert.equal(
+    loadConfig(parseEnv(await readFile(path.join(work, 'deploy', 'bauta.env'), 'utf8'))).embeddings.url,
+    undefined,
+  );
+});
+
 test('diagnostics: invalid settings, an unreachable database, and a healthy setup', async () => {
   const bad = await diagnoseEnv({
     DATABASE_URL: 'postgres://u@127.0.0.1:5432/x',

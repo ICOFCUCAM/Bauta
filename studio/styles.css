@@ -5979,3 +5979,17 @@ dialog[open]::backdrop {
   border: 1px solid var(--border);
   background: linear-gradient(180deg, var(--panel), color-mix(in srgb, var(--panel-2) 60%, var(--panel)));
 }
+
+/* Database → Semantic search (M6.16) */
+.search-try {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.search-try .row input[type='search'] {
+  flex: 1;
+  min-width: 0;
+}
+.search-results:empty {
+  display: none;
+}

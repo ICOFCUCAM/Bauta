@@ -142,6 +142,7 @@ export const AREAS = [
               { label: 'Read replicas', href: '#/database/~replicas' },
               { label: 'Failover', href: '#/database/~failover' },
               { label: 'Queues', href: '#/database/~queues' },
+              { label: 'Semantic search', href: '#/database/~search' },
               { label: 'Cron', href: '#/database/~cron' },
               { label: 'Vault', href: '#/database/~vault' },
             ],

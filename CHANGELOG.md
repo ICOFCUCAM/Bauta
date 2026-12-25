@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Semantic search (master mandate, M6.16)
+
+- **Search indexes** (Database → Semantic search, `/admin/v1/embeddings`): pick a table and a text column, and every row gets an embedding from a local model. A trigger queues new and changed rows in the same transaction; a deleted row loses its vector at once. Inserts, updates and deletes never wait for or depend on the model.
+- A worker embeds queued rows in batches under a lease (a crashed worker's rows are taken again), backs off when the model fails (5 seconds up to 10 minutes, never dropping a row), and embeds again a row that changed while it was being worked on.
+- **`POST /search/v1/<index>`** ranks rows by meaning (cosine similarity) and by words (PostgreSQL full-text, with a language of your choice) and merges the two with Reciprocal Rank Fusion. Rows are read with the caller's role, so row level security applies. When the model is down, search answers by words alone and says so.
+- The model is Hugging Face Text Embeddings Inference with `intfloat/multilingual-e5-small` (Norwegian, English and about 100 other languages, 384 dimensions, CPU, about 1 GB): `bauta deploy init --embeddings` adds it as an optional, unpublished container. e5's `query:` and `passage:` prefixes are added for you, and every vector's size is checked. No new npm dependency.
+
 ### Studio shell and interaction
 
 - A workspace with six pages or fewer (Overview, Webhooks, Realtime, Edge Functions, Logs, Project settings and others) shows them as tabs above the page instead of a second column; larger ones (Database, Authentication, Storage, Security) keep their menu.

@@ -98,6 +98,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'site-url': { type: 'string' },
         pitr: { type: 'boolean' },
         clamav: { type: 'boolean' },
+        embeddings: { type: 'boolean' },
         memory: { type: 'string' },
         'primary-ip': { type: 'string' },
         'app-ip': { type: 'string' },
@@ -463,6 +464,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           siteUrl: o['site-url'],
           pitr: o.pitr,
           clamav: o.clamav,
+          embeddings: o.embeddings,
           version: o.version,
           yes: o.yes,
         });

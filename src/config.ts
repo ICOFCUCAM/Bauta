@@ -281,6 +281,11 @@ export interface Config {
   branches: { max: number; defaultHours: number };
   /** The GraphQL API (design 10). */
   graphql: { enabled: boolean; introspection: boolean };
+  /**
+   * Semantic search (M6.16): a local embedding service with the OpenAI-style `/v1/embeddings` route
+   * (Text Embeddings Inference with multilingual-e5-small by default). Off unless a URL is set.
+   */
+  embeddings: { url?: string; model: string; dimensions: number; batch: number; intervalMs: number; timeoutMs: number };
   /** Publishable and secret API keys (gap batch 7); the JWT anon and service_role keys are legacy. */
   /**
    * legacyEnabled: the JWT anon and service_role keys work. legacySecretUserTokens: user tokens
@@ -1825,6 +1830,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
         : undefined),
     branches: { max: int('BRANCH_MAX', 10, 0, 100), defaultHours: int('BRANCH_DEFAULT_HOURS', 72, 0, 2160) },
     graphql: { enabled: bool('GRAPHQL_ENABLED', true), introspection: bool('GRAPHQL_INTROSPECTION', true) },
+    embeddings: {
+      url: opt('EMBEDDINGS_URL'),
+      model: str('EMBEDDINGS_MODEL', 'intfloat/multilingual-e5-small'),
+      dimensions: int('EMBEDDINGS_DIMENSIONS', 384, 8, 4096),
+      batch: int('EMBEDDINGS_BATCH', 32, 1, 256),
+      intervalMs: int('EMBEDDINGS_INTERVAL_MS', 2000, 50, 600_000),
+      timeoutMs: int('EMBEDDINGS_TIMEOUT_MS', 30_000, 1000, 600_000),
+    },
     apiKeys: {
       legacyEnabled: bool('API_LEGACY_KEYS_ENABLED', true),
       legacySecretUserTokens: bool('AUTH_LEGACY_SECRET_USER_TOKENS', true),

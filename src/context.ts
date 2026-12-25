@@ -39,6 +39,8 @@ export interface Ctx {
   pooler?: import('./pooler/index.js').Pooler;
   /** Read replicas that answer REST reads while they keep up (gap batch 8). */
   replicas?: import('./db/replicas.js').ReplicaSet;
+  /** Semantic search's embedding worker (M6.16). */
+  embeddings?: import('./search/embeddings.js').EmbeddingWorker;
   log: FastifyBaseLogger;
   /** Drain and exit for a supervisor to restart (set by the process entry point; absent in tests). */
   restart?: () => void;

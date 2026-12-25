@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { replicasTab } from './replicas.js';
 import { failoverTab } from './failover.js';
+import { searchTab } from './search.js';
 import { newRoleSql } from './role-sql.js';
 import { barChart } from '../charts.js';
 import {
@@ -69,6 +70,7 @@ const TABS = [
   ['migrations', 'Migrations'],
   ['vault', 'Vault'],
   ['queues', 'Queues'],
+  ['search', 'Semantic search'],
   ['cron', 'Cron'],
   ['settings', 'Settings'],
 ];
@@ -2242,6 +2244,7 @@ const RENDER = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
   branches: branchesTab,
   vault: vaultTab,
   queues: queuesTab,
+  search: searchTab,
 });
 
 /** Tabs that show main even on a branch (Studio's branch switcher), and why. */
@@ -2253,6 +2256,7 @@ const MAIN_ONLY = /** @type {Record<string, string>} */ ({
   connections: 'connections are listed for the whole server',
   vault: "the vault's secrets are main's",
   queues: "queues are main's",
+  search: "search indexes are main's",
   cron: 'scheduled jobs run on main',
   settings: 'these settings are the server’s and main’s',
 });

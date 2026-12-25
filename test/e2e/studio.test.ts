@@ -1852,6 +1852,11 @@ test('assistant setup, MCP setup, branches, vault and queues', async () => {
   await page.waitForSelector('h2:has-text("e2e_jobs: waiting messages")');
   await page.waitForSelector('td code.json:has-text("job")');
 
+  // Semantic search (M6.16): with no model set up, the tab says so and still offers an index.
+  await go('database/~search');
+  await page.waitForSelector('text=No embedding model is set up');
+  await page.waitForSelector('button:has-text("New search index")');
+
   // Branches moved to their own page; the old tab sends you there.
   await go('database/~branches');
   await page.waitForSelector('h1:text-is("Branches")');
