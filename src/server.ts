@@ -367,7 +367,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     const u = new URL(cfg.databaseSqlUrl);
     u.host = new URL(cfg.databaseUrl).host;
     db.useSqlLogin(u.toString());
-    const problem = await setupSqlLogin(db, ['public', ...cfg.apiSchemas, ...cfg.dataApi.extraSearchPath]);
+    const problem = await setupSqlLogin(db, ['public', ...cfg.apiSchemas, ...cfg.dataApi.extraSearchPath], (m) =>
+      app.log.warn(m),
+    );
     if (problem) {
       await db.close();
       throw new Error(`DATABASE_SQL_URL: ${problem}`);

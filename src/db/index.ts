@@ -494,7 +494,11 @@ const SQL_ROLE_EXCLUDED =
  * non-secret columns of auth.users and REFERENCES on auth.users(id). Nothing on bauta.*, auth's
  * internals, storage or sentinel. Run as the owner at every start; returns a problem, or null.
  */
-export async function setupSqlLogin(db: Database, schemas: string[]): Promise<string | null> {
+export async function setupSqlLogin(
+  db: Database,
+  schemas: string[],
+  warn: (message: string) => void = () => {},
+): Promise<string | null> {
   const pool = db.sqlLoginPool;
   if (!pool) return null;
   const owner = (await db.query<{ u: string }>('SELECT current_user AS u')).rows[0].u;
@@ -525,15 +529,33 @@ export async function setupSqlLogin(db: Database, schemas: string[]): Promise<st
   if (!member.rows[0].ok) return `${owner} must be a member of ${me} (GRANT ${me} TO ${owner}, as a superuser)`;
   const r = ident(me);
   const sql: string[] = [];
+  const skipped: string[] = [];
   for (const s of new Set(schemas)) {
     if (SQL_ROLE_EXCLUDED.test(s)) continue;
     const exists = await db.query(`SELECT 1 FROM pg_namespace WHERE nspname = $1`, [s]);
     if (!exists.rowCount) continue;
     const n = ident(s);
+    // Table by table, not ON ALL TABLES: one table that belongs to another role (say, created with
+    // psql as postgres) would fail the whole grant and stop the server from starting.
+    const rels = await db.query<{ name: string; seq: boolean; mine: boolean }>(
+      `SELECT format('%I.%I', n.nspname, c.relname) AS name, c.relkind = 'S' AS seq,
+              pg_has_role(current_user, c.relowner, 'USAGE') AS mine
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+        ORDER BY c.relname`,
+      [s],
+    );
+    const tables = rels.rows.filter((x) => x.mine && !x.seq).map((x) => x.name);
+    const seqs = rels.rows.filter((x) => x.mine && x.seq).map((x) => x.name);
+    skipped.push(...rels.rows.filter((x) => !x.mine).map((x) => x.name));
+    sql.push(`GRANT USAGE, CREATE ON SCHEMA ${n} TO ${r}`);
+    for (let i = 0; i < tables.length; i += 500)
+      sql.push(
+        `GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON TABLE ${tables.slice(i, i + 500).join(', ')} TO ${r}`,
+      );
+    for (let i = 0; i < seqs.length; i += 500)
+      sql.push(`GRANT USAGE, SELECT, UPDATE ON SEQUENCE ${seqs.slice(i, i + 500).join(', ')} TO ${r}`);
     sql.push(
-      `GRANT USAGE, CREATE ON SCHEMA ${n} TO ${r}`,
-      `GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON ALL TABLES IN SCHEMA ${n} TO ${r}`,
-      `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA ${n} TO ${r}`,
       `ALTER DEFAULT PRIVILEGES IN SCHEMA ${n} GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON TABLES TO ${r}`,
       `ALTER DEFAULT PRIVILEGES IN SCHEMA ${n} GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${r}`,
       // What developers create is reachable by service_role requests, as the owner's tables are.
@@ -562,5 +584,9 @@ export async function setupSqlLogin(db: Database, schemas: string[]): Promise<st
   } finally {
     client.release();
   }
+  if (skipped.length)
+    warn(
+      `DATABASE_SQL_URL: ${me} was given no rights on ${skipped.length} table(s) owned by roles ${owner} can't grant for: ${skipped.slice(0, 10).join(', ')}${skipped.length > 10 ? ', …' : ''}. Grant them as their owner if SQL from members should reach them.`,
+    );
   return null;
 }

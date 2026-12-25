@@ -199,3 +199,56 @@ test('production seeds privileged-access defaults once, when two members can app
   assert.equal((await again.policy()).operations.filter((o) => o.protected).length, DEFAULT_PROTECTED.length - 1);
   await s.ctx.db.query(`DELETE FROM bauta.protected_operations; DELETE FROM bauta.admin_members`);
 });
+
+test('a table owned by another role (made with psql as postgres) does not stop the SQL role setup', async () => {
+  // In a Docker deployment Bauta connects as an owner role, not a superuser. "GRANT … ON ALL TABLES" failed
+  // as a whole when one table belonged to a role it can't grant for, and the server refused to start.
+  const OWNER = 'bauta_owner_grant_test';
+  const OTHER = 'bauta_other_grant_test';
+  const GDB = 'bauta_test_sql_grant';
+  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  await admin.connect();
+  try {
+    await admin.query(`DROP DATABASE IF EXISTS ${GDB} WITH (FORCE)`);
+    for (const r of [OWNER, OTHER])
+      await admin.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${r}') THEN
+        CREATE ROLE ${r} LOGIN; END IF; END $$`);
+    await admin.query(`GRANT ${SQL_ROLE} TO ${OWNER}`);
+    await admin.query(`CREATE DATABASE ${GDB} OWNER ${OWNER}`);
+  } finally {
+    await admin.end();
+  }
+  const url = (user: string) => {
+    const u = new URL(ADMIN_URL);
+    u.username = user;
+    u.pathname = `/${GDB}`;
+    return u.toString();
+  };
+  const su = new pg.Client({ connectionString: url('postgres') });
+  await su.connect();
+  try {
+    await su.query(`CREATE SCHEMA auth AUTHORIZATION ${OWNER}`);
+    await su.query(`SET ROLE ${OWNER}; CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, password_hash text);
+      CREATE TABLE public.mine (id serial PRIMARY KEY); RESET ROLE`);
+    await su.query(`CREATE TABLE public.not_mine (id int); ALTER TABLE public.not_mine OWNER TO ${OTHER}`);
+  } finally {
+    await su.end();
+  }
+  const { Database, setupSqlLogin } = await import('../../src/db/index.js');
+  const db = new Database(url(OWNER), 2);
+  db.useSqlLogin(url(SQL_ROLE));
+  const warnings: string[] = [];
+  try {
+    assert.equal(await setupSqlLogin(db, ['public'], (m) => warnings.push(m)), null);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /public\.not_mine/);
+    const rights = await db.query<{ mine: boolean; other: boolean }>(
+      `SELECT has_table_privilege($1, 'public.mine', 'SELECT') AS mine,
+              has_table_privilege($1, 'public.not_mine', 'SELECT') AS other`,
+      [SQL_ROLE],
+    );
+    assert.deepEqual(rights.rows[0], { mine: true, other: false });
+  } finally {
+    await db.close();
+  }
+});
