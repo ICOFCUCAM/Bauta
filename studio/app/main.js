@@ -852,6 +852,26 @@ function shell() {
   if (pingTimer) clearInterval(pingTimer);
   pingTimer = setInterval(() => void ping(), 30_000);
 
+  // A licence that is missing, expiring or lapsed shows in the header, so activating one is one click
+  // away; an active licence shows nothing here (Platform → Licence has the details).
+  const licenceChip = h('a', { class: 'licence-chip', href: '#/licence', hidden: true });
+  api
+    .get('/admin/v1/licence')
+    .then((/** @type {{ state: string }} */ r) => {
+      const text = {
+        unlicensed: 'No licence',
+        not_yet_valid: 'Licence not yet valid',
+        expiring: 'Licence expiring',
+        grace: 'Licence in grace period',
+        expired: 'Licence expired',
+      }[r.state];
+      if (!text) return;
+      licenceChip.dataset.state = r.state;
+      replace(licenceChip, icon('certificate'), text, canSee('licence:manage') ? h('strong', null, 'Activate') : null);
+      licenceChip.hidden = false;
+    })
+    .catch(() => {});
+
   const bellCount = h('span', { class: 'bell-count', hidden: true });
   const bellPanel = h('div', { class: 'menu bell-panel', role: 'dialog', 'aria-label': 'Notifications', hidden: true });
   const bell = canSee('security:read')
@@ -1045,6 +1065,7 @@ function shell() {
       h('span', { class: 'search-label' }, 'Search tables, pages, actions'),
       shortcutLabel('palette') === 'Off' ? null : h('kbd', null, shortcutLabel('palette')),
     ),
+    licenceChip,
     status,
     bell ? h('div', { class: 'hdr-pop' }, bell, bellPanel) : null,
     h(

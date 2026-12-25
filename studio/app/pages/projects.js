@@ -8,7 +8,7 @@
  * server, so Studio gives the exact `bauta deploy` command; a web request never runs it.
  */
 import { api } from '../api.js';
-import { copyText, empty, h, icon, pageHeader, replace } from '../dom.js';
+import { copyText, dialog, h, icon, pageHeader, replace } from '../dom.js';
 
 /**
  * @typedef {{ name: string; domain: string; url: string; studio_url: string; registered_version: string | null;
@@ -98,198 +98,248 @@ export function addProjectCommand(f, taken = []) {
 export const removeProjectCommand = (name, dir = 'deploy') =>
   `bauta deploy remove-project ${sh(name)} --dir ${sh(dir)} --yes --confirm-name ${sh(name)}`;
 
-/** @param {ListedProject} p */
-function statusBadge(p) {
-  const [label, tone] = STATUS[p.status] ?? [p.status, 'warn'];
-  return h('span', { class: ['badge', tone] }, label);
-}
-
 /** Open another project's Studio (a plain navigation: you sign in there). @param {ListedProject} p */
-const openLink = (p, label = 'Open Studio') =>
-  p.current
-    ? h('span', { class: 'badge accent' }, 'This project')
-    : h('a', { class: 'button secondary small', href: p.studio_url, rel: 'noopener', 'data-switch': p.name }, label);
+const projectHref = (p) => (p.current ? '#/' : p.studio_url);
 
 export async function projectsPage() {
   const list = await projectList(true);
   const taken = list?.projects.map((p) => p.name) ?? [];
+  const projects = list?.configured ? list.projects : [];
+  const grid = h('div', { class: 'project-grid', 'data-card': 'projects' });
+  const search = /** @type {HTMLInputElement} */ (
+    h('input', {
+      type: 'search',
+      class: 'project-search',
+      placeholder: 'Search for a project',
+      'aria-label': 'Search for a project',
+    })
+  );
+  const add = () => void newProjectDialog(taken);
+  const draw = () => {
+    const term = search.value.trim().toLowerCase();
+    const shown = projects.filter((p) => !term || p.name.includes(term) || p.domain.includes(term));
+    replace(
+      grid,
+      list?.configured
+        ? shown.map(projectCard)
+        : h(
+            'div',
+            { class: 'project-card current', 'data-project': '' },
+            h(
+              'div',
+              { class: 'project-card-top' },
+              h('strong', null, location.hostname),
+              h('span', { class: 'badge accent' }, 'This project'),
+            ),
+            h('span', { class: 'project-status', 'data-tone': 'good' }, 'Running'),
+            h(
+              'p',
+              { class: 'muted' },
+              'This server runs one project. Add another and every project on the server shows here.',
+            ),
+          ),
+      term && !shown.length ? h('p', { class: 'muted' }, `No project matches “${search.value.trim()}”.`) : null,
+      h(
+        'button',
+        { type: 'button', class: 'project-card project-new', onclick: add, 'data-action': 'new-project' },
+        icon('plus'),
+        h('span', null, 'New project'),
+      ),
+    );
+  };
+  search.addEventListener('input', draw);
+  draw();
   return h(
     'div',
     { class: 'stack' },
     pageHeader(
       'Projects',
-      null,
-      'The projects on this server. Each has its own database, members and secrets; opening another one signs you in there.',
+      [
+        projects.length > 3 ? search : null,
+        h('button', { class: 'primary', onclick: add }, icon('plus'), ' New project'),
+      ],
+      'Each project has its own database, members and secrets. Opening another one signs you in there.',
     ),
-    listCard(list),
-    newProjectCard(taken),
+    list?.error
+      ? h(
+          'p',
+          { class: 'callout warn' },
+          'The deployment’s project list could not be read. Run bauta deploy projects on the server to rewrite it.',
+        )
+      : null,
+    grid,
     h(
-      'section',
-      { class: 'card stack' },
-      h('h2', null, 'Deleting a project'),
+      'p',
+      { class: 'muted fine' },
+      list?.configured && list.updated_at ? `List updated ${new Date(list.updated_at).toLocaleString()}. ` : '',
+      'To delete a project, run ',
+      h('code', null, 'bauta deploy remove-project'),
+      ' on the server: it takes a final backup first. ',
+      h('a', { href: '#/settings' }, 'Settings → General'),
+      ' has the exact command.',
+    ),
+  );
+}
+
+/** One project as a card; the whole card opens it. @param {ListedProject} p */
+function projectCard(p) {
+  const [label, tone] = STATUS[p.status] ?? [p.status, 'warn'];
+  const version = p.version ?? p.registered_version;
+  return h(
+    'a',
+    {
+      class: ['project-card', p.current && 'current'],
+      href: projectHref(p),
+      rel: p.current ? null : 'noopener',
+      'data-project': p.name,
+      'data-switch': p.current ? null : p.name,
+    },
+    h(
+      'div',
+      { class: 'project-card-top' },
+      h('strong', null, p.name),
+      p.current ? h('span', { class: 'badge accent' }, 'This project') : icon('external'),
+    ),
+    h('span', { class: 'project-domain' }, p.domain),
+    h(
+      'div',
+      { class: 'project-card-foot' },
+      h('span', { class: 'project-status', 'data-tone': tone }, label),
+      version ? h('small', { class: 'muted' }, `v${version}`) : null,
+    ),
+  );
+}
+
+/**
+ * New project (item 526): name and domain, everything else folded. Studio never runs Docker, so the
+ * dialog ends in the exact `bauta deploy add-project` command to run on the server.
+ * @param {string[]} taken
+ */
+function newProjectDialog(taken) {
+  return dialog('New project', (close) => {
+    const input = (/** @type {string} */ label, /** @type {string} */ placeholder) =>
+      /** @type {HTMLInputElement} */ (
+        h('input', { type: 'text', placeholder, 'aria-label': label, autocomplete: 'off' })
+      );
+    const name = input('Name', 'shop');
+    const domain = input('Domain', 'api.shop.example.com');
+    const siteUrl = input('Site URL', 'https://shop.example.com');
+    const memory = input('App memory', '1g');
+    const dbMemory = input('Database memory', '1g');
+    const dir = input('Deployment folder', 'deploy');
+    const pitr = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox' }));
+    const unlisted = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox' }));
+    const out = h('div', { class: 'stack', 'data-part': 'add-project-command' });
+    let command = '';
+    const copy = /** @type {HTMLButtonElement} */ (
+      h(
+        'button',
+        { type: 'button', class: 'primary', onclick: () => void copyText(command, 'Command copied') },
+        icon('copy'),
+        ' Copy command',
+      )
+    );
+    const update = () => {
+      const r = addProjectCommand(
+        {
+          name: name.value,
+          domain: domain.value,
+          siteUrl: siteUrl.value,
+          memory: memory.value,
+          dbMemory: dbMemory.value,
+          pitr: pitr.checked,
+          unlisted: unlisted.checked,
+          dir: dir.value,
+        },
+        taken,
+      );
+      command = r.command;
+      copy.disabled = r.problems.length > 0;
+      replace(
+        out,
+        r.problems.length && (name.value || domain.value)
+          ? h(
+              'ul',
+              { class: 'callout warn' },
+              r.problems.map((p) => h('li', null, p)),
+            )
+          : null,
+        h('pre', { class: 'code', 'data-command': '' }, r.command),
+        h(
+          'ol',
+          { class: 'steps' },
+          h('li', null, `Point ${r.domain || 'the domain'} at this server (a DNS A/AAAA record).`),
+          h(
+            'li',
+            null,
+            'Run the command on the server, in the folder that holds the deployment, and reload Caddy as it says.',
+          ),
+          h(
+            'li',
+            null,
+            'Start it with ',
+            h(
+              'code',
+              null,
+              `cd ${dir.value.trim() || 'deploy'}/projects/${r.name || '<name>'} && docker compose up -d`,
+            ),
+            ' and invite its first owner (its README.md has the command).',
+          ),
+          h(
+            'li',
+            null,
+            'Its keys and connection details (project URL, anon and service role keys, database, pooler): ',
+            h('code', null, 'docker compose exec bauta node dist/keys.js'),
+            ' in that folder, or Connect in its Studio.',
+          ),
+        ),
+      );
+    };
+    for (const el of [name, domain, siteUrl, memory, dbMemory, dir]) el.addEventListener('input', update);
+    for (const el of [pitr, unlisted]) el.addEventListener('change', update);
+    update();
+    const field = (/** @type {string} */ label, /** @type {HTMLElement} */ el, /** @type {string} */ hint = '') =>
+      h(
+        'label',
+        { class: 'stack field' },
+        h('span', null, label),
+        el,
+        hint ? h('small', { class: 'muted' }, hint) : null,
+      );
+    setTimeout(() => name.focus());
+    return h(
+      'div',
+      { class: 'stack new-project' },
+      field('Project name', name, 'Lowercase letters, digits and dashes.'),
+      field('Domain', domain, 'The address its API and Studio answer on.'),
+      h(
+        'details',
+        { class: 'more-options' },
+        h('summary', null, 'More options'),
+        h(
+          'div',
+          { class: 'stack' },
+          field('Site URL', siteUrl, 'Where sign-in links send people back to (optional).'),
+          h('div', { class: 'grid-2' }, field('App memory', memory), field('Database memory', dbMemory)),
+          field('Deployment folder', dir),
+          h('label', { class: 'check' }, pitr, ' Point-in-time recovery (continuous WAL archiving)'),
+          h('label', { class: 'check' }, unlisted, ' Unlisted: hidden from the other projects’ Studios'),
+        ),
+      ),
       h(
         'p',
-        null,
-        'A project is deleted on the server with ',
-        h('code', null, 'bauta deploy remove-project'),
-        ': it takes a final backup first, then removes the project’s containers, volumes, files and Caddy site. ',
-        h('a', { href: '#/settings' }, 'Settings → General'),
-        ' has the steps and the exact command for this project.',
+        { class: 'muted fine' },
+        'Studio never runs Docker, so a project is created on the server: copy the command and run it there.',
       ),
-    ),
-  );
-}
-
-/** @param {ProjectList | null} list */
-function listCard(list) {
-  if (!list || !list.configured)
-    return h(
-      'section',
-      { class: 'card stack', 'data-card': 'projects' },
-      h('h2', null, 'Projects on this server'),
-      list?.error
-        ? h(
-            'p',
-            { class: 'callout warn' },
-            'The deployment’s project list could not be read. Run bauta deploy projects on the server to rewrite it.',
-          )
-        : null,
-      empty(
-        'This server runs one project. Add another with bauta deploy add-project (below): this list and the project switcher then show every project on the server.',
-      ),
-    );
-  return h(
-    'section',
-    { class: 'card stack', 'data-card': 'projects' },
-    h('h2', null, `Projects on this server (${list.projects.length})`),
-    h(
-      'div',
-      { class: 'grid-wrap' },
-      h(
-        'table',
-        { class: 'grid' },
-        h(
-          'thead',
-          null,
-          h(
-            'tr',
-            null,
-            ['Project', 'Domain', 'Status', 'Version', ''].map((t) => h('th', { scope: 'col' }, t)),
-          ),
-        ),
-        h(
-          'tbody',
-          null,
-          list.projects.map((p) =>
-            h(
-              'tr',
-              { 'data-project': p.name },
-              h('td', null, h('strong', null, p.name)),
-              h('td', null, h('code', null, p.domain)),
-              h('td', null, statusBadge(p)),
-              h('td', null, p.version ? `v${p.version}` : p.registered_version ? `v${p.registered_version}` : '—'),
-              h('td', null, openLink(p)),
-            ),
-          ),
-        ),
-      ),
-    ),
-    h(
-      'p',
-      { class: 'muted' },
-      'From the deployment’s project list (names and addresses only). Projects added with --unlisted are not shown. ',
-      list.updated_at ? `List updated ${new Date(list.updated_at).toLocaleString()}.` : '',
-    ),
-  );
-}
-
-/** The add-project command builder (item 526): fields in, the exact command out. @param {string[]} taken */
-function newProjectCard(taken) {
-  const input = (/** @type {string} */ label, /** @type {string} */ placeholder) =>
-    /** @type {HTMLInputElement} */ (
-      h('input', { type: 'text', placeholder, 'aria-label': label, autocomplete: 'off' })
-    );
-  const name = input('Name', 'shop');
-  const domain = input('Domain', 'api.shop.example.com');
-  const siteUrl = input('Site URL', 'https://shop.example.com (optional)');
-  const memory = input('App memory', '1g');
-  const dbMemory = input('Database memory', '1g');
-  const dir = input('Deployment folder', 'deploy');
-  const pitr = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox' }));
-  const unlisted = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox' }));
-  const out = h('div', { 'data-part': 'add-project-command' });
-  const update = () => {
-    const r = addProjectCommand(
-      {
-        name: name.value,
-        domain: domain.value,
-        siteUrl: siteUrl.value,
-        memory: memory.value,
-        dbMemory: dbMemory.value,
-        pitr: pitr.checked,
-        unlisted: unlisted.checked,
-        dir: dir.value,
-      },
-      taken,
-    );
-    replace(
       out,
-      r.problems.length && (name.value || domain.value)
-        ? h(
-            'ul',
-            { class: 'callout warn' },
-            r.problems.map((p) => h('li', null, p)),
-          )
-        : null,
-      commandBlock('On the server, in the folder that holds the deployment', r.command),
       h(
-        'ol',
-        { class: 'steps' },
-        h('li', null, `Point ${r.domain || 'the domain'} at this server (DNS A/AAAA record).`),
-        h('li', null, 'Run the command above, then reload Caddy as it says.'),
-        h(
-          'li',
-          null,
-          'Start the project (',
-          h('code', null, `cd deploy/projects/${r.name || '<name>'} && docker compose up -d`),
-          ') and invite its first owner (its README.md has the command).',
-        ),
+        'div',
+        { class: 'dialog-actions' },
+        h('button', { type: 'button', class: 'secondary', onclick: () => close() }, 'Close'),
+        copy,
       ),
     );
-  };
-  for (const el of [name, domain, siteUrl, memory, dbMemory, dir]) el.addEventListener('input', update);
-  for (const el of [pitr, unlisted]) el.addEventListener('change', update);
-  update();
-  const field = (/** @type {string} */ label, /** @type {HTMLElement} */ el) =>
-    h('label', { class: 'stack' }, h('span', null, label), el);
-  return h(
-    'section',
-    { class: 'card stack', 'data-card': 'new-project' },
-    h('h2', null, 'New project'),
-    h(
-      'p',
-      null,
-      'A new project gets its own database, Bauta server, secrets and backups on this server. It is created on the server, not from Studio: fill in the fields to get the command.',
-    ),
-    h(
-      'div',
-      { class: 'grid-2' },
-      field('Name', name),
-      field('Domain', domain),
-      field('Site URL (auth redirects)', siteUrl),
-      field('Deployment folder', dir),
-      field('App memory', memory),
-      field('Database memory', dbMemory),
-    ),
-    h('label', { class: 'check' }, pitr, ' Point-in-time recovery (continuous WAL archiving)'),
-    h(
-      'label',
-      { class: 'check' },
-      unlisted,
-      ' Unlisted: keep it out of this list in the other projects’ Studios (for a project with other owners)',
-    ),
-    out,
-  );
+  });
 }
 
 /**

@@ -201,6 +201,7 @@ backups; it shares only Caddy (in ../../) with the other projects on this server
 | --- | --- |
 | Start | \`docker compose up -d\` (Caddy in ../../ must be running) |
 | First owner | \`docker compose exec bauta node dist/index.js invite-owner you@example.com\` |
+| Keys and URLs | \`docker compose exec bauta node dist/keys.js\` (project URL, anon and service role keys, database, pooler) |
 | Diagnose | \`docker compose exec bauta node dist/index.js check\` |
 | Upgrade | \`bauta upgrade --to X.Y.Z --dir .\` (backup, rehearsal, automatic rollback) |
 | Logs | \`docker compose logs -f bauta\` |
@@ -427,6 +428,9 @@ export async function addProject(io: Io, o: AddProjectOptions) {
       `  2. ${bold('docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile')}  in ${path.basename(dir)}/`,
     );
   io.out(`  3. ${bold(`cd projects/${name} && docker compose up -d`)}, then invite its first owner (README.md).`);
+  io.out(
+    `  4. Keys and connection details (project URL, anon and service role keys, database, pooler):\n     ${bold('docker compose exec bauta node dist/keys.js')}  in projects/${name}/, or its Studio → Connect.`,
+  );
   return { dir: projectDir, layout };
 }
 
