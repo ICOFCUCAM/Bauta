@@ -380,7 +380,7 @@ Add <code>-e FORCE_COPY=1</code> to copy the new primary from scratch instead. T
 <li><em>Terminate</em> (<code>.../terminate</code>) closes the connection.</li>
 <li>Both work on client connections only, and both are audited.</li>
 </ul></li>
-<li><p><strong>Explain</strong> (<code>POST /admin/v1/database/explain {query, analyze}</code>; Studio: Database → Explain, or <em>Explain</em> in the SQL editor): shows the plan as a tree, with each node's share of the time (or of the cost), plus insights:</p>
+<li><p><strong>Explain</strong> (<code>POST /admin/v1/database/explain {query, analyze, role, claims}</code>; Studio: Database → Explain, or <em>Explain</em> in the SQL editor): shows the plan as a tree, with each node's share of the time (or of the cost), plus insights:</p>
 <ul>
 <li>where most of the time goes</li>
 <li>full scans of big tables, and the index that would avoid them</li>
@@ -388,7 +388,8 @@ Add <code>-e FORCE_COPY=1</code> to copy the new primary from scratch instead. T
 <li>sorts and hashes that spilled to disk</li>
 <li>nested loops that repeat many times</li>
 </ul>
-<p>With <code>analyze</code>, the query really runs, inside a transaction that is rolled back, so writes are undone. It has a 30-second timeout.</p></li>
+<p>With <code>analyze</code>, the query really runs, inside a transaction that is rolled back, so writes are undone. It has a 30-second timeout.</p>
+<p>With <code>role: &quot;anon&quot;</code> or <code>role: &quot;authenticated&quot;</code> (and optional <code>claims</code>, such as <code>{&quot;sub&quot;: &quot;&lt;user id&gt;&quot;}</code>), the query is planned as that API role, with its grants and row level security policies, as the API would run it; in Studio, choose <em>As anon</em> or <em>As authenticated</em> next to <em>Explain</em>. A table the role may not read is refused with the same permission error.</p></li>
 <li><p><strong>SQL editor results</strong> download as CSV or JSON. In CSV files, cells that start like a formula (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>) are prefixed with <code>'</code> so spreadsheets don't run them.</p></li>
 </ul>
 <h2 id="the-database-advisor">The database advisor</h2>

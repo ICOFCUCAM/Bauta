@@ -273,6 +273,47 @@ test('explain with insights; analyze rolls writes back', async () => {
   assert.match(err.json().message, /nope/);
 });
 
+test('explain as an API role: its row level security is in the plan (M6.6)', async () => {
+  await s.ctx.db.query(`GRANT SELECT ON public.posts TO anon`);
+  const owner = await req('POST', '/admin/v1/database/explain', { query: 'select * from posts' });
+  assert.equal(owner.json().role, 'owner');
+  assert.doesNotMatch(JSON.stringify(owner.json().plan), /published/);
+  const anon = await req('POST', '/admin/v1/database/explain', { query: 'select * from posts', role: 'anon' });
+  assert.equal(anon.statusCode, 200, anon.body);
+  assert.equal(anon.json().role, 'anon');
+  // The anon policy (state = 'published') is applied to the scan.
+  assert.match(JSON.stringify(anon.json().plan), /published/);
+  // Claims reach auth.jwt() as in an API request.
+  const claims = await req('POST', '/admin/v1/database/explain', {
+    query: `select auth.jwt() ->> 'sub' AS sub`,
+    role: 'authenticated',
+    claims: { sub: '00000000-0000-0000-0000-00000000c1a1' },
+    analyze: true,
+  });
+  assert.equal(claims.statusCode, 200, claims.body);
+  assert.equal(claims.json().role, 'authenticated');
+  assert.equal(
+    (await req('POST', '/admin/v1/database/explain', { query: 'select 1', role: 'service_role' })).statusCode,
+    400,
+  );
+  assert.equal(
+    (await req('POST', '/admin/v1/database/explain', { query: 'select 1', claims: { sub: 'x' } })).statusCode,
+    400,
+  );
+  // A table the role may not read is refused, as through the API.
+  await s.ctx.db.query(
+    `CREATE TABLE IF NOT EXISTS public.hidden_from_anon (id int); REVOKE ALL ON public.hidden_from_anon FROM anon`,
+  );
+  const denied = await req('POST', '/admin/v1/database/explain', {
+    query: 'select * from hidden_from_anon',
+    role: 'anon',
+  });
+  assert.equal(denied.statusCode, 400);
+  assert.match(denied.json().message, /permission denied/);
+  // The connection is not left as the role.
+  assert.equal((await s.ctx.db.query(`SELECT current_user AS u`)).rows[0].u !== 'anon', true);
+});
+
 test('comments on tables, columns, functions and types', async () => {
   const put = (b: object) => req('PUT', '/admin/v1/database/comment', b);
   assert.equal(

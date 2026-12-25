@@ -255,7 +255,7 @@ Both actions are `POST /admin/v1/database/failover` with `{ "target": "host:port
   - _Cancel query_ (`POST .../connections/{pid}/cancel`) stops a connection's current query.
   - _Terminate_ (`.../terminate`) closes the connection.
   - Both work on client connections only, and both are audited.
-- **Explain** (`POST /admin/v1/database/explain {query, analyze}`; Studio: Database → Explain, or _Explain_ in the SQL editor): shows the plan as a tree, with each node's share of the time (or of the cost), plus insights:
+- **Explain** (`POST /admin/v1/database/explain {query, analyze, role, claims}`; Studio: Database → Explain, or _Explain_ in the SQL editor): shows the plan as a tree, with each node's share of the time (or of the cost), plus insights:
   - where most of the time goes
   - full scans of big tables, and the index that would avoid them
   - row estimates that are off by 10× or more (stale statistics)
@@ -263,6 +263,8 @@ Both actions are `POST /admin/v1/database/failover` with `{ "target": "host:port
   - nested loops that repeat many times
 
   With `analyze`, the query really runs, inside a transaction that is rolled back, so writes are undone. It has a 30-second timeout.
+
+  With `role: "anon"` or `role: "authenticated"` (and optional `claims`, such as `{"sub": "<user id>"}`), the query is planned as that API role, with its grants and row level security policies, as the API would run it; in Studio, choose _As anon_ or _As authenticated_ next to _Explain_. A table the role may not read is refused with the same permission error.
 
 - **SQL editor results** download as CSV or JSON. In CSV files, cells that start like a formula (`=`, `+`, `-`, `@`) are prefixed with `'` so spreadsheets don't run them.
 

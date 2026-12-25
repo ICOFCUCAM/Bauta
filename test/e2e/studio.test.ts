@@ -848,6 +848,14 @@ test('database: diagram, objects, a reviewed change, explain, connections, migra
   await page.getByRole('button', { name: 'Explain', exact: true }).click();
   await page.waitForSelector('ul.plan-tree .plan-node');
   await shot('database-explain');
+  // As an API role (M6.6): the role is shown with the plan; a user id is asked only for authenticated.
+  assert.equal(await page.getByLabel('User id (sub)').isVisible(), false);
+  await page.getByLabel('Plan as').selectOption('authenticated');
+  assert.equal(await page.getByLabel('User id (sub)').isVisible(), true);
+  await page.getByLabel('Plan as').selectOption('anon');
+  await page.getByLabel('Query to explain').fill('select 1 as one');
+  await page.getByRole('button', { name: 'Explain', exact: true }).click();
+  await page.waitForSelector('p:has-text("Planned as anon")');
 
   await go('database/~migrations');
   await page.waitForSelector('td:has-text("0017_database_tools.sql")');

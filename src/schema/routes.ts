@@ -547,7 +547,17 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
    */
   app.post('/admin/v1/database/explain', async (req) => {
     const admin = await requireService(ctx, req);
-    const b = (req.body ?? {}) as { query?: unknown; analyze?: unknown };
+    const b = (req.body ?? {}) as { query?: unknown; analyze?: unknown; role?: unknown; claims?: unknown };
+    // As an API role (M6.6): the plan the query gets from the API, with that role's row level security.
+    const role = b.role === undefined || b.role === null ? null : b.role;
+    if (role !== null && role !== 'anon' && role !== 'authenticated')
+      throw new ApiError(400, 'role must be anon or authenticated (or left out for the owner)');
+    if (
+      b.claims !== undefined &&
+      (role === null || typeof b.claims !== 'object' || b.claims === null || Array.isArray(b.claims))
+    )
+      throw new ApiError(400, 'claims must be an object, and need a role');
+    const claims = role ? { ...((b.claims as Record<string, unknown> | undefined) ?? {}), role } : null;
     const query = String(b.query ?? '')
       .trim()
       .replace(/;\s*$/, '');
@@ -562,6 +572,10 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     try {
       await c.query(analyze ? 'BEGIN' : 'BEGIN READ ONLY');
       await c.query(`SET LOCAL statement_timeout = '30s'`);
+      if (claims) {
+        await c.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
+        await c.query(`SET LOCAL ROLE ${role}`); // one of the two roles checked above
+      }
       const opts = analyze ? 'ANALYZE, BUFFERS, VERBOSE, FORMAT JSON' : 'VERBOSE, FORMAT JSON';
       let r;
       try {
@@ -577,8 +591,9 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
         );
       }
       const plan = (r.rows[0]['QUERY PLAN'] as unknown[])[0] as Record<string, unknown>;
-      if (analyze) await audit(ctx, req, admin, 'database.explain_analyze', null, { query: query.slice(0, 2000) });
-      return { analyze, plan, insights: planInsights(plan, analyze) };
+      if (analyze)
+        await audit(ctx, req, admin, 'database.explain_analyze', null, { query: query.slice(0, 2000), role });
+      return { analyze, role: role ?? 'owner', plan, insights: planInsights(plan, analyze) };
     } finally {
       await c.query('ROLLBACK').catch(() => {});
       c.release();

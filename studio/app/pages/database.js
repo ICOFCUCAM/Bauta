@@ -1732,10 +1732,26 @@ async function explainTab() {
       initial,
     )
   );
+  // As an API role (M6.6): the plan with that role's row level security, as the API would run it.
+  const asRole = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      { 'aria-label': 'Plan as' },
+      h('option', { value: '' }, 'As the owner'),
+      h('option', { value: 'anon' }, 'As anon'),
+      h('option', { value: 'authenticated' }, 'As authenticated'),
+    )
+  );
+  const userId = /** @type {HTMLInputElement} */ (
+    h('input', { 'aria-label': 'User id (sub)', placeholder: 'user id (sub), optional', hidden: true, size: 36 })
+  );
+  asRole.addEventListener('change', () => (userId.hidden = asRole.value !== 'authenticated'));
   const run = async (/** @type {boolean} */ analyze) => {
     replace(out, h('p', { class: 'muted' }, analyze ? 'Running the query (rolled back afterwards)…' : 'Planning…'));
     try {
-      const r = await api.post('/admin/v1/database/explain', { query: editor.value, analyze });
+      const role = asRole.value || undefined;
+      const claims = role === 'authenticated' && userId.value.trim() ? { sub: userId.value.trim() } : undefined;
+      const r = await api.post('/admin/v1/database/explain', { query: editor.value, analyze, role, claims });
       replace(
         out,
         r.insights.length
@@ -1747,6 +1763,9 @@ async function explainTab() {
               ),
             )
           : h('p', { class: 'good-text' }, 'Nothing stands out in this plan.'),
+        r.role !== 'owner'
+          ? h('p', { class: 'muted' }, `Planned as ${r.role}, with its row level security policies.`)
+          : null,
         r.analyze
           ? h(
               'p',
@@ -1773,6 +1792,8 @@ async function explainTab() {
     h(
       'div',
       { class: 'toolbar' },
+      asRole,
+      userId,
       h('button', { onclick: () => run(false) }, 'Explain'),
       api.can('sql:owner') ? h('button', { class: 'secondary', onclick: () => run(true) }, 'Explain analyze') : null,
       h(

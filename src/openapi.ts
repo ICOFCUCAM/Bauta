@@ -1021,7 +1021,19 @@ export function openApiSpec(): Record<string, unknown> {
           {
             requestBody: body({
               type: 'object',
-              properties: { query: { type: 'string' }, analyze: { type: 'boolean' } },
+              properties: {
+                query: { type: 'string' },
+                analyze: { type: 'boolean' },
+                role: {
+                  type: ['string', 'null'],
+                  enum: ['anon', 'authenticated', null],
+                  description: 'Plan the query as this API role, with its row level security; left out, as the owner',
+                },
+                claims: {
+                  type: 'object',
+                  description: 'JWT claims for the role (e.g. sub), seen by auth.uid() and auth.jwt() in policies',
+                },
+              },
             }),
             responses: { 200: ok('Result'), ...errors(400, 403) },
           },
