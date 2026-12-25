@@ -112,6 +112,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         lang: { type: 'string' },
         rollback: { type: 'boolean' },
         'allow-unsigned': { type: 'boolean' },
+        'all-servers': { type: 'boolean' },
+        'ssh-user': { type: 'string' },
         'allow-downgrade': { type: 'boolean' },
         manifest: { type: 'string' },
         'restore-data': { type: 'boolean' },
@@ -484,6 +486,27 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         const { IMAGE } = await import('./deploy.js');
         const to = required(o.to, 'upgrade --to X.Y.Z');
         const production = await rt.production();
+        // --all-servers (M6.4): the app servers made by add-app-server follow the first server.
+        const fleet = await import('../ops/fleet.js');
+        const servers = o['all-servers'] ? await fleet.appServers(pathMod.resolve(dir)) : [];
+        const fleetOpts = { sshUser: o['ssh-user'], log: io.out };
+        if (o['all-servers']) {
+          if (!servers.length)
+            throw new CliError(
+              'This deployment has no app servers (no app-server-<ip>/ folder).',
+              'Leave out --all-servers, or add one with bauta deploy add-app-server.',
+            );
+          const problems = await fleet.preflightFleet(servers, await rt.currentVersion(), {
+            ...fleetOpts,
+            to: o.to,
+          });
+          if (problems.length && !o.force)
+            throw new CliError(
+              `Not every server is ready to upgrade:\n  ${problems.join('\n  ')}`,
+              'Fix them first (or pass --force to upgrade the servers that answer).',
+            );
+          io.out(`Servers: this one, then ${servers.map((x) => x.ip).join(', ')}, one at a time.`);
+        }
         if (o['allow-unsigned'] && !production)
           io.err(yellow('--allow-unsigned: an unsigned development build is installed without verification.'));
         const st = await upgrade(rt, api, {
@@ -518,6 +541,23 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           ),
         };
         io.out(msg[st.status] ?? st.status);
+        if (o['all-servers'] && st.status === 'completed') {
+          io.out('');
+          const results = await fleet.upgradeFleet(
+            servers,
+            { from: st.from, to: st.to, fromDigest: st.from_digest, toDigest: await rt.currentDigest() },
+            fleetOpts,
+          );
+          const behind = results.filter((r) => r.status !== 'upgraded');
+          io.out(
+            behind.length
+              ? red(
+                  `${behind.length} of ${results.length} app servers are not on ${st.to} (${behind.map((r) => `${r.ip}: ${r.status}`).join(', ')}). This server is. Fix them, then run bauta upgrade --to ${st.to} --all-servers again.`,
+                )
+              : green(`All ${results.length + 1} servers run ${st.to}.`),
+          );
+          if (behind.length) return 1;
+        }
         return st.status === 'completed' ? 0 : 1;
       }
       case 'doctor': {

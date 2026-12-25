@@ -151,6 +151,7 @@
               <li><a href="#custom-domain">Custom domain</a></li>
               <li><a href="#diagnostics">Diagnostics</a></li>
               <li><a href="#upgrades">Upgrades</a></li>
+              <li><a href="#deploy-contracts">Deploy contracts</a></li>
               <li><a href="#deployment-history">Deployment history</a></li>
               <li><a href="#checklist">Checklist</a></li>
               <li><a href="#database-role">Database role</a></li>
@@ -265,6 +266,31 @@ bauta upgrade --rollback --restore-data   # ...and restore its safety backup</co
 <tr><td><code>--manifest &lt;file or URL&gt;</code></td><td>Read <code>release.json</code> (and <code>release.json.sig</code> beside it) from a file or another HTTPS address, e.g. on a server that cannot reach GitHub. Default: <code>https://github.com/icofcucam/bauta/releases/download/vX.Y.Z/release.json</code></td></tr>
 <tr><td><code>--allow-downgrade</code></td><td>Install a release older than the highest this deployment accepted (kept in <code>.release-state.json</code>). <code>--rollback</code> needs no flag</td></tr>
 <tr><td><code>--allow-unsigned</code></td><td>Development deployments only: install an unsigned build (one you built yourself). Refused when <code>bauta.env</code> has <code>NODE_ENV=production</code></td></tr>
+</tbody>
+</table></div>
+<h3 id="every-server-at-once">Every server at once</h3>
+<p>With app servers (see <a href="#a-second-app-server">A second app server</a>), upgrade them all from the first server:</p>
+<pre class="code"><code class="language-bash">bauta upgrade --to 0.18.0 --all-servers [--ssh-user deploy]</code></pre>
+<ol>
+<li><strong>Preflight, before anything changes:</strong> every <code>app-server-&lt;ip&gt;/</code> folder is an app server. Each must answer on its private address (<code>http://&lt;ip&gt;:&lt;port&gt;/health/ready</code>) and run the version this server runs, and its folder here must say so too (<code>--force</code> to go ahead with the ones that answer).</li>
+<li><strong>This server first</strong>, the usual way (steps above). Its switch runs the migrations, once.</li>
+<li><strong>Then each app server, one at a time:</strong> Docker runs there over SSH (<code>DOCKER_HOST=ssh://&lt;user&gt;@&lt;ip&gt;</code>, user <code>root</code> unless <code>--ssh-user</code>), with the files of its folder here. It fetches the new version by the same signed digest, switches, and must report ready on the new version. The folder's <code>.env</code> is updated, so it stays the record of what runs there.</li>
+<li><strong>A server that doesn't start the new version goes back</strong> to the version it ran, and the servers after it are left alone. This server stays on the new version. Fix the cause, then run the same command again: servers already on the new version are skipped.</li>
+</ol>
+<p>While app servers wait their turn they run the previous version against the migrated database. That's why a release's migrations must keep the previous version working: add, don't rename or drop in the same release. <code>bauta migration validate</code> refuses breaking API changes (see <a href="/docs/cli">cli.md</a>). The SSH login needs to run <code>docker</code> on the app server; nothing else is installed there.</p>
+<h2 id="deploy-contracts">Deploy contracts</h2>
+<p>What each command that changes a deployment promises. CI runs each one against a real Docker host (<code>deployment</code> and <code>deployment-projects</code> jobs).</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Command</th><th>Changes</th><th>Never</th><th>Run twice</th><th>Checked in CI</th></tr></thead>
+<tbody>
+<tr><td><code>deploy init</code></td><td>Writes a new folder (compose, Caddyfile, secrets mode 600)</td><td>Writes into a folder that has a deployment; starts anything</td><td>Refused</td><td>Starts healthy, HTTPS, diagnostics, first owner</td></tr>
+<tr><td><code>deploy add-project &lt;name&gt;</code></td><td>Adds <code>projects/&lt;name&gt;/</code> (own database, secrets, network) and <code>sites/&lt;name&gt;.Caddyfile</code>; converts a <code>deploy init</code> folder into a projects server the first time</td><td>Touches another project's database, secrets or files; starts anything</td><td>Refused for a name that exists</td><td>Two projects, each served on its own domain; a table in one isn't in the other; neither project's Bauta can reach the other's database</td></tr>
+<tr><td><code>deploy add-standby</code></td><td>Adds the standby service (or <code>standby-server/</code> for another server), the replication login, <code>DATABASE_FAILOVER_HOSTS</code></td><td>Restarts or promotes anything</td><td>Refused</td><td>The standby is in recovery, follows the primary (a new table appears on it) and the primary reports it in <code>pg_stat_replication</code></td></tr>
+<tr><td><code>deploy add-app-server</code></td><td>Adds <code>app-server-&lt;ip&gt;/</code>, publishes the database on the private IP, lets that IP in, load-balances Caddy</td><td>Publishes the database on a public address; runs with files on this server's disk</td><td>Refused for an IP already added</td><td>Generated files (tests); no second machine in CI</td></tr>
+<tr><td><code>deploy remove-project &lt;name&gt;</code></td><td>Final backup to <code>removed/&lt;name&gt;-&lt;time&gt;/</code> (refusing to remove without a database dump), then <code>docker compose down --volumes</code>, deletes the folder and its site</td><td>Runs without <code>--yes</code> and the name typed again; removes the last project (without <code>--last</code>) or <code>main</code></td><td>Refused (nothing left to remove)</td><td>Refused without <code>--yes</code> and with the wrong name; the backup holds a dump; no containers or volumes left; the other project still answers; the last one is kept</td></tr>
+<tr><td><code>upgrade --to X</code></td><td>Backup, rehearsal, switch, automatic rollback (above)</td><td>Installs an unsigned build on production, or an older release without <code>--allow-downgrade</code></td><td>Nothing to do</td><td>Unsigned build refused on production; a full upgrade completes</td></tr>
+<tr><td><code>upgrade --to X --all-servers</code></td><td>This server, then each app server over SSH, one at a time</td><td>Starts with an app server that doesn't answer or runs another version (without <code>--force</code>); continues after a failure</td><td>Skips servers already upgraded, then continues</td><td>One at a time, a failure going back and stopping the rest, a second run resuming (tests); no second machine in CI</td></tr>
+<tr><td><code>deploy pin</code></td><td>Writes the digests of the third-party images to <code>.env</code></td><td>Pins an image without a registry digest</td><td>Same digests (<code>--pull</code> to fetch newer ones first)</td><td>Generated files</td></tr>
 </tbody>
 </table></div>
 <h2 id="deployment-history">Deployment history</h2>

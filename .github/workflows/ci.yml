@@ -191,7 +191,8 @@ jobs:
         env:
           NODE_EXTRA_CA_CERTS: /tmp/caddy-root.crt
         run: |
-          ! npx tsx src/cli/bin.ts upgrade --to ci-2 --dir /tmp/dep --allow-unsigned
+          # Under bash -e a "! cmd" line never fails the step, so the refusal is checked explicitly.
+          if npx tsx src/cli/bin.ts upgrade --to ci-2 --dir /tmp/dep --allow-unsigned; then exit 1; fi
           grep -q '^BAUTA_VERSION=ci-1$' /tmp/dep/.env
       - name: bauta upgrade (backup, rehearsal on a copy, switch)
         env:
@@ -205,6 +206,88 @@ jobs:
       - if: failure()
         working-directory: /tmp/dep
         run: docker compose ps; docker compose logs --tail 200
+
+  deployment-projects:
+    # M6.4: the deploy commands that change a running server, on a real Docker host: two projects
+    # behind one Caddy (each reachable, neither able to reach the other's database), a standby
+    # that follows its primary, and removing a project (final backup first).
+    name: Several projects, a standby and removing a project (docker compose)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build the image
+        run: docker build -t ghcr.io/icofcucam/bauta:ci-1 .
+      - name: bauta deploy add-project, twice
+        run: |
+          npx tsx src/cli/bin.ts deploy add-project alpha --domain alpha.localhost --version ci-1 --dir /tmp/multi
+          npx tsx src/cli/bin.ts deploy add-project beta --domain beta.localhost --version ci-1 --dir /tmp/multi
+          npx tsx src/cli/bin.ts deploy projects --dir /tmp/multi | tee /tmp/projects.txt
+          grep -q alpha.localhost /tmp/projects.txt && grep -q beta.localhost /tmp/projects.txt
+      - name: Start Caddy and both projects
+        run: |
+          (cd /tmp/multi && docker compose up -d --wait --wait-timeout 120)
+          (cd /tmp/multi/projects/alpha && docker compose up -d --wait --wait-timeout 240)
+          (cd /tmp/multi/projects/beta && docker compose up -d --wait --wait-timeout 240)
+          cd /tmp/multi && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+      - name: Each project answers on its own domain over HTTPS
+        run: |
+          cd /tmp/multi
+          docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/caddy-root.crt
+          for p in alpha beta; do
+            curl -fsS --retry 60 --retry-all-errors --retry-delay 3 --cacert /tmp/caddy-root.crt \
+              --resolve "$p.localhost:443:127.0.0.1" "https://$p.localhost/health/ready"
+            (cd projects/$p && docker compose exec -T bauta node dist/index.js check)
+          done
+      - name: The projects are isolated from each other
+        run: |
+          cd /tmp/multi/projects
+          (cd alpha && docker compose exec -T db psql -U postgres -d bauta -c 'CREATE TABLE public.only_alpha (id int)')
+          test -z "$(cd beta && docker compose exec -T db psql -U postgres -d bauta -Atc "SELECT to_regclass('public.only_alpha')")"
+          probe() { (cd "$1" && docker compose exec -T bauta node -e "const s=require('net').connect(5432,'$2');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(2),3000)"); }
+          probe alpha db                                                    # its own database: reachable
+          if probe alpha bauta-beta-db-1; then echo 'alpha reached beta’s database'; exit 1; fi
+          if probe beta bauta-alpha-db-1; then echo 'beta reached alpha’s database'; exit 1; fi
+      - name: bauta deploy add-standby (alpha) follows its primary
+        run: |
+          npx tsx src/cli/bin.ts deploy add-standby --dir /tmp/multi/projects/alpha
+          cd /tmp/multi/projects/alpha
+          docker compose up -d --wait --wait-timeout 120 db
+          docker compose exec -T db sh /standby/prepare-primary.sh
+          docker compose restart db
+          docker compose up -d --wait --wait-timeout 240 db-standby
+          docker compose up -d --wait --wait-timeout 240 bauta
+          docker compose exec -T db psql -U postgres -d bauta -c 'CREATE TABLE public.replicated (id int)'
+          for i in $(seq 1 30); do
+            [ "$(docker compose exec -T db-standby psql -U postgres -d bauta -Atc "SELECT to_regclass('public.replicated')")" = replicated ] && break
+            sleep 2
+          done
+          [ "$(docker compose exec -T db-standby psql -U postgres -d bauta -Atc 'SELECT pg_is_in_recovery()')" = t ]
+          [ "$(docker compose exec -T db-standby psql -U postgres -d bauta -Atc "SELECT to_regclass('public.replicated')")" = replicated ]
+          [ "$(docker compose exec -T db psql -U postgres -Atc 'SELECT count(*) FROM pg_stat_replication')" -ge 1 ]
+      - name: bauta deploy remove-project (beta), with a final backup
+        run: |
+          # Refused without --yes, and with the wrong name typed.
+          if npx tsx src/cli/bin.ts deploy remove-project beta --dir /tmp/multi; then exit 1; fi
+          if npx tsx src/cli/bin.ts deploy remove-project beta --yes --confirm-name alpha --dir /tmp/multi; then exit 1; fi
+          test -d /tmp/multi/projects/beta
+          npx tsx src/cli/bin.ts deploy remove-project beta --yes --confirm-name beta --dir /tmp/multi
+          test ! -e /tmp/multi/projects/beta && test ! -e /tmp/multi/sites/beta.Caddyfile
+          ls /tmp/multi/removed/beta-*/ && test -s "$(ls -d /tmp/multi/removed/beta-*)/database.dump"
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=bauta-beta)"
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=bauta-beta)"
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --cacert /tmp/caddy-root.crt \
+            --resolve alpha.localhost:443:127.0.0.1 https://alpha.localhost/health/ready
+          # The last project is kept unless --last says otherwise.
+          if npx tsx src/cli/bin.ts deploy remove-project alpha --yes --confirm-name alpha --dir /tmp/multi; then exit 1; fi
+          test -d /tmp/multi/projects/alpha
+      - if: failure()
+        run: |
+          for d in /tmp/multi /tmp/multi/projects/*; do (cd "$d" && docker compose ps && docker compose logs --tail 100) || true; done
 
   packages:
     name: npm packages (install check)

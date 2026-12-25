@@ -127,6 +127,8 @@ ${bold('Operations')}
   upgrade --to X.Y.Z [--dir deploy]   Verify the signed release and the licence, backup, rehearsal on a copy,
                                       switch, automatic rollback [--manifest file|url] [--allow-downgrade]
                                       [--allow-unsigned: development deployments only]
+  upgrade --to X.Y.Z --all-servers   Then every app server (app-server-<ip>/), one at a time, over SSH
+                                      [--ssh-user root]
   upgrade --rollback [--restore-data] Undo the last upgrade (and restore its safety backup)
 
 ${bold('Other')}
