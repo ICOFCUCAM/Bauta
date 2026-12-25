@@ -202,15 +202,15 @@ so CI and Terraform never use a person's session.
 
 ## 8. Build plan after approval
 
-| Step | What                                                                                                                             | Depends on                       |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| C1   | **Built.** Control API and database: accounts, organisations, members, regions (Germany), projects                               | this design approved             |
-| C2   | Region agent with the closed job list; provisioning with rollback; capacity reports                                              | C1, security review              |
-| C3   | Customer Studio home: organisation's projects (grid, status, region), New project with the region selector                       | C1, C2                           |
-| C4   | Entitlements: signed into each project, enforced on the API, Studio hides what is off; Sentinel and OPALAVA consoles behind them | C1                               |
-| C5   | Superadmin Console: organisations, projects, regions and hosts, usage, incidents                                                 | C1–C4                            |
-| C6   | Plans, metering, limits and invoices                                                                                             | Stripe                           |
-| C7   | A second region                                                                                                                  | owner's hosting choice and spend |
+| Step | What                                                                                                                                                                    | Depends on                       |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| C1   | **Built.** Control API and database: accounts, organisations, members, regions (Germany), projects                                                                      | this design approved             |
+| C2   | Region agent with the closed job list; provisioning with rollback; capacity reports (security design: [C2-AGENT-SECURITY.md](C2-AGENT-SECURITY.md), on hold for review) | C1, security review              |
+| C3   | Customer Studio home: organisation's projects (grid, status, region), New project with the region selector                                                              | C1, C2                           |
+| C4   | Entitlements: signed into each project, enforced on the API, Studio hides what is off; Sentinel and OPALAVA consoles behind them                                        | C1                               |
+| C5   | Superadmin Console: organisations, projects, regions and hosts, usage, incidents                                                                                        | C1–C4                            |
+| C6   | Plans, metering, limits and invoices                                                                                                                                    | Stripe                           |
+| C7   | A second region                                                                                                                                                         | owner's hosting choice and spend |
 
 Steps C2 and C7 change a security boundary or add infrastructure cost, so each needs the owner's
 explicit go-ahead (mandate section 13).
