@@ -1,6 +1,7 @@
 # Control plane C2: regional agent security design (for owner review)
 
-Status: **design only, nothing built.** This answers the owner's C2 security review brief. No C2
+Status: **design reviewed; decisions recorded in section 19; nothing built.** Decision 5 waits
+for the storage provider's name. This answers the owner's C2 security review brief. No C2
 code is written until the owner approves this design and the decisions in section 19.
 
 The regional agent is the only part of Bautabase that changes infrastructure. It is treated as a
@@ -410,36 +411,78 @@ sequenceDiagram
 | Root trust key                           | Owner, offline          | Used only for key sets, the CA intermediate and releases.                                                                                                                           |
 | Superadmin                               | Owner (and later staff) | Two-factor required before C2 goes live (moved forward from C5); purge needs WebAuthn.                                                                                              |
 
-## 19. Decisions for the owner
+## 19. Owner decisions (recorded)
 
-1. **Certificate issuance**: use the `openssl` command already in the image (no new dependency),
-   or approve an npm package for X.509. Recommended: `openssl`.
-2. **Hosts with a TPM**: keep the identity key in a TPM where the host has one. Contabo VPSes
-   do not; recommended: file keys now, TPM later for dedicated hardware.
-3. **Job-signing key custody**: a file on the control-plane server (no cost) or a cloud KMS/HSM
-   (monthly cost, infrastructure spend needs approval). Recommended: file now with 90-day
-   rotation, KMS before paid plans launch.
-4. **Write-once audit storage**: an object-lock bucket for audit copies (small monthly cost).
-   Recommended: yes.
-5. **Backup bucket scoping**: confirm the chosen storage provider supports per-prefix,
-   write-only credentials; if not, one bucket per host.
-6. **Docker privilege**: plain Docker with the executor sandbox (simplest), rootless Docker
-   (stronger, more operational work), or a Docker API filter (third-party image, needs
-   approval). Recommended: start with plain Docker plus the sandbox, test rootless Docker on the
-   first host before more regions open.
-7. **Two-factor for superadmins**: move it from before C5 to before C2 goes live. Recommended:
-   yes.
-8. **Gateway address**: `agents.control.bautabase.no` (proposed).
+The owner answered all eight decisions. Each answer, with the requirements the owner added and
+how the design meets them:
+
+1. **Certificates: `openssl` in the image. Approved.** No new npm dependency. Called with a
+   fixed argument list, never through a shell. Required: rotation (section 6), revocation
+   (section 4), expiry monitoring (the gateway reports every certificate within 6 hours of expiry
+   to OPALAVA and the console; a host whose certificate expires stops taking jobs), and private
+   keys that never leave the process that made them.
+2. **Host identity key: protected file now, TPM later. Approved.** Owned by the agent's own
+   service account, mode 0600, outside every container image and outside Git (enrolment refuses
+   to write a key inside a Git checkout or an image layer path). Recovery: a lost or suspect key
+   is never restored from a copy; the host is revoked and enrolled again with a new key and the
+   two-channel fingerprint check (section 4). This is the recovery procedure the owner asked for,
+   chosen over an encrypted backup because a backup is one more copy to steal. TPM support is an
+   upgrade path for dedicated hardware.
+3. **Job-signing key: protected file now, KMS/HSM for enterprise. Approved.** A separate Ed25519
+   key pair with its own purpose and key id, never the host or CA key. Rotation overlaps key
+   sets, so jobs already signed with the previous key finish within their 10-minute expiry
+   while new jobs use the new key (control G2). Verification, replay protection and expiry are
+   section 7.
+4. **Write-once audit storage: approved, including its small monthly cost.** Object Lock (or
+   equivalent) in compliance mode where the provider supports it; governance mode only with a
+   documented privileged override that is itself audited. Separate write and read credentials;
+   agents and the control plane can add copies but never delete them or change retention.
+   Every copy carries its SHA-256; an export-and-restore test runs as part of C2d. **The
+   provider must support this; to be checked with decision 5.**
+5. **Per-host backup permissions: conditional approval.** Each host gets its own credentials
+   that can only write under its own prefix, cannot list, read or delete other hosts' backups,
+   cannot delete existing backups and cannot change retention or locks. This must be enforced by
+   the storage provider's own permissions, not by Bauta's path checks. Backups are verified
+   independently of the host that wrote them. **Open: the owner needs the provider's name; I
+   check its permission model against these points before C2c.** If it cannot enforce them, the
+   fallback is one bucket per host (still with provider-enforced, write-only credentials).
+6. **Docker: plain Docker with the executor sandbox first, then test rootless Docker. Approved.**
+   The sandbox limits the executor; it does not remove the Docker daemon's root-equivalent power,
+   and the design says so (section 18). Required for every customer container, enforced by the
+   built-in templates and checked by tests: no Docker socket inside any customer container, no
+   privileged containers, no host directory mounts (named volumes only), all capabilities
+   dropped except a short listed set, Docker's default seccomp profile plus an AppArmor profile,
+   one network per project, CPU, memory and disk limits, and restricted outbound traffic.
+   Outbound note: projects need the public internet (webhooks, sign-in providers, email), so
+   "restricted" means private and link-local ranges, the cloud metadata address, the host, the
+   control plane and other projects are blocked, not the whole internet. Rootless Docker is
+   compared on the first host (features, isolation, speed, reliability) before deciding the
+   default. gVisor and Kata Containers are evaluated for running customers' own code (Edge
+   Functions) as a separate item; both would be new third-party components needing approval.
+7. **Superadmin two-factor before C2 goes live. Approved, release-blocking.** New step C2-0
+   below: TOTP and passkeys for control-plane accounts, required for superadmins; recovery codes
+   (one-use, hashed) and an owner-run recovery command on the server; revoking all sessions;
+   fresh re-authentication for sensitive actions (enrolment tokens, host trust, revocation,
+   freezes, purge confirmation); every step audited; and no API path that skips the second
+   factor for a superadmin. A test asserts that every `/v1/admin` route refuses a session
+   without it.
+8. **Agent address: `agents.control.bautabase.no`. Approved.** DNS A/AAAA to the control-plane
+   server; the gateway terminates TLS itself on its own port so client certificates reach it (a
+   TLS-terminating proxy in front would break mutual TLS); certificate authentication, strict
+   per-route authorization, rate limits, enrolment and revocation (sections 4 and 5), and a
+   health check. Only the agent routes listed in section 5 are served there; the CA, the signer
+   and the console are never reachable from it.
 
 ## 20. Build order once approved
 
-| Step | Content                                                                            | Proves                               |
-| ---- | ---------------------------------------------------------------------------------- | ------------------------------------ |
-| C2a  | CA, enrolment, gateway with mTLS, revocation, reports, OPALAVA events              | Identity and transport (A, B, G3)    |
-| C2b  | Job signer, key set, envelope, verification in agent and executor, ledger          | Authorization and replay (J, D4)     |
-| C2c  | Executor with `project.create` and `project.delete` / `restore`, journal, rollback | Execution and isolation (D, E, F)    |
-| C2d  | Remaining kinds, purge confirmation, hash-chained audit and copies                 | Destructive safety and audit (C5, H) |
-| C2e  | `agent.update` through signed releases                                             | Updates (G1)                         |
+| Step | Content                                                                                 | Proves                               |
+| ---- | --------------------------------------------------------------------------------------- | ------------------------------------ |
+| C2-0 | Superadmin two-factor (TOTP, passkeys), recovery, re-authentication, session revocation | Release-blocking (decision 7)        |
+| C2a  | CA, enrolment, gateway with mTLS, revocation, reports, OPALAVA events                   | Identity and transport (A, B, G3)    |
+| C2b  | Job signer, key set, envelope, verification in agent and executor, ledger               | Authorization and replay (J, D4)     |
+| C2c  | Executor with `project.create` and `project.delete` / `restore`, journal, rollback      | Execution and isolation (D, E, F)    |
+| C2d  | Remaining kinds, purge confirmation, hash-chained audit and copies                      | Destructive safety and audit (J5, H) |
+| C2e  | `agent.update` through signed releases                                                  | Updates (G1)                         |
 
 Each step is reported separately with its tests before the next starts. Nothing is deployed to a
 real host without the owner's approval.
