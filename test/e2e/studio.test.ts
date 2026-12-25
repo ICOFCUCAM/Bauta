@@ -1300,6 +1300,8 @@ test('navigation: module rail and contextual sidebars, every entry renders, old 
     ),
     1,
   );
+  // The breadcrumb follows the hashchange event, which fires after location.hash changes: wait for it.
+  await page.waitForFunction(() => /Password policies/.test(document.getElementById('crumbs')?.textContent ?? ''));
   assert.match(await page.locator('#crumbs').innerText(), /Services.*Authentication.*Password policies/s);
   // Each module's header names what it manages, from the database's own counts.
   // (A reload, so the figures are fetched now and not up to 15 seconds ago.)
