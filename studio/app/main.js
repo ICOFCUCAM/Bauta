@@ -1221,6 +1221,9 @@ function moduleFacts(id) {
   }
 }
 
+/** Modules with at most this many pages show them as tabs (no second column). */
+const TAB_MAX = 6;
+
 /**
  * Draw the contextual sidebar for a module: its name, then its sections, each collapsible.
  * Redrawn only when the module changes; inside a module only the active entry moves.
@@ -1232,14 +1235,43 @@ function renderContext(mod) {
   if (!el || !layout) return;
   const v = mod ? visible(mod, canSeeNav) : null;
   const sections = v?.sections ?? [];
+  const items = sections.flatMap((s) => s.items);
+  // A module with a handful of pages shows them as tabs above the page, not as a second column.
+  const tabs = !!mod && items.length > 0 && items.length <= TAB_MAX;
   layout.classList.toggle('no-context', !sections.length);
+  layout.classList.toggle('context-tabs', tabs);
+  const home = tabs ? document.getElementById('content') : document.querySelector('.sidebar .rail-col');
+  if (tabs && home && el.nextElementSibling !== home) home.before(el);
+  else if (!tabs && home && el.previousElementSibling !== home) home.after(el);
   if (!mod || !sections.length) {
     replace(el, []);
     el.setAttribute('aria-label', 'Module sections');
     return;
   }
-  const closed = new Set(prefs().closedGroups ?? []);
   el.setAttribute('aria-label', `${mod.label} sections`);
+  if (tabs) {
+    replace(el, [
+      h(
+        'div',
+        { class: 'module-tabs' },
+        h('span', { class: 'context-icon' }, icon(mod.icon)),
+        h(
+          'ul',
+          null,
+          items.map((it) =>
+            h(
+              'li',
+              null,
+              h('a', { class: 'ctx-link', href: it.href, ...(it.nav ? { 'data-nav': it.nav } : {}) }, it.label),
+            ),
+          ),
+        ),
+        h('div', { class: 'context-facts', 'data-facts': mod.id }, moduleFacts(mod.id)),
+      ),
+    ]);
+    return;
+  }
+  const closed = new Set(prefs().closedGroups ?? []);
   const area = areaOf(mod);
   replace(el, [
     h(

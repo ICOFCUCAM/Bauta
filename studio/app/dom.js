@@ -138,16 +138,49 @@ export function icon(name) {
 // ---------------------------------------------------------------------------- feedback
 
 /** @param {string} message @param {'ok' | 'error'} [kind] */
-export function toast(message, kind = 'ok') {
+/**
+ * A short message in the corner; with `action`, a button such as Undo.
+ * @param {Child} message @param {'ok' | 'error' | 'warn' | string} [kind]
+ * @param {{ label: string; run: () => unknown }} [action]
+ */
+export function toast(message, kind = 'ok', action) {
   let host = document.getElementById('toasts');
   if (!host) {
     host = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' });
     document.body.appendChild(host);
   }
-  const t = h('div', { class: ['toast', kind] }, message);
+  const done = () => {
+    t.classList.add('leaving');
+    setTimeout(() => t.remove(), 160);
+  };
+  const t = h(
+    'div',
+    { class: ['toast', kind] },
+    h(
+      'span',
+      { class: 'toast-icon', 'aria-hidden': 'true' },
+      icon(kind === 'error' ? 'x' : kind === 'warn' ? 'bell' : 'check'),
+    ),
+    h('span', { class: 'toast-text' }, message),
+    action
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'ghost small toast-action',
+            onclick: () => {
+              done();
+              void action.run();
+            },
+          },
+          action.label,
+        )
+      : null,
+  );
   host.appendChild(t);
   while (host.children.length > 3) host.firstElementChild?.remove();
-  setTimeout(() => t.remove(), kind === 'error' ? 8000 : 3500);
+  // An action (Undo) stays a little longer, so there is time to reach it.
+  setTimeout(done, kind === 'error' ? 8000 : action ? 7000 : 3500);
 }
 
 /**
@@ -471,19 +504,47 @@ export function linkify(text) {
     });
 }
 
-/** @param {Child} title @param {Child} [actions] @param {Child} [subtitle] */
+/**
+ * A page's title, its actions on the right, and one or two lines on what the page is for. A longer
+ * explanation is folded to two lines, with a button that shows all of it.
+ * @param {Child} title @param {Child} [actions] @param {Child} [subtitle]
+ */
 export function pageHeader(title, actions, subtitle) {
+  const sub = subtitle ? h('p', { class: 'muted page-sub' }, subtitle) : null;
+  const more =
+    sub && (sub.textContent ?? '').length > 150
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'link-btn page-sub-more',
+            'aria-expanded': 'false',
+            onclick: () => {
+              const open = sub.classList.toggle('open');
+              more?.setAttribute('aria-expanded', String(open));
+              if (more) more.textContent = open ? 'Less' : 'More';
+            },
+          },
+          'More',
+        )
+      : null;
+  if (more) sub?.classList.add('clamp');
   return h(
     'header',
     { class: 'page-header' },
-    h('div', null, h('h1', null, title), subtitle && h('p', { class: 'muted' }, subtitle)),
+    h('div', null, h('h1', null, title), sub, more),
     h('div', { class: 'actions' }, actions),
   );
 }
 
-/** @param {string} message */
+/** Nothing to show yet: one look on every page. @param {Child} message */
 export function empty(message) {
-  return h('div', { class: 'empty' }, message);
+  return h(
+    'div',
+    { class: 'empty empty-plain' },
+    h('span', { class: 'empty-icon', 'aria-hidden': 'true' }, icon('archive')),
+    h('p', null, message),
+  );
 }
 
 /**

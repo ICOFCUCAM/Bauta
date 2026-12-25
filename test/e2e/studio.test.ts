@@ -1041,12 +1041,12 @@ test('command centre: capacity forecasts, the topology map, overview traffic and
 
   await page.locator('.rail a[data-module="overview"]').click();
   const centre = page.locator('.command-centre');
-  // Five zones (M4.C5), with the project's identity and what developers changed.
+  // Five zones (M4.C5), health first, with the project's identity and what developers changed.
   await page.locator('[data-zone="operational-status"]').waitFor();
   assert.deepEqual(await page.$$eval('.zone .zone-title', (hs) => hs.map((x) => x.textContent)), [
-    'Project',
     'Service health',
-    'Infrastructure',
+    'Needs attention',
+    'Project',
     'Developer activity',
     'Operational status',
   ]);
@@ -1724,7 +1724,8 @@ test('settings: auth sign-up switch, password rules, test email, providers and p
   await fillDialog({ 'Send to': 'ops@example.com' }, 'Send');
   await page.locator('.toast', { hasText: /test email|server log/i }).waitFor();
 
-  // Providers are listed with whether they are on; the secret is sealed when stored.
+  // Providers are listed with whether they are on (folded into one group); the secret is sealed when stored.
+  await page.locator('.settings-providers summary').click();
   await page.locator('.settings-nav-item', { hasText: 'GitHub' }).click();
   await page.getByRole('heading', { name: 'GitHub' }).waitFor();
   await page.locator('[data-setting="AUTH_GITHUB_CLIENT_ID"] input').fill('gh-client');

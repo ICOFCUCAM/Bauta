@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Studio shell and interaction
+
+- A workspace with six pages or fewer (Overview, Webhooks, Realtime, Edge Functions, Logs, Project settings and others) shows them as tabs above the page instead of a second column; larger ones (Database, Authentication, Storage, Security) keep their menu.
+- Settings no longer use a third column: their sections are a row of pills above the form, with the sign-in providers folded into one group that says how many are on. Each setting shows its plain name; **Variable names** shows the environment variable behind it.
+- Overview leads with service health, then **Needs attention** (failing checks, open incidents and urgent findings, each linking to its fix) beside a shorter **Get started** that lists what is left first. Project details and the server sit side by side, and the quick actions are in the page header.
+- Sign-in: the form beside a panel that says what Bauta is. Security pages share the light workspace; the Sentinel identity is the dark-green header band.
+- Interaction: a pointer and a hover state on everything clickable, link cards that lift, a press on buttons, a focus ring on fields, rows that answer the pointer, pages and dialogs that ease in (all off with reduced motion). Toasts carry an icon and can hold an action such as Undo. One empty state on every page, and long page descriptions fold to two lines with **More**.
+- Keyboard: **G** then a letter goes to a workspace (O Overview, T Table editor, S SQL editor, D Database, A Authentication, B Storage, F Edge Functions, I Issues, L Logs, M Monitoring, X Security, P Project settings). It can be turned off or bound to another key under Account → Keyboard shortcuts.
+- The workspace list fades at the bottom when there is more to scroll to.
+
 ### Studio engine
 
 - Studio loads each page's code the first time it opens (and starts when its link is hovered): before the first screen it fetches about 180 KB of JavaScript instead of 1.6 MB.

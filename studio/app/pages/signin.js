@@ -13,12 +13,37 @@ function card(root, ...children) {
     root,
     h(
       'main',
-      { class: 'login' },
+      { class: 'login login-split' },
+      // What this is, beside the form; hidden on narrow screens.
+      h(
+        'aside',
+        { class: 'login-brand', 'aria-hidden': 'true' },
+        h('div', { class: 'brand big' }, h('span', { class: 'logo' }, icon('shield')), 'Bauta'),
+        h(
+          'div',
+          { class: 'login-pitch' },
+          h('h2', null, 'Your backend, on your own server.'),
+          h(
+            'ul',
+            null,
+            [
+              ['database', 'PostgreSQL, Auth, Storage, Realtime and Edge Functions'],
+              ['shield', 'Sentinel watches every request and blocks attacks'],
+              ['clipboard', 'Every administrative action in a signed audit log'],
+            ].map(([ic, t]) => h('li', null, icon(/** @type {any} */ (ic)), t)),
+          ),
+        ),
+        h('p', { class: 'login-foot' }, location.host),
+      ),
       h(
         'div',
-        { class: 'card login-card' },
-        h('div', { class: 'brand big' }, h('span', { class: 'logo' }, icon('shield')), 'Bauta Studio'),
-        ...children,
+        { class: 'login-side' },
+        h(
+          'div',
+          { class: 'card login-card' },
+          h('div', { class: 'brand big' }, h('span', { class: 'logo' }, icon('shield')), 'Bauta Studio'),
+          ...children,
+        ),
       ),
     ),
   );
