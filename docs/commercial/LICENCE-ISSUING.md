@@ -50,6 +50,10 @@ Plan defaults follow the published catalogue:
 | business     | 3                        | 20        | unlimited      | advanced_sentinel, team_rbac, advanced_audit                                    |
 | enterprise   | 10                       | unlimited | unlimited      | advanced_sentinel, team_rbac, advanced_audit, enterprise_sso, high_availability |
 
+Every plan turns Sentinel on while the licence is active (and in its grace period);
+`advanced_sentinel` adds the rule feed and custom rules. For the Bautabase cloud's own
+installations, issue with `--edition cloud`: full Sentinel whatever features are listed.
+
 Override any of them: `--production-installations`, `--projects N|unlimited`, `--members N|unlimited`,
 `--feature name` (repeat), `--starts`, `--expires` or `--months`, `--grace-days`, `--updates-until`,
 `--edition`. List each production installation with its own `--installation`.

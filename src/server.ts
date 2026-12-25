@@ -88,6 +88,7 @@ import { TUS_HEADERS, tusRoutes } from './storage/tus.js';
 import { s3KeyRoutes, s3Routes } from './storage/s3-api.js';
 import { StorageKeyRing, storageKeyRoutes } from './storage/signing-keys.js';
 import { VectorStore, vectorRoutes } from './storage/vectors.js';
+import { EmbeddingWorker, SearchIndexes, embeddingRoutes } from './search/embeddings.js';
 import { IcebergCatalog, icebergRoutes } from './storage/iceberg.js';
 import { CdnPurger, LifecycleRunner, ReplicationWorker, replicaBackend } from './storage/workers.js';
 import { StorageLog } from './storage/logs.js';
@@ -136,6 +137,7 @@ import { cliLoginRoutes } from './admin/cli-login.js';
 import { mcpOAuthRoutes } from './mcp/oauth.js';
 import { LicenceService } from './licensing/service.js';
 import { licenceRoutes } from './licensing/routes.js';
+import { SentinelLicence } from './licensing/sentinel.js';
 import { projectRoutes } from './admin/project.js';
 import { projectsRoutes } from './admin/projects.js';
 import { openApiSpec } from './openapi.js';
@@ -201,6 +203,7 @@ export interface Server {
   advisor: Advisor;
   branches: Branches;
   licences: LicenceService;
+  sentinelLicence: SentinelLicence;
   /** With several servers: the one that runs the once-only jobs (src/coordination.ts). */
   leader: Leader;
   /** The OPALAVA connector (off until an owner connects). */
@@ -473,6 +476,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       `${coordinator.servers - 1} other server(s) of this project are running, and SENTINEL_STORE=memory keeps Sentinel's counters on each server: remove SENTINEL_STORE=memory (postgres, the default, shares them) or use SENTINEL_STORE=redis. SENTINEL_REQUIRE_SHARED_STORE=true refuses to start like this.`,
     );
   }
+  // Sentinel runs on self-hosted installations only with an active licence (src/licensing/sentinel.ts);
+  // read before Sentinel starts so that no request is served on a guess.
+  const licences = new LicenceService(db, app.log);
+  const sentinelLicence = new SentinelLicence(db, licences, app.log);
+  await sentinelLicence.refresh().catch((e) => warn(`Sentinel licence check failed: ${(e as Error).message}`));
+  sentinel.licence = sentinelLicence;
+  sentinelLicence.onChange = () => sentinel.rebuildRules();
   await sentinel.start();
   metrics.gauge(
     'bauta_sentinel_servers',
@@ -509,12 +519,14 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       detail: { reason: f.reason, mime: u.mime, detected: f.detected, signature: f.signature },
     }),
   );
+  uploadInspector.licensed = () => sentinelLicence.active;
   if (cfg.sentinel.enabled) storage.inspector = uploadInspector;
   // Files stored while the virus scan couldn't run are scanned again every minute.
   const rescans =
     cfg.sentinel.enabled && cfg.sentinel.uploads.clamav
       ? setInterval(
           () =>
+            sentinelLicence.active &&
             void storage
               .rescanPending()
               .catch((e) => app.log.warn({ err: e }, 'rescanning files waiting for a virus scan failed')),
@@ -558,6 +570,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await importer.recover();
   const bucketCors = new BucketCors(db);
   const auditor = new Auditor(db, cfg, sentinel, warn);
+  auditor.licensed = () => sentinelLicence.active;
   auditor.coordination = { counters, coordinator };
   auditor.uploads = uploadInspector;
   const pitr = new PitrService(cfg, db, app.log);
@@ -652,7 +665,20 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     configured: () => !!cfg.auth.hooks.sendSms,
     send: async (s) => void (await hooks.sendSms({ id: s.userId ?? '', phone: s.to }, s.code, s.body)),
   };
-  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth, access, apiKeys };
+  const ctx: Ctx = {
+    cfg,
+    db,
+    jwt,
+    schema,
+    sentinel,
+    sentinelLicence,
+    auditor,
+    metrics,
+    log: app.log,
+    auth,
+    access,
+    apiKeys,
+  };
   sessionService.devices = new DeviceTrust(cfg, {
     sentinel,
     notices: auth.notices,
@@ -1163,6 +1189,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   storageKeyRoutes(app, ctx, storageKeys);
   const vectors = new VectorStore(db);
   vectorRoutes(app, ctx, vectors);
+  const embeddingWorker = new EmbeddingWorker(ctx, cfg.embeddings);
+  ctx.embeddings = embeddingWorker;
+  embeddingRoutes(app, ctx, cfg.embeddings, embeddingWorker, new SearchIndexes(ctx));
+  embeddingWorker.start();
+  app.addHook('onClose', async () => embeddingWorker.stop());
   const iceberg = new IcebergCatalog(ctx, storage);
   icebergRoutes(app, ctx, iceberg);
   storageAdminRoutes(app, ctx, {
@@ -1174,6 +1205,27 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     media,
     quarantine,
     downloads,
+  });
+  // The Sentinel workspace's API needs the licence too (server-side, not only hidden in Studio).
+  // The audit log (/sentinel/v1/audit-log…) is Bauta's own and is always available. Callers are
+  // authenticated first, so the licence state is told only to administrators.
+  const ADVANCED_SENTINEL = new Set([
+    'POST /sentinel/v1/rules',
+    'DELETE /sentinel/v1/rules/:id',
+    'POST /sentinel/v1/rules/update',
+  ]);
+  app.addHook('preHandler', async (req) => {
+    const route = req.routeOptions.url ?? '';
+    if (!route.startsWith('/sentinel/v1/') || route.startsWith('/sentinel/v1/audit-log')) return;
+    await requireService(ctx, req);
+    const e = sentinelLicence.current;
+    if (!e.active) throw new ApiError(403, e.message, 'sentinel_unlicensed');
+    if (!e.advanced && ADVANCED_SENTINEL.has(`${req.method} ${route}`))
+      throw new ApiError(
+        403,
+        'Custom rules and the rule feed need a licence with Advanced Sentinel',
+        'sentinel_advanced_unlicensed',
+      );
   });
   // Before sentinelRoutes: /sentinel/v1/events/export must win over any later pattern.
   securityOperationsRoutes(app, ctx);
@@ -1231,8 +1283,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   if (cfg.sqlCronEnabled) sqlCron.start();
   if (cfg.pipelinesEnabled) pipelines.start();
   connectRoutes(app, ctx);
-  const licences = new LicenceService(db, app.log);
-  licenceRoutes(app, ctx, licences);
+  licenceRoutes(app, ctx, licences, undefined, sentinelLicence);
   projectRoutes(app, ctx, coordinator, licences);
   projectsRoutes(app, ctx);
   snippetRoutes(app, ctx);
@@ -1349,6 +1400,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       failover: () => failover.health(),
     },
     probes: {
+      sentinelActive: () => sentinelLicence.active,
       realtimeListening: () => realtime.listening,
       poolerEnabled: () => pooler.enabled,
       backups: () => ({
@@ -1449,6 +1501,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   risk.start();
   backups.start();
   licences.start();
+  sentinelLicence.start();
   pitr.start();
   lifecycle.start();
   replication?.start();
@@ -1492,6 +1545,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     advisor,
     branches,
     licences,
+    sentinelLicence,
     leader,
     opalava,
     async close() {
@@ -1529,6 +1583,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       auditor.stop();
       backups.stop();
       licences.stop();
+      sentinelLicence.stop();
       await pitr.stop();
       webhooks.stop();
       await scheduler.stop();

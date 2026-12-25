@@ -21,7 +21,7 @@ export async function overviewPage() {
     metrics ? api.get('/admin/v1/observability/kpis', { range: '24h' }).catch(() => null) : null,
     api.get('/admin/v1/deployments', { limit: 5 }).catch(() => null),
   ]);
-  const f = o.security.findings;
+  const f = o.security?.findings ?? {};
   const postureTone = f.critical || f.high ? 'bad' : f.medium ? 'warn' : 'good';
   const postureText = f.critical
     ? `${f.critical} critical`
@@ -31,75 +31,35 @@ export async function overviewPage() {
         ? `${f.medium} medium`
         : 'No issues';
 
+  const incomplete = start && start.done < start.total;
   return h(
     'div',
-    null,
-    pageHeader('Overview', null, `Bauta ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
-    quickActions(),
-    // Five zones, each from real telemetry only (M4.C5): what this project is, how its services
-    // are doing, what it runs on, what developers changed, and how it is operated.
-    zone('Project', identityCard(o, branches), start && start.done < start.total ? checklist(start) : null),
+    { class: 'overview' },
+    pageHeader('Overview', quickActions(), `Bauta ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
+    // The order answers the questions in the order people ask them: is everything working, what
+    // needs me, what is this project, what changed, and how it is run. Real telemetry only (M4.C5).
     zone(
       'Service health',
       traffic || topo ? commandCentre(traffic, topo, cap) : null,
       kpis ? serviceTiles(kpis) : null,
-      health
-        ? h(
-            'section',
-            { class: 'card health-card' },
-            h(
-              'div',
-              { class: 'row-between' },
-              h(
-                'h2',
-                null,
-                'Project health ',
-                h(
-                  'span',
-                  { class: ['badge', health.score >= 90 ? 'good' : health.score >= 70 ? 'warn' : 'bad'] },
-                  `${health.score} / 100`,
-                ),
-              ),
-              h('a', { href: '#/observability' }, 'Observability →'),
-            ),
-            health.incidents.length
-              ? h(
-                  'ul',
-                  null,
-                  health.incidents.map((/** @type {any} */ i) =>
-                    h(
-                      'li',
-                      null,
-                      h('span', { class: ['badge', i.severity === 'critical' ? 'bad' : 'warn'] }, i.severity),
-                      ' ',
-                      i.message,
-                    ),
-                  ),
-                )
-              : null,
-            h(
-              'ul',
-              { class: 'checks' },
-              health.checks
-                .filter((/** @type {any} */ c) => c.status !== 'ok')
-                .map((/** @type {any} */ c) =>
-                  h(
-                    'li',
-                    { class: c.status },
-                    h('span', { 'aria-hidden': 'true' }, c.status === 'fail' ? '✗ ' : '! '),
-                    c.link ? h('a', { href: c.link }, c.title) : c.title,
-                  ),
-                ),
-            ),
-            health.checks.every((/** @type {any} */ c) => c.status === 'ok')
-              ? h('p', { class: 'muted' }, 'Everything checks out.')
-              : null,
-          )
-        : null,
     ),
     zone(
-      'Infrastructure',
-      start ? infrastructure(start.infrastructure) : null,
+      'Needs attention',
+      h(
+        'div',
+        { class: ['grid-2', 'attention-row', !incomplete && 'single'] },
+        attentionCard(health, f),
+        incomplete ? checklist(start) : null,
+      ),
+    ),
+    zone(
+      'Project',
+      h(
+        'div',
+        { class: 'project-row' },
+        identityCard(o, branches),
+        start ? infrastructure(start.infrastructure) : null,
+      ),
       h(
         'section',
         { class: 'stats' },
@@ -121,20 +81,22 @@ export async function overviewPage() {
       h(
         'section',
         { class: 'grid-2' },
-        h(
-          'div',
-          { class: 'card' },
-          h('h2', null, 'Security'),
+        // Sentinel's figures only for people with Sentinel access; the server leaves them out otherwise.
+        o.security &&
           h(
             'div',
-            { class: 'stats compact' },
-            stat('Posture', postureText, postureTone),
-            stat('Security events (24h)', o.security.events_24h, o.security.serious_events_24h ? 'warn' : ''),
-            stat('Blocked IPs', o.security.active_blocks, o.security.active_blocks ? 'warn' : ''),
+            { class: 'card' },
+            h('h2', null, 'Security'),
+            h(
+              'div',
+              { class: 'stats compact' },
+              stat('Posture', postureText, postureTone),
+              stat('Security events (24h)', o.security.events_24h, o.security.serious_events_24h ? 'warn' : ''),
+              stat('Blocked IPs', o.security.active_blocks, o.security.active_blocks ? 'warn' : ''),
+            ),
+            h('p', { class: 'muted' }, `Last audit: ${when(o.security.last_audit)}`),
+            h('a', { class: 'button secondary', href: '#/security' }, 'Open security center'),
           ),
-          h('p', { class: 'muted' }, `Last audit: ${when(o.security.last_audit)}`),
-          h('a', { class: 'button secondary', href: '#/security' }, 'Open security center'),
-        ),
         h(
           'div',
           { class: 'card' },
@@ -353,6 +315,68 @@ function everyStep(traffic) {
   return out;
 }
 
+/**
+ * What needs someone now: the health checks that are not fine, open incidents and urgent security
+ * findings, each linking to where it is fixed. Nothing to do says so plainly.
+ * @param {any} health /admin/v1/health @param {any} f security findings by severity
+ */
+function attentionCard(health, f) {
+  /** @type {{ tone: string; text: string; href?: string }[]} */
+  const items = [];
+  for (const i of health?.incidents ?? [])
+    items.push({ tone: i.severity === 'critical' ? 'bad' : 'warn', text: i.message, href: '#/observability' });
+  for (const c of (health?.checks ?? []).filter((/** @type {any} */ c) => c.status !== 'ok'))
+    items.push({ tone: c.status === 'fail' ? 'bad' : 'warn', text: c.title, href: c.link });
+  const urgent = (f.critical ?? 0) + (f.high ?? 0);
+  if (urgent)
+    items.push({
+      tone: 'bad',
+      text: `${urgent} critical or high security finding${urgent === 1 ? '' : 's'}`,
+      href: '#/security',
+    });
+  return h(
+    'section',
+    { class: 'card health-card attention' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Needs attention'),
+      health
+        ? h(
+            'span',
+            { class: 'attention-score' },
+            'Project health ',
+            h(
+              'span',
+              { class: ['badge', health.score >= 90 ? 'good' : health.score >= 70 ? 'warn' : 'bad'] },
+              `${health.score} / 100`,
+            ),
+          )
+        : null,
+    ),
+    items.length
+      ? h(
+          'ul',
+          { class: 'attention-list' },
+          items.map((x) =>
+            h(
+              'li',
+              { class: x.tone },
+              h('span', { class: 'attention-dot', 'aria-hidden': 'true' }),
+              x.href ? h('a', { href: x.href }, x.text) : h('span', null, x.text),
+              x.href ? h('span', { class: 'attention-go', 'aria-hidden': 'true' }, icon('chevron')) : null,
+            ),
+          ),
+        )
+      : h(
+          'div',
+          { class: 'attention-clear' },
+          h('span', { class: 'empty-icon' }, icon('check')),
+          h('p', null, health ? 'Nothing needs attention. Every check passes.' : 'No health data for this key.'),
+        ),
+  );
+}
+
 /** Shortcuts to what people do first (each needs its own permission). */
 function quickActions() {
   const actions = [
@@ -366,16 +390,37 @@ function quickActions() {
     'nav',
     { class: 'quick-actions', 'aria-label': 'Quick actions' },
     actions.map(([id, label, ic]) =>
-      h('a', { class: 'button secondary', href: `#/${id}` }, icon(/** @type {any} */ (ic)), ` ${label}`),
+      h('a', { class: 'button secondary small', href: `#/${id}` }, icon(/** @type {any} */ (ic)), ` ${label}`),
     ),
   );
 }
 
-/** The first-run checklist, computed from the project's real state. @param {any} start */
+/**
+ * The first-run checklist, computed from the project's real state: what is left first, what is
+ * done folded away. It disappears from the Overview once every step is done.
+ * @param {any} start
+ */
 function checklist(start) {
+  /** @param {any} x */
+  const step = (x) =>
+    h(
+      'li',
+      { class: x.done ? 'done' : '' },
+      h('span', { class: 'check-mark', 'aria-hidden': 'true' }, x.done ? icon('check') : null),
+      h(
+        'span',
+        { class: 'check-text' },
+        h('a', { href: x.href }, x.title),
+        x.optional ? h('small', { class: 'muted' }, ' (optional)') : null,
+        !x.done && x.detail ? h('small', { class: 'muted check-detail' }, x.detail) : null,
+      ),
+      x.done ? h('span', { class: 'sr-only' }, ' (done)') : null,
+    );
+  const left = start.steps.filter((/** @type {any} */ x) => !x.done);
+  const done = start.steps.filter((/** @type {any} */ x) => x.done);
   return h(
     'section',
-    { class: 'card' },
+    { class: 'card get-started' },
     h(
       'div',
       { class: 'row-between' },
@@ -387,37 +432,21 @@ function checklist(start) {
       { class: 'progress', role: 'progressbar', 'aria-valuenow': start.done, 'aria-valuemax': start.total },
       h('div', { style: { width: `${(start.done / start.total) * 100}%` } }),
     ),
-    h(
-      'ul',
-      { class: 'checklist steps' },
-      start.steps.map((/** @type {any} */ x) =>
-        h(
-          'li',
-          { class: x.done ? 'done' : '' },
-          h('span', { class: 'check-mark', 'aria-hidden': 'true' }, x.done ? icon('check') : null),
+    h('ul', { class: 'checklist steps' }, left.slice(0, 4).map(step)),
+    left.length > 4 || done.length
+      ? h(
+          'details',
+          { class: 'checklist-more' },
           h(
-            'span',
-            { class: 'check-text' },
-            h('a', { href: x.href }, x.title),
-            x.optional ? h('small', { class: 'muted' }, ' (optional)') : null,
-            !x.done && x.detail ? h('small', { class: 'muted check-detail' }, x.detail) : null,
+            'summary',
+            null,
+            [left.length > 4 ? `${left.length - 4} more to do` : '', done.length ? `${done.length} done` : '']
+              .filter(Boolean)
+              .join(' · '),
           ),
-          x.done ? h('span', { class: 'sr-only' }, ' (done)') : null,
-        ),
-      ),
-    ),
-    h(
-      'p',
-      { class: 'fine' },
-      'Guides: ',
-      h('a', { href: '#/connect' }, 'connect an app'),
-      ' · ',
-      h('a', { href: '#/security' }, 'secure your tables'),
-      ' · ',
-      h('a', { href: '#/database/~migrations' }, 'migrations'),
-      ' · ',
-      h('a', { href: '#/backups' }, 'backups'),
-    ),
+          h('ul', { class: 'checklist steps' }, [...left.slice(4), ...done].map(step)),
+        )
+      : null,
   );
 }
 

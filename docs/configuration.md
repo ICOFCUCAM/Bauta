@@ -217,23 +217,30 @@ It copies every file listed in the database (current files and previous versions
 
 ## AI, MCP, GraphQL, branches, vault
 
-| Variable                | Default                          | Meaning                                                                                                  |
-| ----------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `AI_API_KEY`            |                                  | Anthropic API key for the assistant (or `ANTHROPIC_API_KEY`); without it, AI is off                      |
-| `AI_MODEL`              | `claude-opus-5-5`                | The assistant's model                                                                                    |
-| `AI_EFFORT`             | `medium`                         | `low` to `max`                                                                                           |
-| `AI_ALLOW_DATA`         | `false`                          | Let the assistant see row values (otherwise schema, plans and counts only)                               |
-| `AI_FALLBACKS`          | `true`                           | Retry declined requests on a fallback model                                                              |
-| `AI_MAX_TOOL_ROUNDS`    | `12`                             | Tool calls per answer                                                                                    |
-| `AI_BASE_URL`           |                                  | Another Messages API endpoint                                                                            |
-| `MCP_ENABLED`           | `true`                           | The MCP server at `/mcp`                                                                                 |
-| `MCP_ALLOW_WRITES`      | `false`                          | Let MCP agents change the database (with a `sql:write` token)                                            |
-| `GRAPHQL_ENABLED`       | `true`                           | The GraphQL API at `/graphql/v1`                                                                         |
-| `GRAPHQL_INTROSPECTION` | `true`                           | Allow GraphQL introspection                                                                              |
-| `BRANCH_MAX`            | `10`                             | Branches at once                                                                                         |
-| `BRANCH_DEFAULT_HOURS`  | `72`                             | Branch lifetime (`0`: never expire)                                                                      |
-| `VAULT_KEY`             | from the JWT secret              | The vault's encryption key: set it, and back it up                                                       |
-| `VAULT_KEY_PREVIOUS`    | from `BAUTA_JWT_SECRET_PREVIOUS` | While rotating `VAULT_KEY`: the old key, so stored settings and vault secrets still read until re-sealed |
+| Variable                    | Default                          | Meaning                                                                                                  |
+| --------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `AI_API_KEY`                |                                  | Anthropic API key for the assistant (or `ANTHROPIC_API_KEY`); without it, AI is off                      |
+| `AI_MODEL`                  | `claude-opus-5-5`                | The assistant's model                                                                                    |
+| `AI_EFFORT`                 | `medium`                         | `low` to `max`                                                                                           |
+| `AI_ALLOW_DATA`             | `false`                          | Let the assistant see row values (otherwise schema, plans and counts only)                               |
+| `AI_FALLBACKS`              | `true`                           | Retry declined requests on a fallback model                                                              |
+| `AI_MAX_TOOL_ROUNDS`        | `12`                             | Tool calls per answer                                                                                    |
+| `AI_BASE_URL`               |                                  | Another Messages API endpoint                                                                            |
+| `MCP_ENABLED`               | `true`                           | The MCP server at `/mcp`                                                                                 |
+| `MCP_ALLOW_WRITES`          | `false`                          | Let MCP agents change the database (with a `sql:write` token)                                            |
+| `GRAPHQL_ENABLED`           | `true`                           | The GraphQL API at `/graphql/v1`                                                                         |
+| `GRAPHQL_INTROSPECTION`     | `true`                           | Allow GraphQL introspection                                                                              |
+| `EMBEDDINGS_URL`            |                                  | The local embedding service for semantic search (`/v1/embeddings`); off when unset                       |
+| `EMBEDDINGS_MODEL`          | `intfloat/multilingual-e5-small` | The model it serves (e5 models get `query:` and `passage:` prefixes)                                     |
+| `EMBEDDINGS_DIMENSIONS`     | `384`                            | Vector size; every answer must have it                                                                   |
+| `EMBEDDINGS_BATCH`          | `32`                             | Rows embedded per request                                                                                |
+| `EMBEDDINGS_INTERVAL_MS`    | `2000`                           | How often the worker takes queued rows                                                                   |
+| `EMBEDDINGS_TIMEOUT_MS`     | `30000`                          | How long one request to the model may take                                                               |
+| `EMBEDDINGS_MIN_SIMILARITY` | `0.8`                            | The close-match threshold a new search index starts with                                                 |
+| `BRANCH_MAX`                | `10`                             | Branches at once                                                                                         |
+| `BRANCH_DEFAULT_HOURS`      | `72`                             | Branch lifetime (`0`: never expire)                                                                      |
+| `VAULT_KEY`                 | from the JWT secret              | The vault's encryption key: set it, and back it up                                                       |
+| `VAULT_KEY_PREVIOUS`        | from `BAUTA_JWT_SECRET_PREVIOUS` | While rotating `VAULT_KEY`: the old key, so stored settings and vault secrets still read until re-sealed |
 
 ## Database advisor and Connect
 

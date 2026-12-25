@@ -13,6 +13,7 @@ import {
 } from '../main.js';
 import { tokensSection } from './tokens.js';
 import {
+  GO_TO,
   SHORTCUTS,
   comboOf,
   conflicts,
@@ -510,6 +511,17 @@ function shortcutsPage() {
           : 'You are signed in without a team account, so these are kept in this browser only.',
       ),
       body,
+    ),
+    h(
+      'div',
+      { class: 'card', 'data-part': 'go-to' },
+      h('h2', null, 'Go to a workspace'),
+      h('p', { class: 'muted' }, `Press ${display(keysOf('goto'))}, then one of these letters.`),
+      h(
+        'div',
+        { class: 'go-to-grid' },
+        GO_TO.map(([k, label]) => h('div', null, h('kbd', null, k.toUpperCase()), ' ', label)),
+      ),
     ),
   );
 }

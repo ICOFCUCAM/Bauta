@@ -1,6 +1,6 @@
 // @ts-check
 import { api, ApiError } from './api.js';
-import { append, bytes, formDialog, h, icon, replace, toast, when } from './dom.js';
+import { append, bytes, formDialog, h, icon, pageHeader, replace, toast, when } from './dom.js';
 import { openPalette, installPalette } from './cmdk.js';
 import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
 import {
@@ -724,6 +724,25 @@ function shell() {
     icon('chevron'),
   );
 
+  // Arrow keys move between the entries of the rail, or of the module menu (Home and End too).
+  const arrows = (/** @type {KeyboardEvent} */ e) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const box = /** @type {HTMLElement} */ (e.currentTarget);
+    const links = /** @type {HTMLElement[]} */ ([...box.querySelectorAll('a[href]')]).filter((a) => a.offsetParent);
+    const at = links.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+    if (at < 0) return;
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? links.length - 1
+          : Math.min(links.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)));
+    e.preventDefault();
+    links[next]?.focus();
+  };
+  rail.addEventListener('keydown', arrows);
+  context.addEventListener('keydown', arrows);
+
   const nav = h(
     'div',
     { class: 'sidebar', id: 'sidebar' },
@@ -1202,7 +1221,8 @@ function moduleFacts(id) {
           : fact('No failed deliveries'),
       ];
     case 'security': {
-      const f = o.security?.findings ?? {};
+      if (!o.security) return [];
+      const f = o.security.findings ?? {};
       const urgent = (f.critical ?? 0) + (f.high ?? 0);
       return [
         urgent
@@ -1221,6 +1241,11 @@ function moduleFacts(id) {
   }
 }
 
+/** Modules with at most this many pages show them as tabs (no second column). */
+const TAB_MAX = 6;
+/** Sidebar groups with more entries than this can be folded away. */
+const FOLD_MIN = 5;
+
 /**
  * Draw the contextual sidebar for a module: its name, then its sections, each collapsible.
  * Redrawn only when the module changes; inside a module only the active entry moves.
@@ -1232,26 +1257,50 @@ function renderContext(mod) {
   if (!el || !layout) return;
   const v = mod ? visible(mod, canSeeNav) : null;
   const sections = v?.sections ?? [];
+  const items = sections.flatMap((s) => s.items);
+  // A module with a handful of pages shows them as tabs above the page, not as a second column.
+  const tabs = !!mod && items.length > 0 && items.length <= TAB_MAX;
   layout.classList.toggle('no-context', !sections.length);
+  layout.classList.toggle('context-tabs', tabs);
+  const home = tabs ? document.getElementById('content') : document.querySelector('.sidebar .rail-col');
+  if (tabs && home && el.nextElementSibling !== home) home.before(el);
+  else if (!tabs && home && el.previousElementSibling !== home) home.after(el);
   if (!mod || !sections.length) {
     replace(el, []);
     el.setAttribute('aria-label', 'Module sections');
     return;
   }
-  const closed = new Set(prefs().closedGroups ?? []);
   el.setAttribute('aria-label', `${mod.label} sections`);
-  const area = areaOf(mod);
+  if (tabs) {
+    replace(el, [
+      h(
+        'div',
+        { class: 'module-tabs' },
+        h('span', { class: 'context-icon' }, icon(mod.icon)),
+        h(
+          'ul',
+          null,
+          items.map((it) =>
+            h(
+              'li',
+              null,
+              h('a', { class: 'ctx-link', href: it.href, ...(it.nav ? { 'data-nav': it.nav } : {}) }, it.label),
+            ),
+          ),
+        ),
+        h('div', { class: 'context-facts', 'data-facts': mod.id }, moduleFacts(mod.id)),
+      ),
+    ]);
+    return;
+  }
+  const closed = new Set(prefs().closedGroups ?? []);
+  // The area (Build, Platform…) is in the breadcrumb and the rail's group label: not repeated here.
   replace(el, [
     h(
       'div',
       { class: 'context-head' },
       h('span', { class: 'context-icon' }, icon(mod.icon)),
-      h(
-        'div',
-        { class: 'context-title' },
-        area ? h('span', { class: 'context-area' }, area.label) : null,
-        h('h2', null, mod.label),
-      ),
+      h('div', { class: 'context-title' }, h('h2', null, mod.label)),
       mod.description ? h('p', { class: 'context-desc' }, mod.description) : null,
       h('div', { class: 'context-facts', 'data-facts': mod.id }, moduleFacts(mod.id)),
     ),
@@ -1278,8 +1327,10 @@ function renderContext(mod) {
           s.label,
           icon('chevron'),
         );
+        // Short groups don't fold: their label is a plain heading, without an arrow.
+        const labelled = sections.length > 1 || s.label !== mod.label;
         append(box, [
-          sections.length > 1 || s.label !== mod.label ? toggle : null,
+          labelled ? (s.items.length > FOLD_MIN ? toggle : h('h3', { class: 'side-label' }, s.label)) : null,
           h(
             'ul',
             null,
@@ -1329,6 +1380,13 @@ function markActive(routeNav) {
   const mod = moduleFor(location.hash);
   if ((mod?.id ?? null) !== shownModule) {
     renderContext(mod);
+    // The new workspace's menu slides in once (the styles skip it with reduced motion).
+    const ctxEl = document.getElementById('context');
+    if (ctxEl && shownModule !== null) {
+      ctxEl.classList.remove('entering');
+      void ctxEl.offsetWidth;
+      ctxEl.classList.add('entering');
+    }
     shownModule = mod?.id ?? null;
     // Figures in the module header are at most 15 seconds old when you open a module.
     if (overview && Date.now() - overviewAt > 15_000) reloadOverview?.();
@@ -1352,36 +1410,34 @@ function markActive(routeNav) {
 }
 
 /**
- * The breadcrumb: project › area › module › page › item, from the navigation definition.
+ * The breadcrumb says where you are: area › module, then the object you opened (a user, a
+ * bucket) if any. The project is in the header and the page is marked in the module's menu, so
+ * neither is repeated here.
  * @param {RegExpExecArray | null} m @param {string} routeNav
  * @param {import('./nav.js').NavModule | null} mod @param {import('./nav.js').NavItem | null} item
  */
 function renderCrumbs(m, routeNav, mod, item) {
   const el = document.getElementById('crumbs');
   if (!el) return;
-  const parts = [h('a', { href: '#/overview' }, projectName ?? location.host)];
-  const area = mod ? areaOf(mod) : null;
-  if (area) parts.push(h('span', null, area.label));
   const label = mod?.label ?? navLabel(routeNav);
   const page = item && item.label !== label ? item.label : null;
   const raw = m?.[1] ? decodeURIComponent(m[1]) : '';
-  // A ~tab is the page itself (already named by its entry); anything else is an object (a user, a bucket).
-  // Some routes capture the tab without its ~ (database/~indexes gives "indexes"): that is the entry too.
+  // A ~tab is the page itself (already marked in the menu); anything else is an object.
+  // Some routes capture the tab without its ~ (database/~indexes gives "indexes"): that is the page too.
   const tabOfItem = !!item && !!raw && item.href.split('?')[0].endsWith(`/~${raw}`);
-  const param = raw.startsWith('~') || tabOfItem ? (page ? '' : raw.replace(/^~/, '')) : raw;
-  const trail = [label, page, param].filter(Boolean);
-  trail.forEach((t, i) => {
-    const last = i === trail.length - 1;
-    if (last) parts.push(h('span', { 'aria-current': 'page' }, t));
-    else if (i === 0 && mod) parts.push(h('a', { href: visible(mod, canSeeNav)?.href ?? mod.href }, t));
-    else if (t === page && item) parts.push(h('a', { href: item.href }, t));
-    else parts.push(h('span', null, t));
-  });
+  const object = raw && !raw.startsWith('~') && !tabOfItem ? raw : '';
+  const area = mod ? areaOf(mod) : null;
+  const parts = [];
+  if (area) parts.push(h('span', null, area.label));
+  if (object && mod) parts.push(h('a', { href: visible(mod, canSeeNav)?.href ?? mod.href }, label));
+  else parts.push(h('span', { 'aria-current': 'page' }, label));
+  if (object) parts.push(h('span', { 'aria-current': 'page' }, object));
   replace(
     el,
     parts.flatMap((p, i) => (i ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '/'), p] : [p])),
   );
-  document.title = `${trail.at(-1) ?? label} · ${projectName ?? 'Bauta Studio'}`;
+  // The browser tab still names the page, so tabs and history stay telling apart.
+  document.title = `${object || page || label} · ${projectName ?? 'Bauta Studio'}`;
 }
 
 async function route() {
@@ -1418,6 +1474,12 @@ async function route() {
       loginScreen('Your session ended or the token was revoked. Sign in again.');
       return;
     }
+    // Sentinel without a licence (self-hosted): the server refuses its workspace; say why and how.
+    if (e instanceof ApiError && e.code === 'sentinel_unlicensed' && seq === renderSeq) {
+      content.classList.remove('sentinel');
+      replace(content, sentinelUnlicensed(e.message));
+      return;
+    }
     if (e instanceof ApiError && e.status === 403 && seq === renderSeq) {
       replace(
         content,
@@ -1444,6 +1506,59 @@ async function route() {
       );
     }
   }
+}
+
+/**
+ * Shown in place of a Sentinel page on a self-hosted installation without an active licence. The
+ * server refused the data; this only explains it. Bauta's built-in protections are listed so that
+ * nobody concludes the backend is unprotected.
+ * @param {string} message
+ */
+function sentinelUnlicensed(message) {
+  const builtIn = [
+    'Rate limits per address and on sign-in',
+    'Account lockout after repeated failed sign-ins',
+    'Limits per API key and per signed-in user',
+    'Row level security and API key checks',
+    'Upload size and type limits',
+    'Outbound request guard (SSRF) for webhooks and functions',
+    'The audit log',
+  ];
+  return h(
+    'div',
+    { class: 'licence-gate' },
+    pageHeader('Sentinel', [], 'Threat detection and response for this installation.'),
+    h(
+      'div',
+      { class: 'card licence-gate-card' },
+      h(
+        'div',
+        { class: 'row-between' },
+        h('h2', null, 'Sentinel needs a licence'),
+        h('span', { class: 'badge warn' }, 'Off'),
+      ),
+      h('p', null, message),
+      h(
+        'p',
+        { class: 'muted' },
+        'With a licence, Sentinel adds signature rules against known attacks, detection of scanning and token guessing, automatic and manual IP blocks, upload inspection and virus scanning, the security posture audit, incidents, and this workspace.',
+      ),
+      h(
+        'div',
+        { class: 'actions' },
+        canSee('licence:manage')
+          ? h('button', { class: 'primary', onclick: () => (location.hash = '#/licence') }, 'Activate a licence')
+          : h('p', { class: 'fine' }, 'Ask an administrator who manages the licence to activate one.'),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h('h2', null, 'Still protecting this installation'),
+      h('p', { class: 'muted' }, 'These are part of Bauta and never depend on a licence:'),
+      h('ul', { class: 'check-list' }, ...builtIn.map((t) => h('li', null, icon('check'), h('span', null, t)))),
+    ),
+  );
 }
 
 /** While a page loads: its shape (a header, a row of figures, two cards), not a line of text. */

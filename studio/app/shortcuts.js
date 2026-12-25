@@ -15,10 +15,27 @@ export const SHORTCUTS = [
   { id: 'palette', label: 'Open the command menu', where: 'Everywhere', keys: 'mod+k' },
   { id: 'shortcuts', label: 'Show the keyboard shortcuts', where: 'Everywhere', keys: 'shift+?' },
   { id: 'theme', label: 'Switch light / dark', where: 'Everywhere', keys: 'mod+shift+l' },
+  { id: 'goto', label: 'Go to a workspace: this key, then a letter below', where: 'Everywhere', keys: 'g' },
   { id: 'run', label: 'Run the query', where: 'SQL editor, notebooks, GraphQL', keys: 'mod+enter' },
   { id: 'save', label: 'Save the query', where: 'SQL editor', keys: 'mod+s' },
   { id: 'complete', label: 'Suggest table and column names', where: 'SQL editor', keys: 'ctrl+space' },
 ];
+
+/** After the go-to key: the letter, the workspace and its address. */
+export const GO_TO = /** @type {const} */ ([
+  ['o', 'Overview', '#/overview'],
+  ['t', 'Table editor', '#/tables'],
+  ['s', 'SQL editor', '#/sql'],
+  ['d', 'Database', '#/database'],
+  ['a', 'Authentication', '#/auth'],
+  ['b', 'Storage', '#/storage'],
+  ['f', 'Edge Functions', '#/functions'],
+  ['i', 'Issues', '#/issues'],
+  ['l', 'Logs', '#/logs'],
+  ['m', 'Monitoring', '#/observability'],
+  ['x', 'Security', '#/security'],
+  ['p', 'Project settings', '#/settings'],
+]);
 
 /** @type {Record<string, string | false>} */
 let choices = read();

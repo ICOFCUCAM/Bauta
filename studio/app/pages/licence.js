@@ -26,6 +26,20 @@ const ACTION = {
   expiring: 'Expiring within 30 days',
   grace: 'Expired; grace period started',
   expired: 'Grace period ended',
+  sentinel_enabled: 'Sentinel turned on',
+  sentinel_disabled: 'Sentinel turned off',
+  sentinel_changed: 'Sentinel entitlement changed',
+  sentinel_transition: 'Sentinel kept for 30 days after the upgrade',
+};
+
+/** Why Sentinel runs or not (src/licensing/sentinel.ts). */
+const SENTINEL = {
+  licensed: ['Running', 'good'],
+  cloud: ['Running (cloud)', 'good'],
+  transition: ['Running until the bridge ends', 'warn'],
+  unlicensed: ['Off', 'warn'],
+  expired: ['Off', 'bad'],
+  not_yet_valid: ['Off', 'warn'],
 };
 
 /** @param {string} text */
@@ -164,6 +178,7 @@ export async function licencePage() {
             ' on the server.',
           ),
     ),
+    r.sentinel ? sentinelCard(r.sentinel) : null,
     updatesCard(),
     l
       ? h(
@@ -232,6 +247,49 @@ export async function licencePage() {
           ),
     ),
     documentsCard(support, docs.items),
+  );
+}
+
+/**
+ * Sentinel and the licence: whether it runs, why, and until when. Bauta's built-in protections
+ * never depend on this.
+ * @param {any} s
+ */
+function sentinelCard(s) {
+  const [label, tone] = SENTINEL[/** @type {keyof typeof SENTINEL} */ (s.reason)] ?? [
+    s.active ? 'Running' : 'Off',
+    'warn',
+  ];
+  return h(
+    'div',
+    { class: 'card' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Sentinel'),
+      h('span', { class: ['badge', tone], role: 'status' }, label),
+    ),
+    h('p', null, s.message),
+    h(
+      'dl',
+      { class: 'kv' },
+      h('dt', null, 'Protection'),
+      h(
+        'dd',
+        null,
+        s.active ? 'Signature rules, behavioural detection, IP blocks, upload inspection, posture audit' : 'Off',
+      ),
+      h('dt', null, 'Advanced Sentinel'),
+      h('dd', null, s.advanced ? 'Included (rule feed, custom rules)' : 'Not included'),
+      ...(s.stops_at && s.reason !== 'licensed' && s.reason !== 'cloud'
+        ? [h('dt', null, 'Stops on'), h('dd', null, day(s.stops_at))]
+        : []),
+    ),
+    h(
+      'p',
+      { class: 'fine' },
+      'Built in and always on, with or without a licence: rate limits, sign-in lockout, limits per key and user, row level security, API key checks, upload limits and the audit log.',
+    ),
   );
 }
 

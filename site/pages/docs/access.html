@@ -317,7 +317,9 @@
 <tr><td><code>functions:privileged</code></td><td>Deploy or change functions that run with the service key (<code>service_key: true</code>): a new deploy, new code, a rollback, a preview or its promotion. Owners and admins only, since such code can do anything the service key can</td></tr>
 <tr><td><code>functions:secrets</code></td><td>Project secrets for Edge Functions</td></tr>
 <tr><td><code>webhooks:read</code> / <code>webhooks:write</code></td><td>Database webhooks</td></tr>
-<tr><td><code>security:read</code> / <code>security:write</code></td><td>Threat report, events, audit / IP blocks, rules, rule feed</td></tr>
+<tr><td><code>security:read</code> / <code>security:write</code></td><td>Security settings, signing keys, the JWT secret status, diagnostics, deployment gates, the Issues inbox / changing them</td></tr>
+<tr><td><code>sentinel:read</code> / <code>sentinel:write</code></td><td>Sentinel: threat report, events, posture audit, rules, incidents, baselines / IP blocks, rules, exceptions, the rule feed, incidents</td></tr>
+<tr><td><code>opalava:read</code> / <code>opalava:write</code></td><td>OPALAVA: the connection and its security decisions / acting on decisions (connecting stays with owners)</td></tr>
 <tr><td><code>audit:read</code></td><td>The admin audit log: search, saved searches, verify</td></tr>
 <tr><td><code>audit:export</code></td><td>Export the audit log and download its archives (every export is audited)</td></tr>
 <tr><td><code>backups:read</code> / <code>backups:write</code> / <code>backups:restore</code></td><td>View / take, test and delete backups, restore points and drills / restore and recover</td></tr>
@@ -336,11 +338,12 @@
 <tbody>
 <tr><td><code>owner</code>, <code>admin</code></td><td>everything</td></tr>
 <tr><td><code>developer</code></td><td><code>project:read</code>, SQL, data, <code>users:read</code>, storage, functions (with secrets), webhooks, <code>security:read</code>, <code>backups:read</code>, <code>audit:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code>, <code>realtime:broadcast</code></td></tr>
-<tr><td><code>security</code></td><td><code>project:read</code>, security, <code>storage:quarantine</code>, <code>audit:read</code>, <code>audit:export</code>, <code>users:read</code>, <code>backups:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code></td></tr>
-<tr><td><code>read_only</code></td><td>every <code>:read</code> permission</td></tr>
+<tr><td><code>security</code></td><td><code>project:read</code>, security, Sentinel, OPALAVA, <code>storage:quarantine</code>, <code>audit:read</code>, <code>audit:export</code>, <code>users:read</code>, <code>backups:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code></td></tr>
+<tr><td><code>read_only</code></td><td>every <code>:read</code> permission except <code>sentinel:read</code> and <code>opalava:read</code></td></tr>
 <tr><td><code>billing</code></td><td><code>project:read</code>, <code>metrics:read</code></td></tr>
 </tbody>
 </table></div>
+<p><strong>Sentinel and OPALAVA</strong> are for the people who run security: owners, admins and the <code>security</code> role. Developers and read-only members don't see them, in Studio or through the API, and the Issues inbox leaves out Sentinel's audit findings and incidents for them. <code>security:read</code> alone no longer opens Sentinel or OPALAVA: a custom role or token that should keep them needs <code>sentinel:read</code> / <code>opalava:read</code> (and <code>:write</code> to act). Tokens and custom roles made before this change keep <code>security:*</code> but lose Sentinel and OPALAVA until the new permissions are added.</p>
 <h2 id="good-practice">Good practice</h2>
 <ul>
 <li>One token per person and per automation, so revoking one doesn't break the others, and the audit log says who did what.</li>

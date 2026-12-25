@@ -371,6 +371,18 @@ mutation {
 - **Access tokens:** need `data:read`, or `data:write` for mutations.
 - **Not supported:** subscriptions (use Realtime), and functions as fields.
 
+## Semantic search (`/search/v1`)
+
+`POST /search/v1/<index> {query, limit?, min_similarity?}` searches one search index (see [Semantic search](database.md#semantic-search)) with any key; rows are read with the caller's role, so row level security applies as in `/rest/v1`. The answer is `{results: [{key, score, similarity, semantic_rank, text_rank, row}], semantic, min_similarity}`; only rows at or above the close-match threshold count by meaning (rows with the words still count by words); `semantic` is `false`, with a `reason`, when the embedding model could not be reached and only full-text ranking was used. `limit` is 1 to 100 (default 10).
+
+| Admin route (`/admin/v1/embeddings`)                                            |                                                                                                                                        |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/embeddings`                                                      | The service (`configured`, `model`, `dimensions`, `last_error`) and every index with `embedded`, `queued`, `retrying` and `last_error` |
+| `POST /admin/v1/embeddings {name, schema?, table, column, text_search_config?}` | Create an index on a text column of a table with a one-column primary key; queues every row (`sql:write`)                              |
+| `POST /admin/v1/embeddings/:id/reembed`                                         | Queue every row again                                                                                                                  |
+| `POST /admin/v1/embeddings/:id/search {query, limit?}`                          | Try a search as the owner (`data:read`)                                                                                                |
+| `DELETE /admin/v1/embeddings/:id`                                               | Remove the index, its trigger and its vectors; the table is untouched                                                                  |
+
 ## Storage (`/storage/v1`)
 
 | Method & path                                    | Auth     | Description                                                                                                                                                                                                                       |
@@ -561,7 +573,7 @@ Owners and admins only (the service key, an owner or admin member, or a token be
 
 ## OPALAVA connector (`/admin/v1/opalava`)
 
-`security:read` to look, `security:write` to apply and dismiss; connecting, confirming, disconnecting, rotating the key and choosing automatic classes are for owners. See [OPALAVA connector](security.md#opalava-connector).
+`opalava:read` to look, `opalava:write` to apply and dismiss; connecting, confirming, disconnecting, rotating the key and choosing automatic classes are for owners. See [OPALAVA connector](security.md#opalava-connector).
 
 | Method & path                                                   | Description                                                                                                                                 |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |

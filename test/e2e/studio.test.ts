@@ -1041,12 +1041,12 @@ test('command centre: capacity forecasts, the topology map, overview traffic and
 
   await page.locator('.rail a[data-module="overview"]').click();
   const centre = page.locator('.command-centre');
-  // Five zones (M4.C5), with the project's identity and what developers changed.
+  // Five zones (M4.C5), health first, with the project's identity and what developers changed.
   await page.locator('[data-zone="operational-status"]').waitFor();
   assert.deepEqual(await page.$$eval('.zone .zone-title', (hs) => hs.map((x) => x.textContent)), [
-    'Project',
     'Service health',
-    'Infrastructure',
+    'Needs attention',
+    'Project',
     'Developer activity',
     'Operational status',
   ]);
@@ -1302,9 +1302,24 @@ test('navigation: module rail and contextual sidebars, every entry renders, old 
     ),
     1,
   );
-  // The breadcrumb follows the hashchange event, which fires after location.hash changes: wait for it.
-  await page.waitForFunction(() => /Password policies/.test(document.getElementById('crumbs')?.textContent ?? ''));
-  assert.match(await page.locator('#crumbs').innerText(), /Build.*Authentication.*Password policies/s);
+  // The breadcrumb says where you are (area / module); the menu marks the page. The page's name
+  // is in the window title, which follows the hashchange event: wait for it.
+  await page.waitForFunction(() => /^Password policies · /.test(document.title));
+  assert.equal((await page.locator('#crumbs').innerText()).replace(/\s+/g, ' ').trim(), 'Build / Authentication');
+  await page.locator('#context a.ctx-link.active', { hasText: 'Password policies' }).waitFor();
+  assert.equal(await page.locator('.rail a.active').getAttribute('data-module'), 'auth');
+  // Moving between the pages of Security keeps the module and marks each page in turn.
+  for (const [hash, label] of [
+    ['security', 'Overview'],
+    ['security/~rules', 'Rules'],
+    ['security/~incidents', 'Incidents'],
+  ]) {
+    await go(hash);
+    await page.locator('#context a.ctx-link.active', { hasText: label }).waitFor();
+    assert.equal(await page.locator('.rail a.active').getAttribute('data-module'), 'security');
+    assert.equal((await page.locator('#crumbs').innerText()).replace(/\s+/g, ' ').trim(), 'Platform / Security');
+  }
+  await go('auth');
   // Each module's header names what it manages, from the database's own counts.
   // (A reload, so the figures are fetched now and not up to 15 seconds ago.)
   await page.reload();
@@ -1724,7 +1739,8 @@ test('settings: auth sign-up switch, password rules, test email, providers and p
   await fillDialog({ 'Send to': 'ops@example.com' }, 'Send');
   await page.locator('.toast', { hasText: /test email|server log/i }).waitFor();
 
-  // Providers are listed with whether they are on; the secret is sealed when stored.
+  // Providers are listed with whether they are on (folded into one group); the secret is sealed when stored.
+  await page.locator('.settings-providers summary').click();
   await page.locator('.settings-nav-item', { hasText: 'GitHub' }).click();
   await page.getByRole('heading', { name: 'GitHub' }).waitFor();
   await page.locator('[data-setting="AUTH_GITHUB_CLIENT_ID"] input').fill('gh-client');
@@ -1850,6 +1866,11 @@ test('assistant setup, MCP setup, branches, vault and queues', async () => {
   await page.locator('td a:has-text("e2e_jobs")').click();
   await page.waitForSelector('h2:has-text("e2e_jobs: waiting messages")');
   await page.waitForSelector('td code.json:has-text("job")');
+
+  // Semantic search (M6.16): with no model set up, the tab says so and still offers an index.
+  await go('database/~search');
+  await page.waitForSelector('text=No embedding model is set up');
+  await page.waitForSelector('button:has-text("New search index")');
 
   // Branches moved to their own page; the old tab sends you there.
   await go('database/~branches');

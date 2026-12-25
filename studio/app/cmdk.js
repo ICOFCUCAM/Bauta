@@ -6,7 +6,7 @@
 import { api } from './api.js';
 import { h, icon, replace } from './dom.js';
 import { canSee, signOut, toggleTheme, visibleModules } from './main.js';
-import { matches, shortcutLabel } from './shortcuts.js';
+import { GO_TO, matches, shortcutLabel } from './shortcuts.js';
 
 /** @typedef {{ group: string; label: string; hint?: string; icon: Parameters<typeof icon>[0]; run: () => void }} Entry */
 
@@ -79,7 +79,7 @@ async function entries() {
   ];
   for (const [label, hash, perm] of NEW)
     if (canSee(perm)) out.push({ group: 'Actions', label, icon: 'plus', run: go(hash) });
-  if (canSee('security:read'))
+  if (canSee('sentinel:read'))
     out.push({
       group: 'Actions',
       label: 'Review security events',
@@ -96,7 +96,7 @@ async function entries() {
     ['Suggest indexes for slow queries', '#/advisors/~indexes', 'index', 'metrics:read', 'Index advisor'],
     ['Forecast capacity', '#/capacity', 'gauge', 'metrics:read', 'Days left before limits'],
     ['See how the installation fits together', '#/topology', 'topology', 'metrics:read', 'Topology'],
-    ['Unusual activity by credential', '#/baselines', 'gauge', 'security:read', 'Behavioural baselines'],
+    ['Unusual activity by credential', '#/baselines', 'gauge', 'sentinel:read', 'Behavioural baselines'],
     ['Ask for approval or break glass', '#/privileged', 'key', 'project:read', 'Privileged access'],
     ['Manage custom roles', '#/access', 'lock', 'access:manage', 'Access'],
     ['Run a workflow', '#/workflows', 'refresh', 'functions:read', 'Workflows'],
@@ -245,7 +245,11 @@ export async function openPalette() {
   input.focus();
 }
 
-/** Ctrl/⌘ K anywhere in Studio. */
+let goPending = false;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let goTimer;
+
+/** Ctrl/⌘ K anywhere in Studio, and the other global shortcuts. */
 export function installPalette() {
   document.addEventListener('keydown', (e) => {
     // Not while typing: a shortcut without Ctrl/⌘ (like ?) would eat the key.
@@ -260,6 +264,19 @@ export function installPalette() {
     } else if (!typing && !document.querySelector('dialog[open]') && matches('shortcuts', e)) {
       e.preventDefault();
       location.hash = '#/account/~shortcuts';
+    } else if (!typing && !document.querySelector('dialog[open]') && goPending) {
+      // The letter after the go-to key: a workspace, or nothing (the sequence ends either way).
+      goPending = false;
+      const to = GO_TO.find(([k]) => k === e.key.toLowerCase());
+      if (to && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        location.hash = to[2];
+      }
+    } else if (!typing && !document.querySelector('dialog[open]') && matches('goto', e)) {
+      e.preventDefault();
+      goPending = true;
+      clearTimeout(goTimer);
+      goTimer = setTimeout(() => (goPending = false), 1500);
     }
   });
 }

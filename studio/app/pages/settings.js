@@ -6,7 +6,7 @@
  * environment; "Reset" returns a setting to its environment value.
  */
 import { api } from '../api.js';
-import { formDialog, h, pageHeader, toast, when } from '../dom.js';
+import { formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { authTabs } from './auth-security.js';
 import { databaseCards, generalCards, teamCards } from './project-general.js';
@@ -101,21 +101,85 @@ function settingsView(data, base) {
   const enabled = (/** @type {Section} */ s) =>
     s.settings.find((x) => x.key.endsWith('_ENABLED'))?.value === true &&
     s.settings.some((x) => x.key.endsWith('_CLIENT_ID') && x.value);
-  if (sections.length === 1) return h('div', { class: 'settings-single' }, sectionForm(current, data.editable));
+  const envBtn = envNamesToggle();
+  if (sections.length === 1)
+    return h(
+      'div',
+      { class: ['settings-single', showEnv() && 'show-env'] },
+      h('div', { class: 'settings-bar' }, envBtn),
+      sectionForm(current, data.editable),
+    );
+  const onCount = providers.filter(enabled).length;
+  const inProviders = providers.includes(current);
   return h(
     'div',
-    { class: 'settings-layout' },
+    { class: ['settings-layout', showEnv() && 'show-env'] },
     h(
-      'nav',
-      { class: 'settings-nav', 'aria-label': 'Sections' },
-      others.map((s) => link(s)),
-      providers.length ? h('p', { class: 'settings-nav-head' }, 'Sign-in providers') : null,
-      providers.map((s) =>
-        link(s, h('span', { class: ['badge', enabled(s) ? 'good' : ''] }, enabled(s) ? 'On' : 'Off')),
+      'div',
+      { class: 'settings-bar' },
+      h(
+        'nav',
+        { class: 'settings-nav', 'aria-label': 'Sections' },
+        others.map((s) => link(s)),
+        providers.length
+          ? h(
+              'details',
+              { class: 'settings-providers', open: inProviders || null },
+              h(
+                'summary',
+                { class: ['settings-nav-item', inProviders && 'active'] },
+                h('span', null, 'Sign-in providers'),
+                h('span', { class: ['badge', onCount ? 'good' : ''] }, `${onCount} on`),
+              ),
+              h(
+                'div',
+                { class: 'settings-providers-list' },
+                providers.map((s) =>
+                  link(s, h('span', { class: ['badge', enabled(s) ? 'good' : ''] }, enabled(s) ? 'On' : 'Off')),
+                ),
+              ),
+            )
+          : null,
       ),
+      envBtn,
     ),
     sectionForm(current, data.editable),
   );
+}
+
+const ENV_NAMES = 'bauta.studio.envNames';
+const showEnv = () => {
+  try {
+    return localStorage.getItem(ENV_NAMES) === '1';
+  } catch {
+    return false;
+  }
+};
+
+/** Settings show plain names; the environment variable behind each one is a click away. */
+function envNamesToggle() {
+  const btn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'ghost small env-toggle',
+      'aria-pressed': String(showEnv()),
+      title: 'Show the environment variable behind each setting',
+      onclick: () => {
+        const on = !showEnv();
+        try {
+          localStorage.setItem(ENV_NAMES, on ? '1' : '0');
+        } catch {
+          /* private mode */
+        }
+        btn.setAttribute('aria-pressed', String(on));
+        btn.closest('.settings-layout, .settings-single')?.classList.toggle('show-env', on);
+      },
+    },
+    icon('code'),
+    'Variable names',
+  );
+  return btn;
 }
 
 /** @param {Section} section @param {boolean} editable */

@@ -142,6 +142,7 @@ export const AREAS = [
               { label: 'Read replicas', href: '#/database/~replicas' },
               { label: 'Failover', href: '#/database/~failover' },
               { label: 'Queues', href: '#/database/~queues' },
+              { label: 'Semantic search', href: '#/database/~search' },
               { label: 'Cron', href: '#/database/~cron' },
               { label: 'Vault', href: '#/database/~vault' },
             ],
@@ -544,7 +545,8 @@ export const AREAS = [
         id: 'security',
         label: 'Security',
         icon: 'shield',
-        perm: 'security:read',
+        // Sentinel and OPALAVA: owners, admins and the security role only (checked on the server too).
+        perm: 'sentinel:read',
         href: '#/security',
         description: 'Sentinel: firewall, rate limits, threats and decisions.',
         match: ['security', 'baselines', 'decisions', 'opalava', 'privileged'],
@@ -562,8 +564,8 @@ export const AREAS = [
           {
             label: 'Decisions',
             items: [
-              { label: 'Security decisions', href: '#/decisions', nav: 'decisions' },
-              { label: 'OPALAVA', href: '#/opalava', nav: 'opalava' },
+              { label: 'Security decisions', href: '#/decisions', nav: 'decisions', perm: 'opalava:read' },
+              { label: 'OPALAVA', href: '#/opalava', nav: 'opalava', perm: 'opalava:read' },
             ],
           },
           {

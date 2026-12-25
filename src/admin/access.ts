@@ -30,6 +30,10 @@ export const PERMISSIONS = [
   'webhooks:write',
   'security:read',
   'security:write',
+  'sentinel:read',
+  'sentinel:write',
+  'opalava:read',
+  'opalava:write',
   'audit:read',
   'audit:export',
   'backups:read',
@@ -64,8 +68,12 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'functions:privileged': 'Deploy or change Edge Functions that run with the service key (full access to the project)',
   'webhooks:read': 'View webhooks and deliveries',
   'webhooks:write': 'Create, change and delete webhooks',
-  'security:read': 'Threat report, security events, posture audit',
-  'security:write': 'Block IPs, manage rules and the rule feed',
+  'security:read': 'Security settings: sign-in security, signing keys, the JWT secret status, diagnostics, gates',
+  'security:write': 'Change security settings, signing keys and the JWT secret',
+  'sentinel:read': 'Sentinel: threat report, security events, posture audit, rules and incidents',
+  'sentinel:write': 'Sentinel: block IPs, manage rules, exceptions, the rule feed and incidents',
+  'opalava:read': 'OPALAVA: the connection and its security decisions',
+  'opalava:write': 'OPALAVA: act on security decisions (connecting stays with owners)',
   'audit:read': 'Read the admin audit log',
   'audit:export': 'Export the audit log and download its archives (every export is audited)',
   'backups:read': 'View backups and point-in-time recovery',
@@ -137,12 +145,28 @@ export const PERMISSION_GROUPS: { id: string; label: string; description: string
     id: 'account',
     label: 'Account and organization',
     description: 'Members and tokens, security, the audit log and the licence',
-    permissions: ['access:manage', 'security:read', 'security:write', 'audit:read', 'audit:export', 'licence:manage'],
+    permissions: [
+      'access:manage',
+      'security:read',
+      'security:write',
+      'sentinel:read',
+      'sentinel:write',
+      'opalava:read',
+      'opalava:write',
+      'audit:read',
+      'audit:export',
+      'licence:manage',
+    ],
   },
 ];
 
 const all = [...PERMISSIONS];
-const reads = all.filter((p) => p.endsWith(':read'));
+/**
+ * Sentinel and OPALAVA are for the people who run security (owner decision, December 2026):
+ * owners, admins and the security role. Read-only members see everything else.
+ */
+const SECURITY_CONSOLES: Permission[] = ['sentinel:read', 'sentinel:write', 'opalava:read', 'opalava:write'];
+const reads = all.filter((p) => p.endsWith(':read') && !SECURITY_CONSOLES.includes(p));
 export const ROLES = {
   owner: all,
   admin: all,
@@ -172,6 +196,7 @@ export const ROLES = {
     'project:read',
     'security:read',
     'security:write',
+    ...SECURITY_CONSOLES,
     'storage:quarantine',
     'audit:read',
     'audit:export',
@@ -375,7 +400,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // The OPALAVA connector: security staff look and act on decisions; owners (checked by the
   // handlers) connect, confirm fingerprints, disconnect and choose what applies automatically.
   if (route === '/admin/v1/opalava' || route.startsWith('/admin/v1/opalava/'))
-    return rw('security:read', 'security:write');
+    return rw('opalava:read', 'opalava:write');
   // Archived audit entries leave the server like an export.
   if (route === '/admin/v1/retention/archives/:id/download') return 'audit:export';
   // Compliance evidence packs: owners and admins only (checked by the handlers); they describe the
@@ -407,6 +432,10 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/admin/v1/auth/email-templates'))
     return route.endsWith('/preview') ? 'users:read' : rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/queues')) return rw('data:read', 'data:write');
+  // Search indexes (M6.16): creating one adds a trigger to a table (a schema change); trying a search
+  // reads rows as the owner.
+  if (route === '/admin/v1/embeddings/:id/search') return 'data:read';
+  if (route.startsWith('/admin/v1/embeddings')) return rw('project:read', 'sql:write');
   // Workflows (phase E3) run functions and send messages; SQL steps also need sql:write (checked there).
   if (route.startsWith('/admin/v1/workflows')) return rw('functions:read', 'functions:write');
   // The advisor shows query text (slow queries, long transactions), like the performance dashboards.
@@ -481,6 +510,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/rest/v1/_reload') return 'data:write';
   if (route.startsWith('/rest/v1/rpc/')) return 'data:write';
   if (route.startsWith('/rest/v1/')) return rw('data:read', 'data:write');
+  // Semantic search reads rows with the caller's role, like a REST select.
+  if (route === '/search/v1/:name') return 'data:read';
 
   if (route.startsWith('/storage/v1/object/public/') || route.startsWith('/storage/v1/render/image/public/'))
     return 'open';
@@ -513,8 +544,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Writing or checking an audit anchor (M2.9) acts outside the database: a security change.
   if (route.startsWith('/sentinel/v1/audit-log/anchors')) return rw('audit:read', 'security:write');
   if (route.startsWith('/sentinel/v1/audit-log')) return 'audit:read';
-  if (route === '/sentinel/v1/test') return 'security:read'; // the firewall tester changes nothing
-  if (route.startsWith('/sentinel/v1/')) return rw('security:read', 'security:write');
+  if (route === '/sentinel/v1/test') return 'sentinel:read'; // the firewall tester changes nothing
+  if (route.startsWith('/sentinel/v1/')) return rw('sentinel:read', 'sentinel:write');
   if (route.startsWith('/webhooks/v1/')) return rw('webhooks:read', 'webhooks:write');
   if (route === '/metrics') return 'metrics:read';
   // Observability (design 07).

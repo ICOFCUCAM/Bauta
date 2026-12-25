@@ -2852,6 +2852,81 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 404, 409) },
         }),
       },
+      '/admin/v1/embeddings': {
+        get: op('Semantic search', 'The embedding service and every search index, with counts', SERVICE, {
+          responses: { 200: ok('Service and indexes') },
+        }),
+        post: op('Semantic search', 'Create a search index on a text column; queues every row', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'table', 'column'],
+            properties: {
+              name: { type: 'string' },
+              schema: { type: 'string' },
+              table: { type: 'string' },
+              column: { type: 'string' },
+              text_search_config: { type: 'string' },
+              min_similarity: { type: 'number', minimum: 0, maximum: 1 },
+            },
+          }),
+          responses: { 201: ok('The index'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/embeddings/{id}': {
+        patch: op('Semantic search', 'Change the close-match threshold', SERVICE, {
+          parameters: [path('id', 'The index id')],
+          requestBody: body({
+            type: 'object',
+            properties: { min_similarity: { type: 'number', minimum: 0, maximum: 1 } },
+          }),
+          responses: { 200: ok('The threshold'), ...errors(400, 404) },
+        }),
+        delete: op('Semantic search', 'Delete a search index, its vectors and its indexes', SERVICE, {
+          parameters: [path('id', 'The index id')],
+          responses: { 204: { description: 'Deleted' }, ...errors(404) },
+        }),
+      },
+      '/admin/v1/embeddings/{id}/reembed': {
+        post: op('Semantic search', 'Queue every row to be embedded again', SERVICE, {
+          parameters: [path('id', 'The index id')],
+          responses: { 200: ok('Rows queued'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/embeddings/{id}/search': {
+        post: op('Semantic search', 'Try a search as the project owner', SERVICE, {
+          parameters: [path('id', 'The index id')],
+          requestBody: body({
+            type: 'object',
+            required: ['query'],
+            properties: {
+              query: { type: 'string' },
+              limit: { type: 'integer' },
+              min_similarity: { type: 'number', minimum: 0, maximum: 1 },
+            },
+          }),
+          responses: { 200: ok('Results, ranked by meaning and by words'), ...errors(400, 404) },
+        }),
+      },
+      '/search/v1/{name}': {
+        post: op(
+          'Semantic search',
+          "Hybrid search over an index, with the caller's role (row level security applies)",
+          KEY,
+          {
+            parameters: [path('name', 'The index name')],
+            requestBody: body({
+              type: 'object',
+              required: ['query'],
+              properties: {
+                query: { type: 'string' },
+                limit: { type: 'integer' },
+                min_similarity: { type: 'number', minimum: 0, maximum: 1 },
+              },
+            }),
+            responses: { 200: ok('Results, ranked by meaning and by words'), ...errors(400, 403, 404) },
+          },
+        ),
+      },
       '/storage/v1/vector/DeleteVectors': {
         post: op('Vector buckets', 'Delete vectors by key', SERVICE, {
           requestBody: body({ type: 'object' }, false),

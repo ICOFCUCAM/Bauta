@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Security model · Bauta docs</title>
-    <meta name="description" content="" />
+    <meta name="description" content="On a self-hosted installation Sentinel runs only with an active licence; the rate limits, sign-in lockout and other built-in protections below always run.…" />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
     <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -205,6 +205,9 @@
 </tbody>
 </table></div>
 <h2 id="sentinel-detection-layers">Sentinel detection layers</h2>
+<p>On a self-hosted installation Sentinel runs only with an active licence; the rate limits, sign-in
+lockout and other built-in protections below always run. See
+<a href="/docs/licence#sentinel-and-the-licence">Sentinel and the licence</a>.</p>
 <p><img src="/site/art/diagram-sentinel.svg" alt="Sentinel in the request path" loading="lazy" decoding="async" /></p>
 <ol>
 <li><p><strong>Signatures.</strong> <code>rules/core.json</code> holds 51 rules across SQL injection (UNION, stacked, time-based, boolean and error-based blind, PostgreSQL catalog probing and file or program primitives), XSS (script tags, any event-handler attribute, <code>javascript:</code> and <code>data:text/html</code> URLs), path traversal, local and remote file inclusion, command injection and Shellshock, SSRF, JNDI/Log4Shell, SSTI, PHP, Java, .NET and Node deserialization, XXE and XInclude, prototype pollution, NoSQL operators, LDAP and XPath injection, server-side includes, CRLF and header injection, request smuggling markers, session fixation, protocol violations (null bytes, overlong UTF-8 and <code>%u</code> encoding), scanner user-agents, vulnerable-software probes and JWT forgery. The patterns are Bauta's own, written for the attack classes the OWASP Core Rule Set covers; no CRS rule text is copied. Before matching, inputs are normalized against evasion tricks: up to three layers of URL encoding, HTML and <code>\u</code> escapes, full-width Unicode (NFKC), null bytes and SQL inline comments. Null bytes are removed for every rule (so <code>UN%00ION</code> still reads as <code>UNION</code>) except those whose pattern looks for one (<code>\x00</code>). Each match adds its severity to the request's score. A score of <code>SENTINEL_BLOCK_SCORE</code> (default 5) or more is rejected with 403; lower scores are logged.</p>

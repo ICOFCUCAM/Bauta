@@ -302,7 +302,7 @@ Studio → **Advisors** (`GET /admin/v1/advisors?type=security|performance|healt
 
 **Rules.** Advisors → **Rules** (`GET /admin/v1/advisors/rules`, `PUT /admin/v1/advisors/rules/{kind} {enabled, level}`) lists every check. Turn off one that doesn't apply to your project, or change its level; its open findings leave the list at once. Some rules give each finding its own level from what was found (a table's size, how far over a budget, production or not): unindexed foreign keys, sequential scans, dead rows, slow routes, the connection budget and SSL not enforced. Their default is **By finding**, and choosing a fixed level, even the usual one, applies it to every finding. Changing rules needs `security:write`.
 
-**Issues.** Operate → **Issues** (`GET /admin/v1/issues`, `security:read`) brings together everything that needs attention: advisor errors and warnings, firing alerts, Sentinel audit findings (critical to medium) and open security incidents, each linking to where it is handled, plus what was resolved in the last week. Every issue has a category, filtered with `?category=security|performance|health`, and a page of its own (`GET /admin/v1/issues/{id}`, also after it was resolved) with its history: when it was first and last seen and how many times, every time an alert's rule fired, the security audits that reported a finding, and an incident's timeline.
+**Issues.** Operate → **Issues** (`GET /admin/v1/issues`, `security:read`) brings together everything that needs attention: advisor errors and warnings, firing alerts, Sentinel audit findings (critical to medium) and open security incidents (these two only for people with `sentinel:read`), each linking to where it is handled, plus what was resolved in the last week. Every issue has a category, filtered with `?category=security|performance|health`, and a page of its own (`GET /admin/v1/issues/{id}`, also after it was resolved) with its history: when it was first and last seen and how many times, every time an alert's rule fired, the security audits that reported a finding, and an incident's timeline.
 
 **The autopilot** runs the advisor every `ADVISOR_INTERVAL_MINUTES` (60 by default) on one server, and remembers what it found:
 
@@ -432,6 +432,56 @@ A consumer that fails doesn't delete its message, so the message comes back when
 - **Checked every minute,** on one server. A message a reader holds now (its visibility timeout hasn't run out) stays where it is. Each one is moved and deleted from its queue in one transaction.
 - **What arrives in the dead-letter queue** is `{"message": …, "queue": …, "msg_id": …, "read_ct": …, "enqueued_at": …, "error": …, "failed_at": …}`: the same shape a failed [workflow](functions.md#workflows) run leaves in its trigger's dead-letter queue.
 - **Depth and age.** Every minute, each queue's length, its oldest message's age and how many messages moved to dead letters are sampled and kept 14 days: `GET /admin/v1/queues/<name>/samples?hours=24`. `GET /admin/v1/queues` shows each queue's dead-letter setting.
+
+## Semantic search
+
+A **search index** keeps an embedding (a vector of meaning) for every row of one text column, so
+you can search by meaning as well as by words. Studio: **Database → Semantic search**; API:
+[`/search/v1`](api.md#semantic-search-searchv1).
+
+**The model** runs on your own server: Hugging Face Text Embeddings Inference with
+`intfloat/multilingual-e5-small` (384 dimensions, Norwegian, English and about 100 other
+languages, about 1 GB of memory, CPU only). `bauta deploy init --embeddings` adds it as the
+`embeddings` service and sets `EMBEDDINGS_URL`; it downloads the model (about 470 MB) from
+huggingface.co on its first start. Nothing is sent to an outside service.
+
+**How rows are kept up to date.** Creating an index adds a trigger to the table and queues every
+row. The trigger queues a row in the same transaction when it is inserted, when its text column
+changes, or when its key changes; a delete removes its vector at once. The trigger never calls the
+model, so inserts, updates and deletes work the same whether the model is running or not. A worker
+takes queued rows in batches under a two-minute lease (a crashed worker's rows are taken again);
+when the model fails, each row waits 5 seconds, then 10, 20 … up to 10 minutes, and is never
+dropped. A row that changes while it is being embedded is embedded again with its new text. Rows
+with no text get no vector. The table itself is never altered: vectors live in `bauta.embeddings`.
+
+**How search ranks.** A search runs two rankings over the rows the caller may read (row level
+security applies): vector similarity (cosine) to the query, and PostgreSQL full-text rank with the
+index's text search configuration (`simple` by default; `norwegian` or `english` add stemming).
+The two are merged with Reciprocal Rank Fusion: each row scores 1 / (60 + rank) in each list it
+appears in. e5 models are given `query: ` before the search text and `passage: ` before each row,
+as they were trained. When the model cannot be reached, search still answers with full-text
+ranking alone and says so (`semantic: false`).
+
+**Only close matches.** A row counts as a match by meaning only when its similarity to the
+search (cosine, 0 to 1) is at least the index's close-match threshold; rows that contain the
+search words still count by words. Each result shows its `similarity`. A new index starts at
+`EMBEDDINGS_MIN_SIMILARITY` (0.8, a starting point for multilingual-e5-small, whose scores sit
+high: unrelated texts often score 0.7 to 0.8). Try a few searches in Studio, look at the
+similarity of good and poor matches, and set the threshold between them (**Change threshold**,
+or `min_similarity` per request).
+
+**Any primary key.** A key of one column is stored as its value; a key of several columns as a
+JSON array of the values (for example `["no", 2]`). Rows are always looked up through the primary
+key's own index.
+
+**Large tables.** Creating an index also builds, in the background and without blocking writes, a
+GIN index on the column's full-text expression (named `bauta_fts_…`, in the table's schema;
+deleting the search index drops it), so word matching reads only matching rows. When the pgvector
+extension is installed, an HNSW index (`bauta.embeddings_hnsw_…`) makes ranking by meaning an
+approximate nearest-neighbour search instead of a comparison with every row; without pgvector it is
+exact and reads every vector of the index, which is fine up to a few hundred thousand rows. Studio
+shows which one an index uses. Changing the model or its dimensions needs the index to be created
+again.
 
 ## Connection pooler
 

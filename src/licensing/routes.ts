@@ -6,7 +6,8 @@ import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { VERSION } from '../version.js';
 import { LicenceError } from './format.js';
-import type { LicenceService } from './service.js';
+import type { LicenceReport, LicenceService } from './service.js';
+import type { SentinelLicence } from './sentinel.js';
 import { UpdateChecker } from './updates.js';
 
 /**
@@ -54,7 +55,14 @@ export function licenceRoutes(
   ctx: Ctx,
   licences: LicenceService,
   updates = new UpdateChecker(ctx.cfg.updateCheckUrl, process.env.BAUTA_RELEASE || VERSION),
+  sentinel?: SentinelLicence,
 ) {
+  /** The licence report with whether Sentinel may run (and why). */
+  const withSentinel = async (report: LicenceReport, refresh = false) => {
+    if (!sentinel) return report;
+    const s = refresh ? await sentinel.refresh() : sentinel.current;
+    return { ...report, sentinel: s };
+  };
   const actorOf = (c: Record<string, unknown>) => String(c.actor ?? c.sub ?? c.role);
   const fail = (e: unknown): never => {
     if (e instanceof LicenceError) {
@@ -65,7 +73,7 @@ export function licenceRoutes(
 
   app.get('/admin/v1/licence', async (req) => {
     await requireService(ctx, req);
-    return licences.report();
+    return withSentinel(await licences.report());
   });
 
   const readDoc = async (file: string) => {
@@ -109,7 +117,8 @@ export function licenceRoutes(
       plan: report.licence?.plan,
       expires_at: report.licence?.expires_at,
     });
-    return report;
+    // Sentinel follows at once on this server; the others within a minute.
+    return withSentinel(report, true);
   });
 
   app.delete('/admin/v1/licence', async (req) => {
@@ -117,7 +126,7 @@ export function licenceRoutes(
     const before = await licences.report();
     const report = await licences.deactivate(actorOf(claims)).catch(fail);
     await audit(ctx, req, claims, 'licence.deactivate', before.licence?.id ?? null, {});
-    return report;
+    return withSentinel(report, true);
   });
 
   app.get('/admin/v1/licence/events', async (req) => {

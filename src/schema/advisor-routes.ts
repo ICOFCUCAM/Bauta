@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { SERVICE_KEY_ACTOR } from '../admin/access.js';
 import { ApiError } from '../rest/query.js';
 import type { Advisor } from './advisor.js';
 import { DB_UNREACHABLE } from './health-lints.js';
@@ -136,7 +137,7 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
     await requireService(ctx, req);
     type Issue = {
       id: string;
-      source: 'advisor' | 'alert' | 'sentinel_audit' | 'sentinel_incident';
+      source: 'advisor' | 'alert' | 'sentinel_audit' | 'sentinel_incident' | 'licence';
       /** Which kind of problem (gap batch 9): the advisor's type; alerts are health; Sentinel is security. */
       category: AdvisorType;
       severity: 'critical' | 'high' | 'medium' | 'low';
@@ -259,13 +260,39 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
         resolved_at: i.status === 'resolved' ? i.resolved_at : null,
         link: `#/security/~incidents/${i.id}`,
       });
+    // Sentinel and the licence (administrator notification): off without a licence, running on the
+    // upgrade bridge or in the licence's grace period, or a licence about to expire.
+    const sl = ctx.sentinelLicence?.current;
+    if (sl && ctx.cfg.sentinel.enabled && (!sl.active || sl.reason === 'transition' || sl.stops_at)) {
+      const daysLeft = sl.stops_at ? Math.ceil((Date.parse(sl.stops_at) - Date.now()) / 86_400_000) : null;
+      const soon = daysLeft !== null && daysLeft <= 30;
+      if (!sl.active || sl.reason === 'transition' || soon)
+        issues.push({
+          id: `licence:sentinel_${sl.reason}`,
+          source: 'licence',
+          category: 'security',
+          severity: !sl.active ? 'high' : soon && daysLeft! <= 7 ? 'high' : 'medium',
+          title: !sl.active
+            ? 'Sentinel is off: no active licence'
+            : `Sentinel stops in ${daysLeft} day${daysLeft === 1 ? '' : 's'} without a licence`,
+          detail: sl.message,
+          fix: 'Activate or renew the licence in Settings → Licence.',
+          since: null,
+          resolved_at: null,
+          link: '#/licence',
+        });
+    }
     const rank = { critical: 0, high: 1, medium: 2, low: 3 };
-    const sorted = issues.sort(
-      (a, b) =>
-        Number(Boolean(a.resolved_at)) - Number(Boolean(b.resolved_at)) ||
-        rank[a.severity] - rank[b.severity] ||
-        String(a.title).localeCompare(String(b.title)),
-    );
+    // Sentinel's audit and incidents are for people with Sentinel access (owner, admin, security).
+    const seesSentinel = (req.adminActor ?? SERVICE_KEY_ACTOR).permissions.has('sentinel:read');
+    const sorted = issues
+      .filter((i) => seesSentinel || !i.source.startsWith('sentinel_'))
+      .sort(
+        (a, b) =>
+          Number(Boolean(a.resolved_at)) - Number(Boolean(b.resolved_at)) ||
+          rank[a.severity] - rank[b.severity] ||
+          String(a.title).localeCompare(String(b.title)),
+      );
     const want = String((req.query as { category?: string }).category ?? '');
     if (want && !TYPES.includes(want as AdvisorType))
       throw new ApiError(400, 'category must be security, performance or health');
@@ -303,6 +330,8 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
     if (sep < 1 || !ref) throw new ApiError(404, 'No such issue', 'not_found');
     type Event = { at: Date | string; event: string; detail?: string | null };
     const notFound = () => new ApiError(404, 'No such issue', 'not_found');
+    if (source.startsWith('sentinel_') && !(req.adminActor ?? SERVICE_KEY_ACTOR).permissions.has('sentinel:read'))
+      throw notFound();
 
     if (source === 'advisor') {
       const [f] = await q(`SELECT * FROM bauta.advisor_findings WHERE key = $1`, [ref]);

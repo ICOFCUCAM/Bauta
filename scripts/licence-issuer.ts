@@ -8,7 +8,7 @@
  *       --plan <developer|professional|business|enterprise> --installation <id> [--installation <id>…]
  *       [--months 12 | --expires 2027-12-31] [--starts 2026-12-01] [--grace-days 30]
  *       [--production-installations N] [--projects N|unlimited] [--members N|unlimited]
- *       [--feature name…] [--edition self-hosted|enterprise] [--out licence.txt]
+ *       [--feature name…] [--edition self-hosted|enterprise|cloud] [--out licence.txt]
  *   npx tsx scripts/licence-issuer.ts inspect <licence file>
  */
 import { randomBytes } from 'node:crypto';
@@ -89,7 +89,12 @@ if (cmd === 'keygen') {
     id: `lic_${randomBytes(9).toString('base64url')}`,
     licensee: one('licensee') ?? die('--licensee <name>'),
     plan,
-    edition: one('edition') ?? (plan === 'enterprise' ? 'enterprise' : 'self-hosted'),
+    // cloud: the Bautabase cloud's own installations (full Sentinel, whatever features are listed).
+    edition: (() => {
+      const e = one('edition') ?? (plan === 'enterprise' ? 'enterprise' : 'self-hosted');
+      if (!['self-hosted', 'enterprise', 'cloud'].includes(e)) die('--edition self-hosted|enterprise|cloud');
+      return e;
+    })(),
     installations:
       o.installation ??
       die('--installation <installation id> (from `node dist/index.js licence installation-id` or Studio)'),

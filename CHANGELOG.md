@@ -6,6 +6,63 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Sentinel and OPALAVA for security staff only
+
+- Sentinel and OPALAVA have their own permissions: `sentinel:read` / `sentinel:write` and `opalava:read` / `opalava:write`. Owners, admins and the `security` role have them; developers, read-only and billing members don't. Before, every role with `security:read` (including developers and read-only members) could view both.
+- Studio hides Sentinel's pages, Security decisions and OPALAVA without them (Privileged access stays under Security for everyone who had it). The server leaves Sentinel's figures out of the Overview (`security: null`), the Sentinel and OPALAVA parts out of the topology map, and Sentinel's audit findings and incidents out of the Issues inbox.
+- `security:read` / `security:write` still cover security settings, signing keys, diagnostics and deployment gates. Access tokens and custom roles that should keep Sentinel or OPALAVA need the new permissions added.
+
+### Sentinel needs a licence on self-hosted installations
+
+- Sentinel (signature rules, behavioural detection, IP blocks, upload inspection and virus scanning, the posture audit and its workspace) runs on a self-hosted installation only while a licence is active, expiring or in its grace period. The check is on the server: the Sentinel API answers `403 sentinel_unlicensed` without one.
+- Bauta's built-in protections never depend on a licence: rate limits per address and on sign-in, account lockout, limits per key and user, row level security, API key checks, upload limits, the SSRF guard and the audit log.
+- Advanced Sentinel (`advanced_sentinel`) adds the signed rule feed and custom rules. Licences of the new cloud edition get full Sentinel.
+- An installation upgraded from an earlier version keeps Sentinel for 30 days after the upgrade; new installations have no such period.
+- Administrators are told in the issues inbox, the release gates and the server log; every change is recorded in the licence history. Studio shows the reason and the built-in protections in place of the Sentinel pages, and Settings → Licence shows Sentinel's status.
+
+### Platform depth (master mandate, phase M6)
+
+Seventeen platform items (`docs/roadmap/MASTER-MANDATE.md`, M6). New settings are off or keep today's behaviour unless set; one storage behaviour changes on purpose and is marked below.
+
+- **API impact of schema changes** (M6.1): schema previews, `POST /admin/v1/database/diff`, branch diffs and the migrations dry run report what a change does to REST, GraphQL and RPC clients: breaking (something removed, a value newly required, a changed JSON shape or function signature), types only, or additions. `bauta migration validate` fails on a breaking change unless `--allow-breaking` is given, so CI can gate on it.
+- **Deprecation headers** (M6.1): a table, view or function whose comment holds `@deprecated <date> [sunset=<date>] [link=<url>]` answers with `Deprecation`, `Sunset` and `Link` headers (readable by browsers) and is marked deprecated in the OpenAPI document.
+- **Index advisor never builds from a GET** (M6.2): with hypopg it measures with hypothetical indexes; without it, a GET suggests without measuring and `POST {"measure": true}` measures with trial indexes, which Studio explains lock writes while they build.
+- **Resource limits and pinned images** (M6.3): every generated stack (`deploy init`, `add-project`, `add-standby`, `add-app-server`) sets memory, CPU and process limits, each overridable in `.env`. `bauta deploy pin` writes the digests of the PostgreSQL, Caddy and ClamAV images the server has into `.env`, so Compose runs exactly those builds. The root `docker-compose.yml` takes `POSTGRES_IMAGE` and still defaults to PostgreSQL 16, because changing the default would stop an existing 16 data volume.
+- **Upgrading several servers** (M6.4): `bauta upgrade --to X --all-servers` upgrades this server, then each app server over SSH in turn, with a preflight first; a failure puts that server back on its version and stops. New CI job: two projects behind one Caddy that can't reach each other's database, a standby that follows its primary, and `remove-project` with its final dump. The deploy contracts are documented for deployment tools.
+- **More reads on replicas** (M6.5): RPC calls with GET and GraphQL queries go to a healthy read replica, with the primary as fallback; GraphQL to-many relations over a one-column foreign key are fetched in one query per relation instead of one per parent row.
+- **Typed schema changes and role-aware plans** (M6.6): `POST /admin/v1/database/ddl` takes operations (create, rename, alter and drop tables, columns and indexes; row level security) instead of SQL text, quotes every name, builds indexes concurrently and applies with a lock timeout. `POST /admin/v1/database/explain` can plan a query as `anon` or `authenticated` with given claims, so policies show in the plan; Studio's Explain tab has "Plan as".
+- **Branch data masking** (M6.7): rules replace chosen columns in a data branch's copy before anyone can use it (null, redact, email, phone, hash, zero). Studio suggests columns that look personal. Hashing doesn't protect short or guessable values, and the docs say so.
+- **Rate limits by caller** (M6.8): `RATE_LIMIT_PER_KEY`, `RATE_LIMIT_PER_USER` and `RATE_LIMIT_GROUPS` (for example `rest:600,storage:120`), off unless set, shared across servers, answering `429` with `Retry-After` and `RateLimit-*` headers.
+- **Locks follow object versions** (M6.9): an archived version keeps its retention and legal hold, and can't be deleted while they apply; S3 `ListObjectVersions` and `versionId`; `max_versions` per bucket. **Changed behaviour:** in a versioned bucket, overwriting or deleting a locked object now succeeds, because its locked contents are kept as a locked version (the S3 Object Lock model). Unversioned buckets behave as before.
+- **Image cache limit** (M6.10): `IMAGE_CACHE_MAX_BYTES` (default 1 GB); the least recently used variants are removed, and rendered again from the original when asked for.
+- **Ordered realtime changes** (M6.11): each server delivers database changes one at a time in commit order, and checks row level security once per group of subscribers with the same claims instead of once per subscription. Tested on two servers.
+- **Plain function variables** (M6.12): non-secret variables for Edge Functions next to secrets, limited to chosen functions, managed with the functions permissions.
+- **Vector indexes built in the background** (M6.13): HNSW indexes are built concurrently, so writes continue during the build and queries use exact search until the index is ready.
+- **Fewer round trips** (M6.14): the per-request settings go in one message, so a REST read takes three queries instead of six. `Prefer: count=planned` and `count=estimated` work as in PostgREST.
+- **SCIM and SAML** (M6.15): SCIM 2.0 provisioning of users and of Studio members, with group-to-role mappings (never to owner); SAML sign-in for Studio members; SAML Single Logout and encrypted assertions.
+- **Semantic search** (M6.16): see the section below.
+- **Control plane design** (M6.17): the design for the Bautabase cloud, reviewed and approved by the owner.
+
+### Semantic search (master mandate, M6.16)
+
+- **Search indexes** (Database → Semantic search, `/admin/v1/embeddings`): pick a table and a text column, and every row gets an embedding from a local model. A trigger queues new and changed rows in the same transaction; a deleted row loses its vector at once. Inserts, updates and deletes never wait for or depend on the model.
+- A worker embeds queued rows in batches under a lease (a crashed worker's rows are taken again), backs off when the model fails (5 seconds up to 10 minutes, never dropping a row), and embeds again a row that changed while it was being worked on.
+- **`POST /search/v1/<index>`** ranks rows by meaning (cosine similarity) and by words (PostgreSQL full-text, with a language of your choice) and merges the two with Reciprocal Rank Fusion. Rows are read with the caller's role, so row level security applies. When the model is down, search answers by words alone and says so.
+- Only close matches count by meaning: each index has a close-match threshold (cosine similarity, `EMBEDDINGS_MIN_SIMILARITY`, 0.8 to start; changeable per index and per request), and every result shows its similarity. Rows containing the search words still count.
+- Tables with a primary key of several columns work (the key is a JSON array of the values); rows are looked up through the primary key's index.
+- Large tables: a GIN index on the column's full-text expression is built in the background, and with pgvector an HNSW index makes ranking by meaning approximate nearest-neighbour search; Studio shows which one an index uses.
+- The model is Hugging Face Text Embeddings Inference with `intfloat/multilingual-e5-small` (Norwegian, English and about 100 other languages, 384 dimensions, CPU, about 1 GB): `bauta deploy init --embeddings` adds it as an optional, unpublished container. e5's `query:` and `passage:` prefixes are added for you, and every vector's size is checked. No new npm dependency.
+
+### Studio shell and interaction
+
+- A workspace with six pages or fewer (Overview, Webhooks, Realtime, Edge Functions, Logs, Project settings and others) shows them as tabs above the page instead of a second column; larger ones (Database, Authentication, Storage, Security) keep their menu.
+- Settings no longer use a third column: their sections are a row of pills above the form, with the sign-in providers folded into one group that says how many are on. Each setting shows its plain name; **Variable names** shows the environment variable behind it.
+- Overview leads with service health, then **Needs attention** (failing checks, open incidents and urgent findings, each linking to its fix) beside a shorter **Get started** that lists what is left first. Project details and the server sit side by side, and the quick actions are in the page header.
+- Sign-in: the form beside a panel that says what Bauta is. Security pages share the light workspace; the Sentinel identity is the dark-green header band.
+- Interaction: a pointer and a hover state on everything clickable, link cards that lift, a press on buttons, a focus ring on fields, rows that answer the pointer, pages and dialogs that ease in (all off with reduced motion). Toasts carry an icon and can hold an action such as Undo. One empty state on every page, and long page descriptions fold to two lines with **More**.
+- Keyboard: **G** then a letter goes to a workspace (O Overview, T Table editor, S SQL editor, D Database, A Authentication, B Storage, F Edge Functions, I Issues, L Logs, M Monitoring, X Security, P Project settings). It can be turned off or bound to another key under Account → Keyboard shortcuts.
+- The workspace list fades at the bottom when there is more to scroll to.
+
 ### Studio engine
 
 - Studio loads each page's code the first time it opens (and starts when its link is hovered): before the first screen it fetches about 180 KB of JavaScript instead of 1.6 MB.

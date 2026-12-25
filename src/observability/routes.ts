@@ -1,3 +1,4 @@
+import { SERVICE_KEY_ACTOR } from '../admin/access.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { cliReference } from '../cli/help.js';
 import { randomBytes } from 'node:crypto';
@@ -190,7 +191,8 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   /** A live map of this installation: each part with its measured status and traffic. */
   app.get('/admin/v1/topology', async (req) => {
     await requireService(ctx, req);
-    return topology(db, cfg, deps.probes);
+    const perms = (req.adminActor ?? SERVICE_KEY_ACTOR).permissions;
+    return topology(db, cfg, deps.probes, { sentinel: perms.has('sentinel:read'), opalava: perms.has('opalava:read') });
   });
 
   /** Capacity forecasts from the stored metric history. */

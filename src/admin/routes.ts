@@ -65,17 +65,20 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       support_url: ctx.cfg.supportUrl ?? null,
       database: dbInfo,
       counts: { ...counts, tables: [...schemaNow().tables.values()].filter((t) => t.kind === 'table').length },
-      security: {
-        events_24h: events.total_24h,
-        serious_events_24h: events.serious_24h,
-        active_blocks: sentinel.listBlocks().length,
-        findings: {
-          critical: findings.filter((f) => f.level === 'critical').length,
-          high: findings.filter((f) => f.level === 'high').length,
-          medium: findings.filter((f) => f.level === 'medium').length,
-        },
-        last_audit: ctx.auditor.lastRunAt,
-      },
+      // Sentinel's figures are for people with Sentinel access (owners, admins, the security role).
+      security: !(req.adminActor ?? SERVICE_KEY_ACTOR).permissions.has('sentinel:read')
+        ? null
+        : {
+            events_24h: events.total_24h,
+            serious_events_24h: events.serious_24h,
+            active_blocks: sentinel.listBlocks().length,
+            findings: {
+              critical: findings.filter((f) => f.level === 'critical').length,
+              high: findings.filter((f) => f.level === 'high').length,
+              medium: findings.filter((f) => f.level === 'medium').length,
+            },
+            last_audit: ctx.auditor.lastRunAt,
+          },
       webhooks,
       backups: {
         schedule: ctx.cfg.backups.enabled ? ctx.cfg.backups.schedule : null,
