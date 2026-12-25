@@ -6018,6 +6018,33 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Names') },
         }),
       },
+      '/admin/v1/function-variables': {
+        get: op('Edge Functions', 'Plain (non-secret) variables, with their values', SERVICE, {
+          responses: { 200: ok('Variables') },
+        }),
+      },
+      '/admin/v1/function-variables/{name}': {
+        parameters: [path('name', 'Variable name: A-Z, 0-9 and _')],
+        put: op('Edge Functions', 'Set a plain variable (its value is stored and shown in clear)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['value'],
+            properties: {
+              value: { type: 'string', maxLength: 16384 },
+              description: { type: 'string', maxLength: 300 },
+              functions: {
+                type: ['array', 'null'],
+                items: { type: 'string' },
+                description: 'Only these functions get it; null: every function',
+              },
+            },
+          }),
+          responses: { 200: ok('Saved'), ...errors(400, 409) },
+        }),
+        delete: op('Edge Functions', 'Delete a plain variable', SERVICE, {
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
       '/admin/v1/function-secrets/{name}': {
         parameters: [path('name', 'Secret name')],
         put: op('Edge Functions', 'Set a secret', SERVICE, {

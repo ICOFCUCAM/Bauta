@@ -3170,3 +3170,24 @@ test('deep links open the "new" forms, a hook, a template and a bundled document
   assert.equal(text, readFileSync(new URL('../../LICENSE', import.meta.url), 'utf8'));
   await page.locator('dialog[open] footer').getByRole('button', { name: 'Close' }).click();
 });
+
+test('functions: plain variables are added, shown in clear, edited and deleted (M6.12)', async () => {
+  await go('functions');
+  await page.getByRole('button', { name: 'Add variable' }).click();
+  await fillDialog({ Name: 'APP_REGION', Value: 'eu-north', Description: 'Where we run' }, 'Save');
+  const table = page.getByRole('table', { name: 'Variables' });
+  await table.locator('tr', { hasText: 'APP_REGION' }).getByText('eu-north').waitFor();
+  await page.getByRole('button', { name: 'Edit variable APP_REGION' }).click();
+  await fillDialog({ Value: 'us-east' }, 'Save');
+  await table.locator('tr', { hasText: 'APP_REGION' }).getByText('us-east').waitFor();
+  assert.equal(
+    (await s.ctx.db.query(`SELECT value FROM bauta.function_variables WHERE name = 'APP_REGION'`)).rows[0].value,
+    'us-east',
+  );
+  await page.getByRole('button', { name: 'Delete variable APP_REGION' }).click();
+  await page
+    .locator('dialog[open]')
+    .getByRole('button', { name: /Delete|OK|Confirm/ })
+    .click();
+  await page.getByText('No variables.').waitFor();
+});

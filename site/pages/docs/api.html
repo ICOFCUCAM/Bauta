@@ -611,6 +611,7 @@ mutation {
 <tr><td><code>PATCH|DELETE /admin/v1/function-schedules/{id}</code></td><td>service</td><td>Update or delete a schedule</td></tr>
 <tr><td><code>POST /admin/v1/function-schedules/{id}/run</code></td><td>service</td><td>Run now. Returns <code>{status, error?}</code>; the next run is unchanged.</td></tr>
 <tr><td><code>GET /admin/v1/function-secrets</code> · <code>PUT …/{NAME} {value}</code> · <code>DELETE …/{NAME}</code></td><td>service</td><td>Manage secrets. Values are write-only.</td></tr>
+<tr><td><code>GET /admin/v1/function-variables</code> · <code>PUT …/{NAME} {value, description?, functions?}</code> · <code>DELETE …/{NAME}</code></td><td>service</td><td>Plain (non-secret) variables. Values are stored and returned in clear.</td></tr>
 </tbody>
 </table></div>
 <p>See <a href="/docs/functions">functions.md</a> for the programming model and sandbox.</p>

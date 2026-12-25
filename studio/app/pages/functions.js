@@ -34,10 +34,59 @@ function egressLabel(f) {
 }
 
 export async function functionsPage() {
-  const [{ available, functions, sandbox }, secrets] = await Promise.all([
+  const [{ available, functions, sandbox }, secrets, variables] = await Promise.all([
     api.get('/admin/v1/functions'),
     api.get('/admin/v1/function-secrets'),
+    api.get('/admin/v1/function-variables'),
   ]);
+
+  const scopeOf = (/** @type {string} */ text) =>
+    text.trim()
+      ? text
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)
+      : null;
+  /** @param {any} [current] */
+  const setVariable = async (current) => {
+    const v = await formDialog(
+      current ? `Edit ${current.name}` : 'Add variable',
+      [
+        ...(current
+          ? []
+          : [
+              {
+                name: 'name',
+                label: 'Name',
+                required: true,
+                placeholder: 'APP_REGION',
+                hint: 'A-Z, 0-9 and _. Available as an environment variable.',
+              },
+            ]),
+        { name: 'value', label: 'Value', required: true, value: current?.value ?? '' },
+        { name: 'description', label: 'Description', value: current?.description ?? '' },
+        {
+          name: 'functions',
+          label: 'Only for these functions (comma-separated; empty = all)',
+          value: (current?.functions ?? []).join(', '),
+        },
+      ],
+      'Save',
+    );
+    if (!v) return;
+    const name = current?.name ?? v.name;
+    try {
+      await api.put(`/admin/v1/function-variables/${encodeURIComponent(name)}`, {
+        value: v.value,
+        description: v.description,
+        functions: scopeOf(v.functions),
+      });
+      toast(`Variable ${name} saved`);
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
 
   const create = async () => {
     const v = await newFunctionDialog();
@@ -287,6 +336,88 @@ export async function functionsPage() {
                           try {
                             await api.del(`/admin/v1/function-secrets/${encodeURIComponent(s.name)}`);
                             toast('Secret deleted');
+                            refresh();
+                          } catch (e) {
+                            reportError(e);
+                          }
+                        },
+                      },
+                      icon('trash'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Variables'),
+      h('button', { class: 'secondary', onclick: () => setVariable() }, icon('plus'), 'Add variable'),
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      'Configuration that is not secret, such as a region or a feature flag: stored and shown in clear. Put keys and passwords in Secrets.',
+    ),
+    variables.length === 0
+      ? empty('No variables.')
+      : h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid', 'aria-label': 'Variables' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Variable', 'Value', 'Available to', 'Changed', ''].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              variables.map((/** @type {any} */ v) =>
+                h(
+                  'tr',
+                  null,
+                  h(
+                    'td',
+                    null,
+                    h('code', null, v.name),
+                    v.description ? h('div', { class: 'muted fine' }, v.description) : null,
+                  ),
+                  h('td', null, h('code', null, v.value)),
+                  h(
+                    'td',
+                    null,
+                    v.functions
+                      ? v.functions.map((/** @type {string} */ f) => h('span', { class: 'badge' }, f))
+                      : 'all functions',
+                  ),
+                  h('td', null, when(v.updated_at)),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    h(
+                      'button',
+                      { class: 'ghost small', 'aria-label': `Edit variable ${v.name}`, onclick: () => setVariable(v) },
+                      'Edit',
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'ghost small',
+                        'aria-label': `Delete variable ${v.name}`,
+                        onclick: async () => {
+                          if (!(await confirmDialog(`Delete variable ${v.name}?`))) return;
+                          try {
+                            await api.del(`/admin/v1/function-variables/${encodeURIComponent(v.name)}`);
+                            toast('Variable deleted');
                             refresh();
                           } catch (e) {
                             reportError(e);

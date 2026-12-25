@@ -475,6 +475,8 @@ export function functionRoutes(
     }
     const b = (req.body ?? {}) as { value?: unknown; description?: unknown; functions?: unknown };
     const current = (await db.query(`SELECT * FROM bauta.function_secrets WHERE name = $1`, [name])).rows[0];
+    if (!current && (await db.query(`SELECT 1 FROM bauta.function_variables WHERE name = $1`, [name])).rowCount)
+      throw new ApiError(409, `${name} is a plain variable; delete it first, or pick another name`, 'name_taken');
     if (b.value === undefined && !current) throw new ApiError(400, 'value is required for a new secret');
     if (b.value !== undefined && (typeof b.value !== 'string' || b.value.length > 16_384))
       throw new ApiError(400, 'value must be a string up to 16 KB');
@@ -543,6 +545,53 @@ export function functionRoutes(
     runtime.evict();
     await audit(ctx, req, admin, 'function.secret.rollback', name, { to_version: version });
     return { name, version: current.version + 1, restored: version };
+  });
+
+  // ------------------------------------------------------------------ plain variables (M6.12)
+  // Configuration that is not secret: stored and returned in clear. Secrets stay write-only.
+
+  app.get('/admin/v1/function-variables', async (req) => {
+    await requireService(ctx, req);
+    return (
+      await db.query(
+        `SELECT name, value, description, functions, created_at, updated_at FROM bauta.function_variables ORDER BY name`,
+      )
+    ).rows;
+  });
+
+  app.put('/admin/v1/function-variables/:name', async (req) => {
+    const admin = await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    if (!SECRET_RE.test(name) || /^(BAUTA_|DENO_)/.test(name))
+      throw new ApiError(400, 'Variable names: A-Z, 0-9 and _; BAUTA_ and DENO_ prefixes are reserved');
+    const b = (req.body ?? {}) as { value?: unknown; description?: unknown; functions?: unknown };
+    if (typeof b.value !== 'string' || b.value.length > 16_384)
+      throw new ApiError(400, 'value must be a string up to 16 KB');
+    if (b.description !== undefined && typeof b.description !== 'string')
+      throw new ApiError(400, 'description must be a string');
+    const scope = parseScope(b.functions);
+    if ((await db.query(`SELECT 1 FROM bauta.function_secrets WHERE name = $1`, [name])).rowCount)
+      throw new ApiError(409, `${name} is a secret; delete the secret first, or pick another name`, 'name_taken');
+    const row = (
+      await db.query(
+        `INSERT INTO bauta.function_variables (name, value, description, functions) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, description = EXCLUDED.description,
+                                          functions = EXCLUDED.functions, updated_at = now()
+         RETURNING name, value, description, functions, created_at, updated_at`,
+        [name, b.value, String(b.description ?? '').slice(0, 300), scope],
+      )
+    ).rows[0];
+    await audit(ctx, req, admin, 'function_variable.set', name, { functions: scope });
+    return row;
+  });
+
+  app.delete('/admin/v1/function-variables/:name', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    const r = await db.query(`DELETE FROM bauta.function_variables WHERE name = $1`, [name]);
+    if (!r.rowCount) throw new ApiError(404, 'No such variable');
+    await audit(ctx, req, admin, 'function_variable.delete', name);
+    return reply.code(204).send();
   });
 
   app.delete('/admin/v1/function-secrets/:name', async (req, reply) => {
@@ -990,9 +1039,13 @@ export function functionRoutes(
       env.BAUTA_SERVICE_ROLE_KEY = legacy ? await ctx.jwt.serviceKey : keys!.secret;
       if (keys) env.BAUTA_SECRET_KEY = keys.secret;
     }
+    // Plain variables first; a secret never shares a name with one (the API refuses it both ways).
+    const vars = (await db.query(`SELECT name, value, functions FROM bauta.function_variables`)).rows;
+    for (const v of vars) if (!v.functions || v.functions.includes(fn.name)) env[v.name] = v.value;
     const given: string[] = [];
     const all = (await db.query(`SELECT name, value_enc, functions FROM bauta.function_secrets`)).rows;
-    runtime.secretNames = new Set(all.map((s) => s.name as string));
+    // Every name may be read, so one that is not given to this function reads as unset, not as an error.
+    runtime.secretNames = new Set([...all.map((s) => s.name as string), ...vars.map((v) => v.name as string)]);
     for (const s of all) {
       // A secret limited to some functions is invisible to the others.
       if (s.functions && !s.functions.includes(fn.name)) continue;

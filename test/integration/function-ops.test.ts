@@ -210,3 +210,55 @@ test('test cases are validated', async () => {
   assert.match(r.json.message, /path must start with/);
   assert.equal((await admin('PUT', '/admin/v1/functions/plain/tests', { cases: [] })).status, 400);
 });
+
+test(
+  'plain variables: shown in clear, limited to chosen functions, never sharing a name with a secret (M6.12)',
+  { skip },
+  async () => {
+    const src = `Deno.serve(() => Response.json({ region: Deno.env.get("APP_REGION") ?? null, flag: Deno.env.get("NEW_CHECKOUT") ?? null }));`;
+    await admin('PUT', '/admin/v1/functions/vars-a', { source: src, verify_jwt: false });
+    await admin('PUT', '/admin/v1/functions/vars-b', { source: src, verify_jwt: false });
+
+    const set = await admin('PUT', '/admin/v1/function-variables/APP_REGION', {
+      value: 'eu-north',
+      description: 'Where we run',
+    });
+    assert.equal(set.status, 200);
+    assert.equal(set.json.value, 'eu-north', 'the value is returned, unlike a secret');
+    await admin('PUT', '/admin/v1/function-variables/NEW_CHECKOUT', { value: 'on', functions: ['vars-a'] });
+    assert.deepEqual(await (await call('vars-a')).json(), { region: 'eu-north', flag: 'on' });
+    assert.deepEqual(
+      await (await call('vars-b')).json(),
+      { region: 'eu-north', flag: null },
+      'not given outside its scope',
+    );
+
+    // A change reaches the next call (warm instances are keyed on their environment).
+    await admin('PUT', '/admin/v1/function-variables/APP_REGION', { value: 'us-east' });
+    assert.equal((await (await call('vars-b')).json()).region, 'us-east');
+    const list = (await admin('GET', '/admin/v1/function-variables')).json;
+    assert.deepEqual(
+      list.map((v: { name: string; value: string }) => [v.name, v.value]),
+      [
+        ['APP_REGION', 'us-east'],
+        ['NEW_CHECKOUT', 'on'],
+      ],
+    );
+
+    // One name, one kind; reserved prefixes and bad values are refused.
+    await admin('PUT', '/admin/v1/function-secrets/VARS_TOKEN', { value: 's3cret' });
+    const clash = await admin('PUT', '/admin/v1/function-variables/VARS_TOKEN', { value: 'x' });
+    assert.equal(clash.status, 409);
+    assert.equal(clash.json.error, 'name_taken');
+    assert.equal((await admin('PUT', '/admin/v1/function-secrets/APP_REGION', { value: 'x' })).status, 409);
+    assert.equal((await admin('PUT', '/admin/v1/function-variables/BAUTA_X', { value: 'x' })).status, 400);
+    assert.equal((await admin('PUT', '/admin/v1/function-variables/lower', { value: 'x' })).status, 400);
+    assert.equal((await admin('PUT', '/admin/v1/function-variables/EMPTY', {})).status, 400);
+
+    assert.equal((await admin('DELETE', '/admin/v1/function-variables/NEW_CHECKOUT')).status, 204);
+    assert.equal((await (await call('vars-a')).json()).flag, null);
+    assert.equal((await admin('DELETE', '/admin/v1/function-variables/NEW_CHECKOUT')).status, 404);
+    await admin('DELETE', '/admin/v1/function-variables/APP_REGION');
+    await admin('DELETE', '/admin/v1/function-secrets/VARS_TOKEN');
+  },
+);

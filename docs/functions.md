@@ -53,6 +53,7 @@ Inside a function:
 | `BAUTA_ANON_KEY`         | The anon key                                                                                                                      |
 | `BAUTA_SERVICE_ROLE_KEY` | Only when `service_key` is enabled                                                                                                |
 | Your secrets             | Set them in Studio or with `PUT /admin/v1/function-secrets/NAME {"value": "…"}`. They're encrypted at rest and never shown again. |
+| Your variables           | Plain configuration: `PUT /admin/v1/function-variables/NAME {"value": "…"}`. Stored and shown in clear (see below).               |
 
 ## Warm instances
 
@@ -201,6 +202,10 @@ At deploy, dependencies (`npm:`, `jsr:`, URL imports) are resolved and recorded 
 They are sealed with `FUNCTION_SECRETS_KEY` when it is set (`bauta deploy init` generates one), and otherwise with a key derived from `BAUTA_JWT_SECRET`. With a key of their own, the JWT secret (which the CLI and every token signer hold) can't open them, and a JWT secret rotation leaves them alone. To switch an existing server, set `FUNCTION_SECRETS_KEY` and restart: every value, earlier versions included, is re-sealed with it at start. To change the key, put the old one in `FUNCTION_SECRETS_KEY_PREVIOUS` and the new one in `FUNCTION_SECRETS_KEY`, restart, then remove the old one. A value that opens with no key is left as it is and logged; set it again. Keep the key with your backups' keys: a restored database's function secrets need it.
 
 Secrets are encrypted at rest and never returned. Each has a description, a version (earlier values are kept, encrypted, so a rotation can be undone with `POST /admin/v1/function-secrets/<name>/rollback {version}`), an optional list of the functions that may see it (`functions: ["payments"]`; others read it as unset), and when it was last given to an invocation.
+
+## Variables
+
+For configuration that is not secret, such as a region, a feature flag or a public URL, use a plain variable: Functions → **Variables**, or `GET /admin/v1/function-variables`, `PUT /admin/v1/function-variables/<NAME> {"value", "description"?, "functions"?}` and `DELETE …/<NAME>` (service key). Unlike secrets, values are stored in clear and returned by the API, so anyone who can manage functions can read them; never put a key or a password in one. Names follow the same rules as secrets (`A-Z`, `0-9`, `_`; `BAUTA_` and `DENO_` are reserved), and a name is either a secret or a variable, never both (`409 name_taken`). `functions: ["checkout"]` limits a variable to those functions; the others read it as unset. A change reaches the next invocation; warm instances with the old value are replaced.
 
 ## Versions and rollback
 

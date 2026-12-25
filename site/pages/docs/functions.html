@@ -158,6 +158,7 @@
               <li><a href="#dependencies-are-locked">Dependencies are locked</a></li>
               <li><a href="#previews-and-tests">Previews and tests</a></li>
               <li><a href="#secrets">Secrets</a></li>
+              <li><a href="#variables">Variables</a></li>
               <li><a href="#versions-and-rollback">Versions and rollback</a></li>
               <li><a href="#observability">Observability</a></li>
               <li><a href="#current-limitations">Current limitations</a></li>
@@ -202,6 +203,7 @@
 <tr><td><code>BAUTA_ANON_KEY</code></td><td>The anon key</td></tr>
 <tr><td><code>BAUTA_SERVICE_ROLE_KEY</code></td><td>Only when <code>service_key</code> is enabled</td></tr>
 <tr><td>Your secrets</td><td>Set them in Studio or with <code>PUT /admin/v1/function-secrets/NAME {&quot;value&quot;: &quot;…&quot;}</code>. They're encrypted at rest and never shown again.</td></tr>
+<tr><td>Your variables</td><td>Plain configuration: <code>PUT /admin/v1/function-variables/NAME {&quot;value&quot;: &quot;…&quot;}</code>. Stored and shown in clear (see below).</td></tr>
 </tbody>
 </table></div>
 <h2 id="warm-instances">Warm instances</h2>
@@ -312,6 +314,8 @@
 <h2 id="secrets">Secrets</h2>
 <p>They are sealed with <code>FUNCTION_SECRETS_KEY</code> when it is set (<code>bauta deploy init</code> generates one), and otherwise with a key derived from <code>BAUTA_JWT_SECRET</code>. With a key of their own, the JWT secret (which the CLI and every token signer hold) can't open them, and a JWT secret rotation leaves them alone. To switch an existing server, set <code>FUNCTION_SECRETS_KEY</code> and restart: every value, earlier versions included, is re-sealed with it at start. To change the key, put the old one in <code>FUNCTION_SECRETS_KEY_PREVIOUS</code> and the new one in <code>FUNCTION_SECRETS_KEY</code>, restart, then remove the old one. A value that opens with no key is left as it is and logged; set it again. Keep the key with your backups' keys: a restored database's function secrets need it.</p>
 <p>Secrets are encrypted at rest and never returned. Each has a description, a version (earlier values are kept, encrypted, so a rotation can be undone with <code>POST /admin/v1/function-secrets/&lt;name&gt;/rollback {version}</code>), an optional list of the functions that may see it (<code>functions: [&quot;payments&quot;]</code>; others read it as unset), and when it was last given to an invocation.</p>
+<h2 id="variables">Variables</h2>
+<p>For configuration that is not secret, such as a region, a feature flag or a public URL, use a plain variable: Functions → <strong>Variables</strong>, or <code>GET /admin/v1/function-variables</code>, <code>PUT /admin/v1/function-variables/&lt;NAME&gt; {&quot;value&quot;, &quot;description&quot;?, &quot;functions&quot;?}</code> and <code>DELETE …/&lt;NAME&gt;</code> (service key). Unlike secrets, values are stored in clear and returned by the API, so anyone who can manage functions can read them; never put a key or a password in one. Names follow the same rules as secrets (<code>A-Z</code>, <code>0-9</code>, <code>_</code>; <code>BAUTA_</code> and <code>DENO_</code> are reserved), and a name is either a secret or a variable, never both (<code>409 name_taken</code>). <code>functions: [&quot;checkout&quot;]</code> limits a variable to those functions; the others read it as unset. A change reaches the next invocation; warm instances with the old value are replaced.</p>
 <h2 id="versions-and-rollback">Versions and rollback</h2>
 <p>Every deploy, from the API, the CLI or Studio, is kept with its source and settings (the newest 50 per function). The database records them itself, so no deploy path can skip it.</p>
 <ul>
