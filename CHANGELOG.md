@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Studio engine
+
+- Studio loads each page's code the first time it opens (and starts when its link is hovered): before the first screen it fetches about 180 KB of JavaScript instead of 1.6 MB.
+- A component engine for Studio pages: Preact with Signals, written as htm templates, with no build step (about 12 KB compressed; MIT and Apache-2.0, licences in `studio/app/vendor/licenses/`). It comes with one data cache for admin API calls (shared requests, background refresh, refresh on tab focus, edits shown at once and rolled back if refused, emptied at sign-out), a virtualised list and a per-part error boundary with retry.
+- The **Audit log** is the first page on it: older entries load as you scroll (only the rows in view are drawn, so thousands stay smooth), details open in a panel, a deleted saved search disappears at once, and the anchor checks refresh only their panel.
+
+### Studio look
+
+- A new design system: neutral surfaces with one forest-green accent, and a dark theme designed on its own (near-black, panels stepping up in lightness, hairline borders). All text meets WCAG AA contrast in both themes.
+- Buttons with depth and a press effect; one heading row in every card; figures inside a card separated by hairlines instead of boxed; a translucent header; tighter navigation rows.
+- Pages load with a placeholder shaped like the page instead of "Loading…", and fade in (both off with reduced motion). The sign-in card is centred on the screen.
+- Overview: Project and Get started side by side, Services next to Project health, a clearer step list. Fixed: badges in tables (log levels) could be squeezed to one letter a line.
+
+### Studio navigation
+
+- The navigation shows every workspace by name, in five groups that fold: Project, Build, Develop, Observe and Platform (36 rail icons became 23 workspaces). It still folds down to icons.
+- **Database** is one workspace: the table and SQL editors, notebooks, schema, migrations, branches, performance, operations, backups, security and configuration. Every workspace menu opens with its icon, name, purpose and live figures; Edge Functions has Secrets, Variables and its report.
+- **Connect** is a full-width integration centre with five large tabs: Framework, Server, Direct, ORM and MCP. Client libraries and the CLI are under API.
+- Addresses are unchanged. Fixed: a chart tooltip could stay on screen after leaving a page, and breadcrumbs repeated a tab's name.
+
+### Fixed
+
+- Studio sign-in: after a session ended (idle timeout, or signed out on another device), signing in again could fail with "This access token or session is invalid, expired or revoked" until the browser was closed, because the old session cookie was checked before the password. Sign-in, password reset, invitations and the single sign-on hand-off now ignore it, and the new sign-in replaces it.
+- Point-in-time recovery: if the archive's `key.json` went missing while WAL was being archived, Bauta wrote a new salt there while still encrypting with the old key, so recovery read the archive as garbage ("incorrect header check"), and an off-site restore kept the wrong local file instead of fetching the right one. It now puts back the salt in use.
+- Notebooks: "Saved" could show while a text cell's change was still waiting to be sent, so leaving the page then lost it. Done now saves at once.
+- The OpenAPI document now lists the SCIM endpoints (`/scim/v2` and `/admin/scim/v2`), with their own SCIM token scheme.
+- Bauta no longer refuses to start, with `DATABASE_SQL_URL` set, when a table belongs to a role it can't grant for: it grants table by table and logs the tables it left out.
+- The standby scripts work on Debian-based PostgreSQL images (`gosu`). `bauta deploy add-standby --refresh-scripts` rewrites an existing standby's scripts with the new version's and changes nothing else.
+
 ### Developer experience (master mandate, phase M5)
 
 Five developer-experience items (`docs/roadmap/MASTER-MANDATE.md`, M5). Every change is additive: no endpoint, response or default changed for valid requests.

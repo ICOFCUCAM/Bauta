@@ -79,6 +79,7 @@ test('a member of the organisation signs in to another project with their organi
   // The other project points its member single sign-on at the organisation.
   project.ctx.cfg.adminSso = {
     issuer: reg.settings.ADMIN_SSO_ISSUER,
+    samlMetadata: null,
     clientId: reg.client_id,
     secret: reg.client_secret,
     domains: ['*'],

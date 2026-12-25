@@ -78,7 +78,10 @@ test('create a read-only token in Studio, sign in with it, and see only what it 
   await signIn(token);
   await page.waitForSelector('.account-btn:has-text("Access token: auditor-laptop")');
   const nav = await page.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
-  assert.ok(nav.includes('tables') && nav.includes('logs'));
+  assert.ok(nav.includes('database') && nav.includes('logs'), `nav: ${nav.join(',')}`);
+  // The table editor is in the Database workspace's menu.
+  await page.click('.rail a[data-module=database]');
+  await page.locator('#context a[data-nav="tables"]').waitFor();
   assert.ok(!nav.includes('access'), 'no Access page without access:manage');
 
   // Reading works; changing is refused with a clear message.
@@ -124,6 +127,11 @@ test('a token that may read rows but not the schema is not offered the table edi
   await page.locator('.account-btn').click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await signIn(r.json().token);
+  // The Database workspace, if this token sees it at all, has no table editor in its menu.
+  if (await page.locator('.rail a[data-module=database]').count()) {
+    await page.click('.rail a[data-module=database]');
+    await page.locator('#context').waitFor();
+  }
   const nav = await page.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
   assert.ok(!nav.includes('tables'), `the table editor needs project:read too; nav: ${nav.join(',')}`);
 });

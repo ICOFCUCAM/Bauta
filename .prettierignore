@@ -1,4 +1,5 @@
 dist/
+studio/app/vendor/
 node_modules/
 coverage/
 package-lock.json

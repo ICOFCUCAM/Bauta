@@ -17,7 +17,7 @@
 /**
  * @typedef {{
  *   id: string; label: string; icon: IconName; perm: string; href: string;
- *   match?: string[]; sections?: NavSection[];
+ *   match?: string[]; sections?: NavSection[]; description?: string;
  * }} NavModule
  */
 /** @typedef {{ id: string; label: string; modules: NavModule[] }} NavArea */
@@ -37,6 +37,7 @@ export const AREAS = [
         icon: 'home',
         perm: 'project:read',
         href: '#/overview',
+        description: 'Health, activity and what needs attention in this project.',
         match: ['overview', 'health'],
         sections: [
           {
@@ -54,66 +55,57 @@ export const AREAS = [
         icon: 'plug',
         perm: 'project:read',
         href: '#/connect',
-        sections: [
-          {
-            label: 'Connect',
-            items: [
-              { label: 'Framework', href: '#/connect?method=framework' },
-              { label: 'Server', href: '#/connect?method=server' },
-              { label: 'Direct', href: '#/connect?method=direct' },
-              { label: 'ORM', href: '#/connect?method=orm' },
-            ],
-          },
-        ],
+        description: 'Connect an app, a server, a database tool or an AI agent.',
+        match: ['connect', 'mcp'],
       },
-      { id: 'projects', label: 'Projects', icon: 'columns', perm: 'project:read', href: '#/projects' },
+      {
+        id: 'projects',
+        label: 'Projects',
+        icon: 'columns',
+        perm: 'project:read',
+        href: '#/projects',
+        description: 'The other Bauta projects on this server.',
+      },
     ],
   },
   {
-    id: 'database',
-    label: 'Database',
+    id: 'services',
+    label: 'Build',
     modules: [
-      { id: 'tables', label: 'Table editor', icon: 'table', perm: 'data:read&project:read', href: '#/tables' },
-      {
-        id: 'sql',
-        label: 'SQL editor',
-        icon: 'code',
-        perm: 'sql:read',
-        href: '#/sql',
-        match: ['sql', 'notebooks'],
-        sections: [
-          {
-            label: 'SQL',
-            items: [
-              { label: 'SQL editor', href: '#/sql', nav: 'sql' },
-              { label: 'Notebooks', href: '#/notebooks', nav: 'notebooks' },
-            ],
-          },
-        ],
-      },
       {
         id: 'database',
         label: 'Database',
         icon: 'database',
         perm: 'project:read',
-        href: '#/database',
-        match: ['database', 'settings/~database', 'observability/~database'],
+        href: '#/tables',
+        description: 'Tables, SQL, schema, migrations, branches and backups of the PostgreSQL database.',
+        match: [
+          'tables',
+          'sql',
+          'notebooks',
+          'database',
+          'migrations',
+          'branches',
+          'backups',
+          'settings/~database',
+          'settings/~backups',
+          'observability/~database',
+        ],
         sections: [
           {
-            label: 'Overview',
+            label: 'Editors',
             items: [
-              { label: 'Query performance', href: '#/database/~performance' },
-              { label: 'Statistics', href: '#/database/~statistics' },
-              { label: 'Size', href: '#/database/~storage' },
-              { label: 'Database report', href: '#/observability/~database', perm: MET },
+              { label: 'Table editor', href: '#/tables', perm: 'data:read&project:read', nav: 'tables' },
+              { label: 'SQL editor', href: '#/sql', perm: 'sql:read', nav: 'sql' },
+              { label: 'Notebooks', href: '#/notebooks', perm: 'sql:read', nav: 'notebooks' },
             ],
           },
           {
-            label: 'Data',
+            label: 'Schema',
             items: [
               { label: 'Schema', href: '#/database', nav: 'database' },
               { label: 'Views', href: '#/database/~views' },
-              { label: 'Functions', href: '#/database/~functions' },
+              { label: 'Database functions', href: '#/database/~functions' },
               { label: 'Triggers', href: '#/database/~triggers' },
               { label: 'Event triggers', href: '#/database/~event-triggers' },
               { label: 'Indexes', href: '#/database/~indexes' },
@@ -122,8 +114,23 @@ export const AREAS = [
             ],
           },
           {
-            label: 'Development',
-            items: [{ label: 'Explain', href: '#/database/~explain' }],
+            label: 'Changes',
+            items: [
+              { label: 'Migrations', href: '#/database/~migrations', nav: 'migrations' },
+              { label: 'Branches', href: '#/branches', nav: 'branches' },
+              { label: 'Merge requests', href: '#/branches/merge-requests' },
+              { label: 'Data masking', href: '#/branches/masking' },
+            ],
+          },
+          {
+            label: 'Performance',
+            items: [
+              { label: 'Query performance', href: '#/database/~performance' },
+              { label: 'Statistics', href: '#/database/~statistics' },
+              { label: 'Size', href: '#/database/~storage' },
+              { label: 'Database report', href: '#/observability/~database', perm: MET },
+              { label: 'Explain', href: '#/database/~explain' },
+            ],
           },
           {
             label: 'Operations',
@@ -137,6 +144,13 @@ export const AREAS = [
               { label: 'Queues', href: '#/database/~queues' },
               { label: 'Cron', href: '#/database/~cron' },
               { label: 'Vault', href: '#/database/~vault' },
+            ],
+          },
+          {
+            label: 'Backups and recovery',
+            items: [
+              { label: 'Backups and recovery', href: '#/backups', perm: 'backups:read', nav: 'backups' },
+              { label: 'Backup settings', href: '#/settings/~backups', perm: SET },
             ],
           },
           {
@@ -157,59 +171,12 @@ export const AREAS = [
         ],
       },
       {
-        id: 'branches',
-        label: 'Branches',
-        icon: 'branch',
-        perm: 'project:read',
-        href: '#/branches',
-        sections: [
-          {
-            label: 'Branches',
-            items: [
-              { label: 'Branches', href: '#/branches', nav: 'branches' },
-              { label: 'Merge requests', href: '#/branches/merge-requests' },
-              { label: 'Data masking', href: '#/branches/masking' },
-            ],
-          },
-        ],
-      },
-      {
-        id: 'backups',
-        label: 'Backups',
-        icon: 'archive',
-        perm: 'backups:read',
-        href: '#/backups',
-        match: ['backups', 'settings/~backups'],
-        sections: [
-          {
-            label: 'Backups',
-            items: [
-              { label: 'Backups and recovery', href: '#/backups', nav: 'backups' },
-              { label: 'Settings', href: '#/settings/~backups', perm: SET },
-            ],
-          },
-        ],
-      },
-      {
-        id: 'migrations',
-        label: 'Migrations',
-        icon: 'index',
-        perm: 'project:read',
-        href: '#/migrations',
-        match: ['migrations', 'database/~migrations'],
-      },
-    ],
-  },
-  {
-    id: 'services',
-    label: 'Services',
-    modules: [
-      {
         id: 'auth',
         label: 'Authentication',
         icon: 'users',
         perm: 'users:read',
         href: '#/auth',
+        description: 'Users, sign-in methods, sessions, security and the emails users get.',
         match: ['auth', 'observability/~auth'],
         sections: [
           {
@@ -267,6 +234,7 @@ export const AREAS = [
         icon: 'folder',
         perm: 'storage:read',
         href: '#/storage',
+        description: 'Buckets and files, with policies, image resizing and scanning.',
         match: ['storage', 'settings/~storage'],
         sections: [
           {
@@ -306,14 +274,20 @@ export const AREAS = [
         icon: 'bolt',
         perm: 'functions:read',
         href: '#/functions',
+        description: 'Server-side code in a sandbox: deploy, secrets, variables, schedules and logs.',
         match: ['functions', 'observability/~functions'],
         sections: [
           {
             label: 'Functions',
             items: [
               { label: 'Functions', href: '#/functions', nav: 'functions' },
-              { label: 'Functions report', href: '#/observability/~functions', perm: MET },
+              { label: 'Secrets', href: '#/functions?section=secrets' },
+              { label: 'Variables', href: '#/functions?section=variables' },
             ],
+          },
+          {
+            label: 'Monitoring',
+            items: [{ label: 'Functions report', href: '#/observability/~functions', perm: MET }],
           },
         ],
       },
@@ -323,6 +297,7 @@ export const AREAS = [
         icon: 'hook',
         perm: 'webhooks:read',
         href: '#/webhooks',
+        description: 'Signed HTTP calls when rows change, with retries and replay.',
         match: ['webhooks', 'observability/~webhooks', 'api/~events'],
         sections: [
           {
@@ -341,6 +316,7 @@ export const AREAS = [
         icon: 'radio',
         perm: 'logs:read',
         href: '#/realtime',
+        description: 'Broadcast, presence and row changes over WebSockets.',
         match: ['realtime', 'settings/~realtime', 'observability/~realtime'],
         sections: [
           {
@@ -355,12 +331,19 @@ export const AREAS = [
           },
         ],
       },
-      { id: 'workflows', label: 'Workflows', icon: 'refresh', perm: 'functions:read', href: '#/workflows' },
+      {
+        id: 'workflows',
+        label: 'Workflows',
+        icon: 'refresh',
+        perm: 'functions:read',
+        href: '#/workflows',
+        description: 'Steps that run on a schedule, a table change or a queue.',
+      },
     ],
   },
   {
     id: 'developer',
-    label: 'Developer tools',
+    label: 'Develop',
     modules: [
       {
         id: 'api',
@@ -368,7 +351,8 @@ export const AREAS = [
         icon: 'key',
         perm: 'project:read',
         href: '#/api',
-        match: ['api', 'settings/~api'],
+        description: 'Keys, the REST and GraphQL API, its documentation and the tools that use it.',
+        match: ['api', 'settings/~api', 'cli'],
         sections: [
           {
             label: 'API',
@@ -380,22 +364,22 @@ export const AREAS = [
               { label: 'API settings', href: '#/settings/~api', perm: SET },
             ],
           },
+          {
+            label: 'Tools',
+            items: [
+              { label: 'Client libraries', href: '#/api/~libraries', nav: 'libraries' },
+              { label: 'CLI', href: '#/cli', nav: 'cli' },
+            ],
+          },
         ],
       },
-      {
-        id: 'libraries',
-        label: 'Client libraries',
-        icon: 'package',
-        perm: 'project:read',
-        href: '#/api/~libraries',
-      },
-      { id: 'mcp', label: 'MCP', icon: 'agent', perm: 'project:read', href: '#/mcp' },
       {
         id: 'integrations',
         label: 'Integrations',
         icon: 'link',
         perm: 'sql:read',
         href: '#/integrations',
+        description: 'Wrappers, Stripe sync, GitHub and warehouse destinations.',
         sections: [
           {
             label: 'Integrations',
@@ -415,6 +399,7 @@ export const AREAS = [
         icon: 'spark',
         perm: 'sql:read',
         href: '#/assistant',
+        description: 'Ask about the project, write SQL and fix issues with AI.',
         match: ['assistant', 'settings/~ai'],
         sections: [
           {
@@ -426,20 +411,27 @@ export const AREAS = [
           },
         ],
       },
-      { id: 'cli', label: 'CLI', icon: 'book', perm: 'project:read', href: '#/cli' },
     ],
   },
   {
     id: 'operations',
-    label: 'Operations',
+    label: 'Observe',
     modules: [
-      { id: 'issues', label: 'Issues', icon: 'inspect', perm: 'security:read', href: '#/issues' },
+      {
+        id: 'issues',
+        label: 'Issues',
+        icon: 'inspect',
+        perm: 'security:read',
+        href: '#/issues',
+        description: 'Problems found across the project, in one inbox.',
+      },
       {
         id: 'log-explorer',
         label: 'Logs',
         icon: 'logs',
         perm: MET,
         href: '#/observability/~logs',
+        description: 'Search every log, save queries and send logs elsewhere.',
         match: ['observability/~logs', 'observability/~query', 'observability/~drains', 'settings/~logs'],
         sections: [
           {
@@ -459,6 +451,7 @@ export const AREAS = [
         icon: 'chart',
         perm: MET,
         href: '#/observability',
+        description: 'Reports, alerts and service levels.',
         sections: [
           {
             label: 'Monitoring',
@@ -485,6 +478,7 @@ export const AREAS = [
         icon: 'check',
         perm: MET,
         href: '#/advisors',
+        description: 'Security and performance checks with fixes.',
         sections: [
           {
             label: 'Advisors',
@@ -498,13 +492,21 @@ export const AREAS = [
           },
         ],
       },
-      { id: 'logs', label: 'Audit logs', icon: 'list', perm: 'audit:read', href: '#/logs' },
+      {
+        id: 'logs',
+        label: 'Audit logs',
+        icon: 'list',
+        perm: 'audit:read',
+        href: '#/logs',
+        description: 'Who changed what in the project, and when.',
+      },
       {
         id: 'compliance',
         label: 'Compliance',
         icon: 'clipboard',
         perm: 'licence:manage&security:write',
         href: '#/compliance',
+        description: 'Evidence and controls for audits.',
       },
     ],
   },
@@ -518,7 +520,8 @@ export const AREAS = [
         icon: 'topology',
         perm: MET,
         href: '#/observability/~infrastructure',
-        match: ['observability/~infrastructure', 'topology', 'deployments'],
+        description: 'Servers, deployments, compute and network.',
+        match: ['observability/~infrastructure', 'topology', 'deployments', 'capacity', 'settings/~network'],
         sections: [
           {
             label: 'Infrastructure',
@@ -528,16 +531,14 @@ export const AREAS = [
               { label: 'Deployments', href: '#/deployments', nav: 'deployments', perm: 'project:read' },
             ],
           },
+          {
+            label: 'Resources',
+            items: [
+              { label: 'Compute', href: '#/capacity', nav: 'capacity' },
+              { label: 'Network', href: '#/settings/~network', perm: SET },
+            ],
+          },
         ],
-      },
-      { id: 'capacity', label: 'Compute', icon: 'gauge', perm: MET, href: '#/capacity' },
-      {
-        id: 'network',
-        label: 'Network',
-        icon: 'globe',
-        perm: SET,
-        href: '#/settings/~network',
-        match: ['settings/~network'],
       },
       {
         id: 'security',
@@ -545,6 +546,7 @@ export const AREAS = [
         icon: 'shield',
         perm: 'security:read',
         href: '#/security',
+        description: 'Sentinel: firewall, rate limits, threats and decisions.',
         match: ['security', 'baselines', 'decisions', 'opalava', 'privileged'],
         sections: [
           {
@@ -570,13 +572,21 @@ export const AREAS = [
           },
         ],
       },
-      { id: 'usage', label: 'Usage', icon: 'meter', perm: MET, href: '#/usage' },
+      {
+        id: 'usage',
+        label: 'Usage',
+        icon: 'meter',
+        perm: MET,
+        href: '#/usage',
+        description: 'What the project uses, against its limits.',
+      },
       {
         id: 'settings',
         label: 'Project settings',
         icon: 'sliders',
         perm: 'project:read',
         href: '#/settings',
+        description: 'The project, its organisation and members.',
         match: ['settings', 'organisation', 'org-signin', 'access', 'licence'],
         sections: [
           {
@@ -673,7 +683,10 @@ export function visible(mod, can) {
     .map((s) => ({ label: s.label, items: s.items.filter((i) => can(i.perm ?? mod.perm)) }))
     .filter((s) => s.items.length);
   if (!can(mod.perm) && !sections.length) return null;
-  // The rail opens the first page the key can see.
-  const href = can(mod.perm) ? mod.href : sections[0].items[0].href;
+  // The navigation opens the workspace's first page the key can see: its own address, unless that
+  // is an entry the key may not open (the Database workspace opens the table editor, for data:read).
+  const own = (mod.sections ?? []).flatMap((x) => x.items).find((i) => i.href === mod.href);
+  const ownOk = can(mod.perm) && (!own || can(own.perm ?? mod.perm));
+  const href = ownOk || !sections.length ? mod.href : sections[0].items[0].href;
   return { href, sections };
 }

@@ -40,6 +40,64 @@ function op(tag: string, summary: string, security: unknown[], extra: Op = {}): 
 
 const objectPath = [path('bucket', 'Bucket id'), path('path', 'Object name, may contain slashes')];
 
+/** SCIM 2.0 (RFC 7644) at one base: /scim/v2 provisions the project's users, /admin/scim/v2 Studio members. */
+function scimPaths(base: string, who: string): Record<string, Record<string, Op>> {
+  const S = [{ scim: [] }];
+  const id = [path('id', 'Resource id')];
+  const resource = (kind: string) => ({
+    get: op('SCIM', `One ${kind} (${who})`, S, {
+      parameters: id,
+      responses: { 200: ok(kind), ...errors(401, 403, 404) },
+    }),
+    put: op('SCIM', `Replace a ${kind} (${who})`, S, {
+      parameters: id,
+      requestBody: body({ type: 'object' }),
+      responses: { 200: ok(kind), ...errors(400, 401, 403, 404, 409) },
+    }),
+    patch: op('SCIM', `Change a ${kind} with SCIM PatchOp operations (${who})`, S, {
+      parameters: id,
+      requestBody: body({ type: 'object', required: ['Operations'], properties: { Operations: { type: 'array' } } }),
+      responses: { 200: ok(kind), ...errors(400, 401, 403, 404, 409) },
+    }),
+    delete: op('SCIM', `Remove a ${kind} (${who})`, S, {
+      parameters: id,
+      responses: { 204: { description: 'Removed' }, ...errors(401, 403, 404) },
+    }),
+  });
+  const list = (kind: string) => ({
+    get: op('SCIM', `List ${kind}s, with filter, startIndex and count (${who})`, S, {
+      parameters: [
+        {
+          name: 'filter',
+          in: 'query',
+          required: false,
+          schema: { type: 'string' },
+          description: 'e.g. userName eq "a@b.c"',
+        },
+        { name: 'startIndex', in: 'query', required: false, schema: { type: 'integer', minimum: 1 } },
+        { name: 'count', in: 'query', required: false, schema: { type: 'integer', minimum: 0 } },
+      ],
+      responses: { 200: ok('ListResponse'), ...errors(400, 401, 403) },
+    }),
+    post: op('SCIM', `Create a ${kind} (${who})`, S, {
+      requestBody: body({ type: 'object' }),
+      responses: { 201: ok(kind), ...errors(400, 401, 403, 409) },
+    }),
+  });
+  const about = (summary: string) => ({
+    get: op('SCIM', `${summary} (${who})`, S, { responses: { 200: ok(summary), ...errors(401, 403) } }),
+  });
+  return {
+    [`${base}/ServiceProviderConfig`]: about('Service provider configuration'),
+    [`${base}/ResourceTypes`]: about('Resource types'),
+    [`${base}/Schemas`]: about('Schemas'),
+    [`${base}/Users`]: list('User'),
+    [`${base}/Users/{id}`]: resource('User'),
+    [`${base}/Groups`]: list('Group'),
+    [`${base}/Groups/{id}`]: resource('Group'),
+  };
+}
+
 export function openApiSpec(): Record<string, unknown> {
   return {
     openapi: '3.1.0',
@@ -73,6 +131,11 @@ export function openApiSpec(): Record<string, unknown> {
         name: 'Access',
         description:
           'Scoped, expiring access tokens. Send one in `apikey` or `Authorization: Bearer` wherever the service key works; each route needs one permission.',
+      },
+      {
+        name: 'SCIM',
+        description:
+          'SCIM 2.0 provisioning from an identity provider: /scim/v2 for users, /admin/scim/v2 for Studio members',
       },
       { name: 'Backups' },
       { name: 'Studio' },
@@ -3394,7 +3457,7 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/admin/v1/session/sso': {
-        get: op('Members', 'Start single sign-on: redirects to the identity provider', NONE, {
+        get: op('Members', 'Start single sign-on: redirects to the identity provider (OpenID Connect or SAML)', NONE, {
           responses: { 302: ok('Redirect'), ...errors(404, 502) },
         }),
       },
@@ -3403,6 +3466,33 @@ export function openApiSpec(): Record<string, unknown> {
           parameters: [query('code', 'Authorization code'), query('state', 'State')],
           responses: { 302: ok('Redirect to Studio') },
         }),
+      },
+      '/admin/v1/session/saml/metadata': {
+        get: op('Members', 'Bauta’s SAML service provider metadata for member single sign-on', NONE, {
+          responses: { 200: ok('SAML metadata XML'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/session/saml/acs': {
+        post: op(
+          'Members',
+          'SAML assertion consumer: the identity provider posts its signed response; redirects to Studio with a one-time code',
+          NONE,
+          {
+            requestBody: {
+              required: true,
+              content: {
+                'application/x-www-form-urlencoded': {
+                  schema: {
+                    type: 'object',
+                    required: ['SAMLResponse'],
+                    properties: { SAMLResponse: { type: 'string' } },
+                  },
+                },
+              },
+            },
+            responses: { 303: ok('Redirect to Studio') },
+          },
+        ),
       },
       '/admin/v1/session/sso/exchange': {
         post: op('Members', 'Trade the one-time code for a Studio session', NONE, {
@@ -5324,13 +5414,16 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/settings/test-sso': {
         post: op(
           'Settings',
-          'Check a member single sign-on identity provider (its OpenID discovery document)',
+          'Check a member single sign-on identity provider: its OpenID discovery document, or its SAML metadata (given, or the metadata in use when no issuer is given)',
           SERVICE,
           {
-            requestBody: body({ type: 'object', properties: { issuer: { type: 'string' } } }),
+            requestBody: body({
+              type: 'object',
+              properties: { issuer: { type: 'string' }, saml_metadata: { type: 'string' } },
+            }),
             responses: {
               200: ok(
-                '{ok, issuer, authorization_endpoint, token_endpoint, jwks_uri, redirect_url} or {ok: false, error}',
+                'OpenID: {ok, issuer, authorization_endpoint, token_endpoint, jwks_uri, redirect_url}; SAML: {ok, protocol, entity_id, sso_url, certificates, acs_url, metadata_url}; or {ok: false, error}',
               ),
               ...errors(400),
             },
@@ -6273,6 +6366,8 @@ export function openApiSpec(): Record<string, unknown> {
       // ------------------------------------------------------------------ ops
       '/health': { get: op('Operations', 'Health and version', NONE, { responses: { 200: ok('OK') } }) },
       '/health/live': { get: op('Operations', 'Liveness probe', NONE, { responses: { 200: ok('Alive') } }) },
+      ...scimPaths('/scim/v2', 'project users'),
+      ...scimPaths('/admin/scim/v2', 'Studio members'),
       '/health/ready': {
         get: op('Operations', 'Readiness probe', NONE, { responses: { 200: ok('Ready'), 503: ok('Not ready') } }),
       },
@@ -6285,6 +6380,11 @@ export function openApiSpec(): Record<string, unknown> {
       securitySchemes: {
         apiKey: { type: 'apiKey', in: 'header', name: 'apikey', description: 'anon or service_role key' },
         bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        scim: {
+          type: 'http',
+          scheme: 'bearer',
+          description: 'A SCIM token from /admin/v1/scim/tokens; each works only at its own base',
+        },
       },
       schemas: {
         Error: {

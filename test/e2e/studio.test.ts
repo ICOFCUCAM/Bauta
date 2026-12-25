@@ -379,7 +379,7 @@ test('SQL editor: results, errors with line numbers, read-only mode', async () =
 
   // "Explain" opens the plan page with this query.
   await page.fill('textarea.sql-editor', 'SELECT name FROM public.projects WHERE budget > 10;');
-  await page.getByRole('link', { name: 'Explain' }).click();
+  await page.locator('#content').getByRole('link', { name: 'Explain' }).click();
   await page.waitForSelector('textarea[aria-label="Query to explain"]');
   assert.equal(
     await page.inputValue('textarea[aria-label="Query to explain"]'),
@@ -928,14 +928,16 @@ test('connect page, getting started checklist and infrastructure, database advis
   await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_BAUTA_URL")');
   assert.equal(await page.locator('.connect-steps > li').count(), 8);
   await page.locator('[data-file=".env.local"]').waitFor();
-  // The sidebar has the four kinds; MCP is its own module.
-  assert.deepEqual(await page.$$eval('#context a.ctx-link', (as) => as.map((a) => a.textContent)), [
+  // The integration centre: five tabs, full width (no workspace menu), MCP one of them.
+  assert.deepEqual(await page.$$eval('.connect-kinds a.connect-kind strong', (ss) => ss.map((x) => x.textContent)), [
     'Framework',
     'Server',
     'Direct',
     'ORM',
+    'MCP',
   ]);
-  await page.locator('#context a.ctx-link', { hasText: 'Server' }).click();
+  assert.equal(await page.locator('#context a.ctx-link').count(), 0);
+  await page.locator('.connect-kinds a[data-kind="server"]').click();
   await page.waitForFunction(() => location.hash === '#/connect?method=server');
   await page.locator('.connect-steps a.chip', { hasText: 'Python' }).first().click();
   await page.getByRole('tab', { name: 'Commands' }).click();
@@ -954,7 +956,7 @@ test('connect page, getting started checklist and infrastructure, database advis
   await go('connect?method=direct');
   await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
   await go('mcp');
-  await page.locator('.rail a.active[data-module="mcp"]').waitFor();
+  await page.locator('.rail a.active[data-module="connect"]').waitFor();
   await page.waitForSelector('pre.code:has-text("Only the anon (public) key goes into client code")');
   await go('connect');
   await shot('connect');
@@ -1246,15 +1248,15 @@ test('workflows: create one, run it, and see each step of the run', async () => 
 
 test('navigation: module rail and contextual sidebars, every entry renders, old addresses still work, the command menu reaches new pages', async () => {
   await go('overview');
-  // The rail: six areas, one link per module.
+  // The navigation: five groups, one link per workspace.
   const areas = await page.$$eval('.rail .rail-group', (gs) =>
     gs.map((g) => g.querySelector('.rail-area')?.textContent),
   );
-  assert.deepEqual(areas, ['Project', 'Database', 'Services', 'Developer tools', 'Operations', 'Platform']);
+  assert.deepEqual(areas, ['Project', 'Build', 'Develop', 'Observe', 'Platform']);
   const modules = await page.$$eval('.rail a.rail-link', (as) =>
     as.map((a) => ({ id: a.getAttribute('data-module') ?? '', href: a.getAttribute('href') ?? '' })),
   );
-  for (const id of ['overview', 'connect', 'tables', 'auth', 'storage', 'log-explorer', 'security', 'settings'])
+  for (const id of ['overview', 'connect', 'database', 'auth', 'storage', 'log-explorer', 'security', 'settings'])
     assert.ok(
       modules.some((m) => m.id === id),
       id,
@@ -1302,7 +1304,7 @@ test('navigation: module rail and contextual sidebars, every entry renders, old 
   );
   // The breadcrumb follows the hashchange event, which fires after location.hash changes: wait for it.
   await page.waitForFunction(() => /Password policies/.test(document.getElementById('crumbs')?.textContent ?? ''));
-  assert.match(await page.locator('#crumbs').innerText(), /Services.*Authentication.*Password policies/s);
+  assert.match(await page.locator('#crumbs').innerText(), /Build.*Authentication.*Password policies/s);
   // Each module's header names what it manages, from the database's own counts.
   // (A reload, so the figures are fetched now and not up to 15 seconds ago.)
   await page.reload();
@@ -1313,7 +1315,8 @@ test('navigation: module rail and contextual sidebars, every entry renders, old 
   const buckets = (await s.ctx.db.query('SELECT count(*)::int AS n FROM storage.buckets')).rows[0].n as number;
   await page.locator('[data-facts="storage"]', { hasText: `${buckets.toLocaleString()} bucket` }).waitFor();
   // Client libraries: every SDK with its install line and this project's address (M4.C3).
-  await page.click('.rail a[data-module=libraries]');
+  await page.click('.rail a[data-module=api]');
+  await page.click('#context a[href="#/api/~libraries"]');
   await page.locator('h1', { hasText: 'Client libraries' }).waitFor();
   assert.equal(await page.locator('[data-library]').count(), 6);
   await page.locator('[data-library="python"] pre', { hasText: 'git+https://github.com/ICOFCUCAM/Bauta' }).waitFor();
@@ -1330,10 +1333,15 @@ test('navigation: module rail and contextual sidebars, every entry renders, old 
   await authTabs.waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Hide the module menu' }).click();
   await authTabs.waitFor({ state: 'hidden' });
-  // A bar with a tab of its own module that the sidebar lacks stays visible: the Database tab bar
-  // on Migrations (a module without a sidebar of its own) is still there.
+  // The Database workspace's menu has every tab of the Database page, so its tab bar folds away
+  // too, on Migrations as on every other tab; hiding the menu brings it back.
   await go('migrations');
-  await page.locator('#content nav.tabs[aria-label="Database sections"]').waitFor({ state: 'visible' });
+  const dbTabs = page.locator('#content nav.tabs[aria-label="Database sections"]');
+  await dbTabs.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Hide the module menu' }).click();
+  await dbTabs.waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Hide the module menu' }).click();
+  await dbTabs.waitFor({ state: 'hidden' });
   // The new pages show real data.
   await go('health');
   await page.locator('h1', { hasText: 'System health' }).waitFor();
@@ -1347,11 +1355,11 @@ test('navigation: module rail and contextual sidebars, every entry renders, old 
   await go('observability/~usage');
   await page.getByText('What the project used this month').waitFor();
   await go('migrations');
-  await page.locator('.rail a.active[data-module="migrations"]').waitFor();
+  await page.locator('.rail a.active[data-module="database"]').waitFor();
   // Old addresses are unchanged.
   await go('backups');
   await page.waitForFunction(() => location.hash === '#/backups');
-  await page.locator('.rail a.active[data-module="backups"]').waitFor();
+  await page.locator('.rail a.active[data-module="database"]').waitFor();
   await shot('navigation');
   // The command menu: an action for a new page, and its deep link.
   await page.keyboard.press('Control+k');
@@ -2830,6 +2838,57 @@ test('notebooks: text and SQL cells, run, and the results are kept', async () =>
   await shot('notebook');
   await go('notebooks');
   await page.waitForSelector('a.template-card:has-text("E2E investigation")');
+});
+
+test('engine: the audit log scrolls through older entries with few rows in the page; edits show at once', async () => {
+  await s.ctx.db.query(
+    `INSERT INTO bauta.audit_log (actor, action, target, ip, request_id, detail)
+     SELECT 'service_role', 'engine.scroll', 'row/' || g, '203.0.113.9', 'req-' || g,
+            CASE WHEN g = 450 THEN '{"newest": true}'::jsonb ELSE '{}'::jsonb END
+     FROM generate_series(1, 450) g`,
+  );
+  await go('logs?action=engine.scroll');
+  await page.waitForSelector('.vlist .badge:text-is("engine.scroll")');
+  // 450 entries, loaded 100 at a time as the list reaches its end; only those in view are drawn.
+  for (let i = 0; i < 30; i++) {
+    if (await page.locator('text=End of the log for these filters.').count()) break;
+    await page.locator('.vlist').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await page.waitForTimeout(150);
+  }
+  await page.waitForSelector('text=450 entries shown. End of the log for these filters.');
+  await page.locator('.vlist').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForSelector('.vlist .vlist-row[aria-posinset="450"]');
+  const drawn = await page.locator('.vlist .vlist-row').count();
+  assert.ok(drawn > 0 && drawn < 60, `rows in the page: ${drawn}`);
+
+  // Details open in a panel.
+  await page.locator('.vlist').evaluate((el) => el.scrollTo(0, 0));
+  await page.getByRole('button', { name: 'View' }).first().click();
+  await page.waitForSelector('#audit-detail pre:has-text("newest")');
+  await page.locator('#audit-detail').getByRole('button', { name: 'Close' }).click();
+  assert.equal(await page.locator('#audit-detail').count(), 0);
+
+  // A saved search appears, and its deletion shows before the server answers.
+  await page.getByRole('button', { name: 'Save search' }).click();
+  await fillDialog({ Name: 'Engine rows' }, 'Save');
+  await page.waitForSelector('.saved-search a:text-is("Engine rows")');
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/sentinel/v1/audit-log/filters/*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Delete Engine rows' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForSelector('.saved-search a:text-is("Engine rows")', { state: 'detached' });
+  release();
+  await page.waitForSelector('text=Saved search deleted');
+  await page.unroute('**/sentinel/v1/audit-log/filters/*');
+
+  // Leaving the page unmounts it: no engine tree is left running.
+  await go('overview');
+  const engineUrl = '/studio/app/engine/ui.js'; // the module the page itself loaded
+  assert.equal(await page.evaluate((u) => import(u).then((m) => m.mountedCount()), engineUrl), 0);
 });
 
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {

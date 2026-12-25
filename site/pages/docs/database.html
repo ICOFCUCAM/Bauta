@@ -383,7 +383,7 @@ npx bauta deploy add-standby --primary-ip 10.0.0.2 --standby-ip 10.0.0.3  # on a
 <pre class="code"><code class="language-bash">docker compose stop db
 docker compose run --rm --no-deps -e PRIMARY_HOST=db-standby --entrypoint sh db /standby/rejoin.sh
 docker compose up -d db</code></pre>
-Add <code>-e FORCE_COPY=1</code> to copy the new primary from scratch instead. Then list the old primary in <code>DATABASE_FAILOVER_HOSTS</code>, so it can take over again in turn.</li>
+Add <code>-e FORCE_COPY=1</code> to copy the new primary from scratch instead. The scripts in <code>standby/</code> are written once, when the standby is added; after upgrading Bauta, <code>npx bauta deploy add-standby --refresh-scripts</code> rewrites them (and those in <code>standby-server/standby/</code>, which you copy to the second server again) with the new version's, changing nothing else. Standbys added before 2026-12-25 need it on PostgreSQL images based on Debian, which have <code>gosu</code> rather than <code>su-exec</code>. Then list the old primary in <code>DATABASE_FAILOVER_HOSTS</code>, so it can take over again in turn.</li>
 <li>Point-in-time recovery continues from the new primary; take a backup to start a fresh recovery window. Pipelines that read changes with logical replication need to be started again, because their replication slots were on the old primary.</li>
 <li>Bauta itself still runs on one server. To keep the API up when a whole server is lost, also run Bauta on the second server, with the same <code>bauta.env</code>, behind a load balancer.</li>
 </ul>

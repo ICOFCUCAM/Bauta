@@ -164,10 +164,16 @@ test('off-site backups: copied after each backup, listed, fetched back after los
 test('off-site copies are read back and checked; a damaged copy is reported (M2.3)', async () => {
   const b = await s.backups.create('manual');
   assert.equal(b.state, 'completed', b.error);
+  // The check runs in the background after the 202: wait for one newer than the last seen, or a
+  // slow runner can still be shown the previous check.
+  let seen: string | undefined;
   const latest = async () => {
     for (let i = 0; i < 100; i++) {
       const [v] = (await req('GET', '/admin/v1/backups/offsite/verifications')).json();
-      if (v?.finished_at) return v;
+      if (v?.finished_at && v.id !== seen) {
+        seen = v.id;
+        return v;
+      }
       await new Promise((r) => setTimeout(r, 100));
     }
     throw new Error('the check did not finish');
@@ -179,6 +185,7 @@ test('off-site copies are read back and checked; a damaged copy is reported (M2.
   const scheduled = await verifier.tick();
   assert.equal(scheduled?.kind, 'scheduled');
   assert.equal(scheduled?.ok, true, JSON.stringify(scheduled));
+  seen = scheduled?.id;
   assert.equal(await verifier.tick(), null, 'not due again until the next @weekly time');
   const first = await req('POST', '/admin/v1/backups/offsite/verify');
   assert.equal(first.statusCode, 202, first.body);

@@ -51,7 +51,7 @@ export function replace(el, ...children) {
 // ---------------------------------------------------------------------------- icons
 
 /** Small inline SVG icons (built with DOM APIs, not markup strings). */
-const ICONS = {
+export const ICONS = {
   home: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
   table: 'M3 4h18v16H3zM3 9h18M3 14h18M9 4v16',
   code: 'M8 6 2 12l6 6M16 6l6 6-6 6',

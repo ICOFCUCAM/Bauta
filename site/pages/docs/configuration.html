@@ -450,11 +450,12 @@
 <tr><td><code>HOMEPAGE_ENABLED</code></td><td><code>true</code></td><td>Serve the product homepage at <code>/</code> (static files from <code>site/</code>; links to Studio and the status page appear only when those are on). Set <code>false</code> to answer <code>/</code> with 404.</td></tr>
 </tbody>
 </table></div>
-<p>Team members can sign in to Studio through the company's OpenID Connect provider (<a href="/docs/api-access#single-sign-on-openid-connect">api-access.md</a>):</p>
+<p>Team members can sign in to Studio through the company's OpenID Connect or SAML provider (<a href="/docs/api-access#single-sign-on-openid-connect-or-saml">api-access.md</a>):</p>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td><code>ADMIN_SSO_ISSUER</code></td><td></td><td>The provider's issuer URL; setting it turns single sign-on on</td></tr>
+<tr><td><code>ADMIN_SSO_SAML_METADATA</code></td><td></td><td>Instead of the issuer: the SAML provider's metadata XML (needs named domains, not <code>*</code>)</td></tr>
 <tr><td><code>ADMIN_SSO_CLIENT_ID</code></td><td></td><td>Client id registered at the provider</td></tr>
 <tr><td><code>ADMIN_SSO_SECRET</code></td><td></td><td>Its client secret</td></tr>
 <tr><td><code>ADMIN_SSO_DOMAINS</code></td><td></td><td>Email domains allowed to sign in, comma-separated (required)</td></tr>

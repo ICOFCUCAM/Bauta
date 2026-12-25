@@ -265,7 +265,7 @@ Both actions are `POST /admin/v1/database/failover` with `{ "target": "host:port
   docker compose run --rm --no-deps -e PRIMARY_HOST=db-standby --entrypoint sh db /standby/rejoin.sh
   docker compose up -d db
   ```
-  Add `-e FORCE_COPY=1` to copy the new primary from scratch instead. Then list the old primary in `DATABASE_FAILOVER_HOSTS`, so it can take over again in turn.
+  Add `-e FORCE_COPY=1` to copy the new primary from scratch instead. The scripts in `standby/` are written once, when the standby is added; after upgrading Bauta, `npx bauta deploy add-standby --refresh-scripts` rewrites them (and those in `standby-server/standby/`, which you copy to the second server again) with the new version's, changing nothing else. Standbys added before 2026-12-25 need it on PostgreSQL images based on Debian, which have `gosu` rather than `su-exec`. Then list the old primary in `DATABASE_FAILOVER_HOSTS`, so it can take over again in turn.
 - Point-in-time recovery continues from the new primary; take a backup to start a fresh recovery window. Pipelines that read changes with logical replication need to be started again, because their replication slots were on the old primary.
 - Bauta itself still runs on one server. To keep the API up when a whole server is lost, also run Bauta on the second server, with the same `bauta.env`, behind a load balancer.
 

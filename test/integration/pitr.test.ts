@@ -230,6 +230,19 @@ test('recover to a named restore point', async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+test('a salt file removed while archiving comes back with the salt in use, not a new one', async () => {
+  const file = path.join(DIR, 'pitr', 'key.json');
+  const salt = JSON.parse(await readFile(file, 'utf8')).salt;
+  await rm(file);
+  await s.ctx.db.query(`INSERT INTO public.ledger (note) VALUES ('salt check')`);
+  await admin('SELECT pg_switch_wal()');
+  await s.pitr.tick();
+  for (let i = 0; i < 40 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 250));
+  // A new salt would no longer match the key the archive is encrypted with, and recovery would
+  // read every file as garbage ("incorrect header check").
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).salt, salt);
+});
+
 test('the archive is copied off-site, and recovery works after the local archive is deleted (M2.1)', async (t) => {
   const s3 = await startFakeS3('pitr-offsite');
   const cfg = s.ctx.cfg.backups;

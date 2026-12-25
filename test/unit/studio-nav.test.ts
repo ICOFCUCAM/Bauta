@@ -27,7 +27,7 @@ const { AREAS, MODULES, moduleFor, itemFor, visible } = (await import(spec)) as 
 const main = readFileSync(new URL('../../studio/app/main.js', import.meta.url), 'utf8');
 const dom = readFileSync(new URL('../../studio/app/dom.js', import.meta.url), 'utf8');
 // The router's routes, read from main.js (it needs a browser to import).
-const routes = [...main.matchAll(/\{ pattern: \/(.+?)\/, nav: '([a-z-]+)'/g)].map((m) => ({
+const routes = [...main.matchAll(/\{\s*pattern: \/(.+?)\/,\s*nav: '([a-z-]+)'/g)].map((m) => ({
   re: new RegExp(m[1].replace(/\\\//g, '/')),
   nav: m[2],
 }));
@@ -76,7 +76,11 @@ test('every page of the router is in a module (account pages aside)', () => {
 });
 
 test('the longest prefix wins, and a matching query beats a plain entry', () => {
-  assert.equal(moduleFor('#/database/~migrations')?.id, 'migrations');
+  // Migrations, branches, backups, the SQL and table editors are all in the Database workspace.
+  assert.equal(moduleFor('#/database/~migrations')?.id, 'database');
+  assert.equal(moduleFor('#/tables/public.x')?.id, 'database');
+  assert.equal(moduleFor('#/backups')?.id, 'database');
+  assert.equal(moduleFor('#/mcp')?.id, 'connect');
   assert.equal(moduleFor('#/database/~roles')?.id, 'database');
   assert.equal(moduleFor('#/settings/~storage')?.id, 'storage');
   assert.equal(moduleFor('#/settings/~general')?.id, 'settings');
@@ -119,6 +123,6 @@ test('each module has its own icon, and every icon exists', () => {
   }
   assert.deepEqual(
     AREAS.map((a) => a.label),
-    ['Project', 'Database', 'Services', 'Developer tools', 'Operations', 'Platform'],
+    ['Project', 'Build', 'Develop', 'Observe', 'Platform'],
   );
 });

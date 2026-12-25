@@ -31,14 +31,32 @@ const admin = (url: string) => s.app.inject({ url, headers: { apikey: key } });
 test('database server metrics: WAL, checkpoints, I/O, temporary files, transaction ID age, dead rows', async () => {
   await s.sampler.sample(); // the first reading of the counters
   // Work for the database: WAL from inserts, dead rows from deletes, a sort that spills to disk.
-  await s.ctx.db.query(
-    `CREATE TABLE public.churn AS SELECT g AS id, repeat('x', 200) AS pad FROM generate_series(1, 20000) g`,
-  );
-  await s.ctx.db.query(`DELETE FROM public.churn WHERE id % 2 = 0`);
-  await s.ctx.db.query(
-    `SET work_mem = '64kB'; SELECT count(*) FROM (SELECT pad FROM public.churn ORDER BY md5(pad || id)) x; RESET work_mem`,
-  );
-  await new Promise((r) => setTimeout(r, 1100)); // statistics are reported at the end of transactions (and at most every second)
+  // On one connection: a backend reports its statistics at the end of a transaction, but at most
+  // once a second, so one more transaction after a pause makes it report the work.
+  const c = await s.ctx.db.pool.connect();
+  const tempBefore = async () =>
+    Number(
+      (await c.query(`SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database()`)).rows[0].temp_bytes,
+    );
+  const before = await tempBefore();
+  try {
+    await c.query(
+      `CREATE TABLE public.churn AS SELECT g AS id, repeat('x', 200) AS pad FROM generate_series(1, 20000) g`,
+    );
+    await c.query(`DELETE FROM public.churn WHERE id % 2 = 0`);
+    await c.query(
+      `SET work_mem = '64kB'; SELECT count(*) FROM (SELECT pad FROM public.churn ORDER BY md5(pad || id)) x; RESET work_mem`,
+    );
+    await new Promise((r) => setTimeout(r, 1100));
+    await c.query('SELECT 1');
+    // Postgres 14 passes statistics on through a collector process: wait until they arrive.
+    for (let i = 0; i < 50 && (await tempBefore()) <= before; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      await c.query(`SELECT pg_stat_clear_snapshot()`);
+    }
+  } finally {
+    c.release();
+  }
   // The project-wide sample is taken at most once in 50 seconds (by any server): forget the first.
   await s.ctx.db.query(`DELETE FROM bauta.metric_points WHERE node = 'project'`);
   const points = await s.sampler.sample();
@@ -48,8 +66,9 @@ test('database server metrics: WAL, checkpoints, I/O, temporary files, transacti
   assert.equal(typeof v('db_checkpoints_requested_per_min'), 'number');
   assert.ok((v('db_temp_bytes_per_min') ?? 0) > 0, `temp ${v('db_temp_bytes_per_min')}`);
   assert.ok((v('db_temp_files_per_min') ?? 0) >= 1);
-  // pg_stat_io is Postgres 16+ (the test server is 16).
-  assert.equal(typeof v('db_io_write_bytes_per_min'), 'number');
+  // pg_stat_io is Postgres 16+: on an older server the I/O metrics are left out, not zero.
+  const pgVersion = Number((await s.ctx.db.query(`SHOW server_version_num`)).rows[0].server_version_num);
+  assert.equal(typeof v('db_io_write_bytes_per_min'), pgVersion >= 160000 ? 'number' : 'undefined');
   const xid = v('db_xid_age')!;
   assert.ok(xid > 0 && xid < 2_000_000_000);
   assert.ok(v('db_xid_wraparound_percent')! >= 0 && v('db_xid_wraparound_percent')! < 100);

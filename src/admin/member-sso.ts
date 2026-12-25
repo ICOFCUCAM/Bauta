@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import { SAML, ValidateInResponseTo, generateServiceProviderMetadata, type CacheProvider } from '@node-saml/node-saml';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { SecretBox } from '../auth/mfa.js';
 import { Oidc, type Http, type ProviderDef } from '../auth/providers.js';
+import { parseIdpMetadata } from '../auth/sso.js';
 import type { OAuthProviderConfig } from '../config.js';
 import { ApiError } from '../rest/query.js';
 import { setStudioCookie, wantsCookie } from './studio-cookie.js';
@@ -13,6 +15,11 @@ import type { MemberService } from './members.js';
  * Connect identity provider (Okta, Entra ID, Google Workspace, Keycloak...), limited to the
  * company's email domains. Authorization code flow with PKCE, state and nonce; the ID token's
  * signature, issuer, audience and expiry are checked, and its email must be verified.
+ *
+ * Or through a SAML 2.0 identity provider (M6.15): ADMIN_SSO_SAML_METADATA holds its metadata. The
+ * flow is SP-initiated only (every response must answer a request Bauta made, once), the assertion
+ * must be signed by a certificate in that metadata, and replayed assertions are refused. SAML has no
+ * "email verified": the address is trusted only within ADMIN_SSO_DOMAINS, which may not be *.
  *
  * The browser comes back to Studio with a one-time code (60 seconds) that Studio exchanges for the
  * session, so the session token never appears in a URL.
@@ -52,7 +59,31 @@ export function memberSsoRoutes(app: FastifyInstance, ctx: Ctx, members: MemberS
    */
   app.post('/admin/v1/settings/test-sso', async (req) => {
     const claims = await requireService(ctx, req);
-    const given = String(((req.body ?? {}) as { issuer?: unknown }).issuer ?? '')
+    const body = (req.body ?? {}) as { issuer?: unknown; saml_metadata?: unknown };
+    // SAML (M6.15): check the pasted metadata, or the metadata in use when no issuer is given.
+    const metadata =
+      typeof body.saml_metadata === 'string' && body.saml_metadata.trim()
+        ? body.saml_metadata
+        : !body.issuer && cfg.adminSso?.samlMetadata;
+    if (metadata) {
+      try {
+        const p = parseIdpMetadata(metadata);
+        await audit(ctx, req, claims, 'settings.test_sso', p.entityId, { ok: true, protocol: 'saml' });
+        return {
+          ok: true,
+          protocol: 'saml',
+          entity_id: p.entityId,
+          sso_url: p.ssoUrl,
+          certificates: p.certificates.length,
+          acs_url: `${cfg.auth.externalUrl}/admin/v1/session/saml/acs`,
+          metadata_url: `${cfg.auth.externalUrl}/admin/v1/session/saml/metadata`,
+        };
+      } catch (e) {
+        await audit(ctx, req, claims, 'settings.test_sso', 'saml', { ok: false, protocol: 'saml' });
+        return { ok: false, protocol: 'saml', error: (e as Error).message.slice(0, 300) };
+      }
+    }
+    const given = String(body.issuer ?? '')
       .trim()
       .replace(/\/$/, '');
     const issuer = given || cfg.adminSso?.issuer;
@@ -88,6 +119,18 @@ export function memberSsoRoutes(app: FastifyInstance, ctx: Ctx, members: MemberS
   /** Start: off to the identity provider. */
   app.get('/admin/v1/session/sso', async (_req, reply) => {
     const sso = conf();
+    if (sso.samlMetadata) {
+      await db.query(`DELETE FROM bauta.admin_sso_flows WHERE expires_at < now()`);
+      const cache = samlCache(async (requestId) => {
+        await db.query(
+          `INSERT INTO bauta.admin_sso_flows (state, nonce, verifier, expires_at)
+           VALUES ($1, 'saml', '', now() + make_interval(mins => $2))`,
+          [requestId, FLOW_MINUTES],
+        );
+      });
+      const url = await samlClient(cache).getAuthorizeUrlAsync(b64url(randomBytes(16)), {});
+      return reply.redirect(url, 302);
+    }
     const doc = await oidc.discover(sso.issuer).catch((e: Error) => {
       throw new ApiError(502, `Could not reach the identity provider: ${e.message}`, 'sso_unavailable');
     });
@@ -160,33 +203,186 @@ export function memberSsoRoutes(app: FastifyInstance, ctx: Ctx, members: MemberS
       if (!email || claims.email_verified !== true)
         throw new ApiError(403, 'The identity provider did not confirm your email address');
       const name = typeof claims.name === 'string' ? claims.name.slice(0, 100) : null;
-      const s = await members.ssoSignIn({ subject: `${claims.iss}|${claims.sub}`, email, name }, req);
-      const actor = { role: 'service_role' as const, actor: `member:${s.member.email}` };
-      await audit(ctx, req, actor, s.joined ? 'member.join' : 'member.sign_in', s.member.id, {
-        sso: true,
-        role: s.member.role,
-      });
-      const code = b64url(randomBytes(32));
-      await db.query(
-        `INSERT INTO bauta.admin_sso_flows (state, nonce, verifier, expires_at)
-         VALUES ($1, 'exchange', $2, now() + make_interval(secs => $3))`,
-        [
-          b64url(sha(code)),
-          box.seal(Buffer.from(JSON.stringify({ t: s.token, e: s.expires_at, m: s.mfa }))),
-          EXCHANGE_SECONDS,
-        ],
-      );
-      return reply.redirect(studio(`#/sso?code=${code}`), 302);
+      return await finish(req, reply, { subject: `${claims.iss}|${claims.sub}`, email, name }, 'oidc');
     } catch (e) {
-      ctx.sentinel.record({
-        ip: req.ip,
-        kind: 'admin_sso_failed',
-        category: 'auth',
-        severity: 2,
-        detail: { error: (e as Error).message.slice(0, 300) },
-      });
-      return fail(e instanceof ApiError ? e.message : 'Single sign-on failed: try again');
+      return refused(req, e, fail);
     }
+  });
+
+  /** A verified identity: sign the member in and hand Studio a one-time code for the session. */
+  async function finish(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    p: { subject: string; email: string; name: string | null },
+    protocol: 'oidc' | 'saml',
+  ) {
+    const s = await members.ssoSignIn(p, req);
+    const actor = { role: 'service_role' as const, actor: `member:${s.member.email}` };
+    await audit(ctx, req, actor, s.joined ? 'member.join' : 'member.sign_in', s.member.id, {
+      sso: true,
+      protocol,
+      role: s.member.role,
+    });
+    const code = b64url(randomBytes(32));
+    await db.query(
+      `INSERT INTO bauta.admin_sso_flows (state, nonce, verifier, expires_at)
+       VALUES ($1, 'exchange', $2, now() + make_interval(secs => $3))`,
+      [
+        b64url(sha(code)),
+        box.seal(Buffer.from(JSON.stringify({ t: s.token, e: s.expires_at, m: s.mfa }))),
+        EXCHANGE_SECONDS,
+      ],
+    );
+    // After the identity provider's POST, 303 so the browser follows with a GET.
+    return reply.redirect(studio(`#/sso?code=${code}`), protocol === 'saml' ? 303 : 302);
+  }
+
+  function refused(req: FastifyRequest, e: unknown, fail: (m: string) => FastifyReply) {
+    ctx.sentinel.record({
+      ip: req.ip,
+      kind: 'admin_sso_failed',
+      category: 'auth',
+      severity: 2,
+      detail: { error: (e as Error).message.slice(0, 300) },
+    });
+    return fail(e instanceof ApiError ? e.message : 'Single sign-on failed: try again');
+  }
+
+  // ------------------------------------------------------------------ SAML (M6.15)
+
+  const samlEntityId = () => `${cfg.auth.externalUrl}/admin/v1/session/saml/metadata`;
+  const samlAcs = () => `${cfg.auth.externalUrl}/admin/v1/session/saml/acs`;
+  let parsed: { xml: string; idp: ReturnType<typeof parseIdpMetadata> } | null = null;
+  /** The identity provider's metadata, parsed once per value (a settings change replaces it). */
+  const idp = () => {
+    const xml = conf().samlMetadata;
+    if (!xml) throw new ApiError(404, 'SAML single sign-on is not set up', 'sso_disabled');
+    if (parsed?.xml !== xml) parsed = { xml, idp: parseIdpMetadata(xml) };
+    return parsed.idp;
+  };
+
+  /**
+   * Pending requests live in bauta.admin_sso_flows (nonce 'saml'), used once; assertion ids in
+   * auth.saml_used_assertions under a prefix of their own, so none is accepted twice.
+   */
+  function samlCache(onSave?: (requestId: string) => Promise<void>) {
+    let answered = false;
+    const take = async (key: string) =>
+      (
+        await db.query(
+          `DELETE FROM bauta.admin_sso_flows WHERE state = $1 AND nonce = 'saml' AND expires_at > now()
+           RETURNING now() AS at`,
+          [key],
+        )
+      ).rows[0]?.at as Date | undefined;
+    const cache: CacheProvider = {
+      saveAsync: async (key, value) => {
+        if (!onSave) throw new Error('unexpected request');
+        await onSave(key);
+        return { value, createdAt: Date.now() };
+      },
+      getAsync: async (key) =>
+        (
+          await db.query(
+            `SELECT now() AS at FROM bauta.admin_sso_flows WHERE state = $1 AND nonce = 'saml' AND expires_at > now()`,
+            [key],
+          )
+        ).rows[0]?.at?.toISOString() ?? null,
+      removeAsync: async (key) => (key ? ((await take(key))?.toISOString() ?? null) : null),
+      consumeAsync: async (key) => {
+        const at = await take(key);
+        if (!at) return null;
+        answered = true;
+        return at.toISOString();
+      },
+      saveIfAbsentAsync: async (key, _value, expiresAtMs) => {
+        const r = await db.query(
+          `INSERT INTO auth.saml_used_assertions (assertion_id, expires_at) VALUES ($1, $2)
+           ON CONFLICT DO NOTHING RETURNING 1`,
+          [`studio:${key}`.slice(0, 1000), new Date(expiresAtMs)],
+        );
+        return Boolean(r.rowCount);
+      },
+    };
+    return { cache, answered: () => answered };
+  }
+
+  function samlClient(c: { cache: CacheProvider }) {
+    const p = idp();
+    return new SAML({
+      callbackUrl: samlAcs(),
+      entryPoint: p.ssoUrl,
+      issuer: samlEntityId(),
+      audience: samlEntityId(),
+      idpIssuer: p.entityId,
+      idpCert: p.certificates.map((c) => `-----BEGIN CERTIFICATE-----\n${c}\n-----END CERTIFICATE-----`),
+      identifierFormat: p.nameIdFormat ?? 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+      wantAssertionsSigned: true,
+      wantAuthnResponseSigned: false,
+      validateInResponseTo: ValidateInResponseTo.always,
+      requestIdExpirationPeriodMs: FLOW_MINUTES * 60_000,
+      rejectReplayedAssertions: true,
+      acceptedClockSkewMs: 60_000,
+      maxAssertionAgeMs: FLOW_MINUTES * 60_000,
+      disableRequestedAuthnContext: true,
+      cacheProvider: c.cache,
+    });
+  }
+
+  /** Bauta's service provider metadata, to give the identity provider. Public: no secrets. */
+  app.get('/admin/v1/session/saml/metadata', async (_req, reply) => {
+    idp();
+    const xml = generateServiceProviderMetadata({
+      issuer: samlEntityId(),
+      callbackUrl: samlAcs(),
+      identifierFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+      wantAssertionsSigned: true,
+    });
+    return reply.type('application/samlmetadata+xml').send(xml);
+  });
+
+  /** The identity provider posts its signed response here (HTTP-POST binding). */
+  async function acs(req: FastifyRequest, reply: FastifyReply) {
+    const fail = (message: string) => reply.redirect(studio(`#/signin?error=${encodeURIComponent(message)}`), 303);
+    const sso = cfg.adminSso;
+    if (!sso?.samlMetadata) return fail('SAML single sign-on is not set up');
+    const form = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof form.SAMLResponse !== 'string' || form.SAMLResponse.length > 1024 * 1024)
+      return fail('The identity provider sent no SAML response');
+    try {
+      const c = samlCache();
+      const { profile } = await samlClient(c).validatePostResponseAsync({ SAMLResponse: form.SAMLResponse });
+      if (!profile || !c.answered()) throw new ApiError(400, 'The response answers no pending sign-in');
+      const attrs = {
+        ...(profile as Record<string, unknown>),
+        ...((profile.attributes as Record<string, unknown>) ?? {}),
+      };
+      const first = (...names: string[]) => {
+        for (const n of names) {
+          const v = [attrs[n]].flat()[0];
+          if (typeof v === 'string' && v.trim()) return v.trim();
+        }
+        return '';
+      };
+      const email = (
+        first('email', 'mail', 'emailAddress', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress') ||
+        (/@/.test(profile.nameID) ? profile.nameID : '')
+      ).toLowerCase();
+      if (!email) throw new ApiError(403, 'The identity provider sent no email address');
+      const name =
+        first('displayName', 'name', 'http://schemas.microsoft.com/identity/claims/displayname').slice(0, 100) || null;
+      return await finish(req, reply, { subject: `saml:${idp().entityId}|${profile.nameID}`, email, name }, 'saml');
+    } catch (e) {
+      return refused(req, e, fail);
+    }
+  }
+  void app.register(async (scope) => {
+    scope.addContentTypeParser(
+      'application/x-www-form-urlencoded',
+      { parseAs: 'string', bodyLimit: 2 * 1024 * 1024 },
+      (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))),
+    );
+    scope.post('/admin/v1/session/saml/acs', acs);
   });
 
   /** Studio trades the one-time code for the session. */

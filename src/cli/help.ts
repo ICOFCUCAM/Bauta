@@ -122,6 +122,8 @@ ${bold('Operations')}
                                  volumes, files and Caddy site (refused without --yes and the name)
   deploy add-standby [--dir deploy] [--primary-ip a --standby-ip b]
                                  A standby database Bauta can fail over to (same server, or a second one)
+  deploy add-standby --refresh-scripts [--dir deploy]
+                                 Rewrite only the standby's scripts with this version's (after an upgrade)
   deploy add-app-server --app-ip a [--primary-ip b] [--port 8000] [--dir deploy]
                                  Another server running Bauta on the same database; Caddy balances over both
   upgrade --to X.Y.Z [--dir deploy]   Verify the signed release and the licence, backup, rehearsal on a copy,

@@ -18,6 +18,7 @@ import {
 import { reportError } from '../main.js';
 import { matches, shortcutLabel } from '../shortcuts.js';
 import { SQL_TEMPLATES, SQL_TEMPLATE_GROUPS, templateUnavailable } from './sql-templates.js';
+import { SQL_DRAFT_KEY, SQL_HISTORY_KEY, SQL_TABS_KEY } from '../storage-keys.js';
 
 /**
  * The SQL editor (design 09): several tabs, saved queries (private or shared, in folders, with
@@ -25,13 +26,10 @@ import { SQL_TEMPLATES, SQL_TEMPLATE_GROUPS, templateUnavailable } from './sql-t
  * history, warnings before destructive statements, downloads and charts of results.
  */
 
-const DRAFT = 'bauta.studio.sql';
-const TABS = 'bauta.studio.sql.tabs';
-const HISTORY = 'bauta.studio.sql.history';
+const DRAFT = SQL_DRAFT_KEY;
+const TABS = SQL_TABS_KEY;
+const HISTORY = SQL_HISTORY_KEY;
 const HISTORY_MAX = 100;
-
-/** Storage keys that may hold queries: erased at sign-out. */
-export const SQL_STORAGE_KEYS = [DRAFT, TABS, HISTORY];
 
 const KEYWORDS =
   `SELECT FROM WHERE AND OR NOT NULL IS IN LIKE ILIKE BETWEEN EXISTS JOIN LEFT RIGHT INNER OUTER FULL CROSS ON USING

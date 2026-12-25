@@ -129,6 +129,8 @@ export interface AddStandbyOptions {
   primaryIp?: string;
   /** The other server's private IP, where the standby will listen. */
   standbyIp?: string;
+  /** On a folder that already has a standby: rewrite only the scripts in standby/ with this version's. */
+  refreshScripts?: boolean;
 }
 
 export async function addStandby(io: Io, o: AddStandbyOptions) {
@@ -142,6 +144,7 @@ export async function addStandby(io: Io, o: AddStandbyOptions) {
         `${f} is missing: add-standby works on a bauta deploy init (or add-project) folder`,
         'Use --dir deploy or --dir deploy/projects/<name>',
       );
+  if (o.refreshScripts) return refreshStandbyScripts(io, dir);
   const remote = Boolean(o.primaryIp || o.standbyIp);
   if (remote && !(o.primaryIp && o.standbyIp && IPV4.test(o.primaryIp) && IPV4.test(o.standbyIp)))
     throw new CliError(
@@ -258,4 +261,38 @@ volumes:
     io.out(`     Keep 5432 closed to the internet: the database only listens on ${o.primaryIp} and ${o.standbyIp}.`);
   } else io.out(`  3. ${bold('docker compose up -d db-standby')}  (copies the database, then follows it)`);
   io.out(`  4. ${bold('docker compose up -d bauta')}, then check Studio → Database → Failover.`);
+}
+
+/**
+ * The scripts are written once, by add-standby; a later fix to them (such as gosu on Debian-based
+ * PostgreSQL images) reaches an existing deployment only through this. Nothing but the scripts changes:
+ * no password, compose file or setting.
+ */
+async function refreshStandbyScripts(io: Io, dir: string) {
+  const folders = [path.join(dir, 'standby'), path.join(dir, 'standby-server', 'standby')].filter((d) =>
+    existsSync(path.join(d, 'start.sh')),
+  );
+  if (!folders.length)
+    throw new CliError(
+      'This deployment has no standby scripts to refresh',
+      'Run bauta deploy add-standby (without --refresh-scripts) to add a standby',
+    );
+  const scripts = [
+    ['prepare-primary.sh', PREPARE_PRIMARY],
+    ['start.sh', START_STANDBY],
+    ['rejoin.sh', REJOIN],
+  ] as const;
+  for (const d of folders)
+    for (const [name, text] of scripts) {
+      const file = path.join(d, name);
+      // Read, don't check first: a missing file is simply "updated" (no gap between check and use).
+      const before = await readFile(file, 'utf8').catch(() => null);
+      await writeFile(file, text, { mode: 0o755 });
+      await chmod(file, 0o755);
+      const changed = before !== text;
+      io.out(`${changed ? 'updated  ' : 'unchanged'} ${path.relative(dir, file)}`);
+    }
+  if (folders.some((d) => d.includes('standby-server')))
+    io.out('Copy standby-server/standby/ to the standby server again.');
+  io.out('The standby uses the new start.sh the next time its container starts: docker compose restart db-standby');
 }

@@ -179,6 +179,35 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
+<h3 id="studio-engine">Studio engine</h3>
+<ul>
+<li>Studio loads each page's code the first time it opens (and starts when its link is hovered): before the first screen it fetches about 180 KB of JavaScript instead of 1.6 MB.</li>
+<li>A component engine for Studio pages: Preact with Signals, written as htm templates, with no build step (about 12 KB compressed; MIT and Apache-2.0, licences in <code>studio/app/vendor/licenses/</code>). It comes with one data cache for admin API calls (shared requests, background refresh, refresh on tab focus, edits shown at once and rolled back if refused, emptied at sign-out), a virtualised list and a per-part error boundary with retry.</li>
+<li>The <strong>Audit log</strong> is the first page on it: older entries load as you scroll (only the rows in view are drawn, so thousands stay smooth), details open in a panel, a deleted saved search disappears at once, and the anchor checks refresh only their panel.</li>
+</ul>
+<h3 id="studio-look">Studio look</h3>
+<ul>
+<li>A new design system: neutral surfaces with one forest-green accent, and a dark theme designed on its own (near-black, panels stepping up in lightness, hairline borders). All text meets WCAG AA contrast in both themes.</li>
+<li>Buttons with depth and a press effect; one heading row in every card; figures inside a card separated by hairlines instead of boxed; a translucent header; tighter navigation rows.</li>
+<li>Pages load with a placeholder shaped like the page instead of &quot;Loading…&quot;, and fade in (both off with reduced motion). The sign-in card is centred on the screen.</li>
+<li>Overview: Project and Get started side by side, Services next to Project health, a clearer step list. Fixed: badges in tables (log levels) could be squeezed to one letter a line.</li>
+</ul>
+<h3 id="studio-navigation">Studio navigation</h3>
+<ul>
+<li>The navigation shows every workspace by name, in five groups that fold: Project, Build, Develop, Observe and Platform (36 rail icons became 23 workspaces). It still folds down to icons.</li>
+<li><strong>Database</strong> is one workspace: the table and SQL editors, notebooks, schema, migrations, branches, performance, operations, backups, security and configuration. Every workspace menu opens with its icon, name, purpose and live figures; Edge Functions has Secrets, Variables and its report.</li>
+<li><strong>Connect</strong> is a full-width integration centre with five large tabs: Framework, Server, Direct, ORM and MCP. Client libraries and the CLI are under API.</li>
+<li>Addresses are unchanged. Fixed: a chart tooltip could stay on screen after leaving a page, and breadcrumbs repeated a tab's name.</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li>Studio sign-in: after a session ended (idle timeout, or signed out on another device), signing in again could fail with &quot;This access token or session is invalid, expired or revoked&quot; until the browser was closed, because the old session cookie was checked before the password. Sign-in, password reset, invitations and the single sign-on hand-off now ignore it, and the new sign-in replaces it.</li>
+<li>Point-in-time recovery: if the archive's <code>key.json</code> went missing while WAL was being archived, Bauta wrote a new salt there while still encrypting with the old key, so recovery read the archive as garbage (&quot;incorrect header check&quot;), and an off-site restore kept the wrong local file instead of fetching the right one. It now puts back the salt in use.</li>
+<li>Notebooks: &quot;Saved&quot; could show while a text cell's change was still waiting to be sent, so leaving the page then lost it. Done now saves at once.</li>
+<li>The OpenAPI document now lists the SCIM endpoints (<code>/scim/v2</code> and <code>/admin/scim/v2</code>), with their own SCIM token scheme.</li>
+<li>Bauta no longer refuses to start, with <code>DATABASE_SQL_URL</code> set, when a table belongs to a role it can't grant for: it grants table by table and logs the tables it left out.</li>
+<li>The standby scripts work on Debian-based PostgreSQL images (<code>gosu</code>). <code>bauta deploy add-standby --refresh-scripts</code> rewrites an existing standby's scripts with the new version's and changes nothing else.</li>
+</ul>
 <h3 id="developer-experience-master-mandate-phase-m5">Developer experience (master mandate, phase M5)</h3>
 <p>Five developer-experience items (<code>docs/roadmap/MASTER-MANDATE.md</code>, M5). Every change is additive: no endpoint, response or default changed for valid requests.</p>
 <ul>
@@ -441,7 +470,7 @@
 <li><p><strong>Revoke the legacy JWT secret for user tokens.</strong> Once a signing key signs every new access token, <code>AUTH_LEGACY_SECRET_USER_TOKENS=false</code> (Project settings → API) refuses user tokens signed with <code>BAUTA_JWT_SECRET</code>; sessions continue with a refresh.</p></li>
 <li><p><strong>Templates.</strong> SQL templates for a password verification hook that locks an account after five wrong passwords and an MFA verification hook that spaces out code attempts, and for installing the database.dev package manager; a WebSocket function starter.</p></li>
 </ul>
-<h3 id="fixed">Fixed</h3>
+<h3 id="fixed-1">Fixed</h3>
 <ul>
 <li><strong><code>bauta upgrade</code>:</strong> when its own server rate-limits it (&quot;429 Too many requests&quot;) while it waits for the safety backup or the rehearsal, it now waits and asks again instead of aborting the upgrade.</li>
 <li><strong>Backups:</strong> a backup's manifest is written atomically. A status request that arrived while it was being written read half a file and answered 500, which made <code>bauta upgrade</code> abort its safety backup.</li>
@@ -654,7 +683,7 @@
 </ul></li>
 <li><strong>Migration <code>0030_token_purpose</code></strong> adds a <code>purpose</code> column to one-time tokens. It is additive and needs no downtime.</li>
 </ul>
-<h3 id="fixed-1">Fixed</h3>
+<h3 id="fixed-2">Fixed</h3>
 <ul>
 <li><strong>The <code>team</code> and <code>chat</code> starter templates no longer expose their policy helpers as API functions.</strong> <code>is_member</code>, <code>is_owner</code> and <code>in_room</code> now live in a <code>private</code> schema that the API does not serve, so they can no longer be called through <code>/rest/v1/rpc</code>. <code>create_team</code> runs with the caller's rights, and a trigger makes the creator the team's owner.</li>
 <li><strong>The security advisor only flags <code>SECURITY DEFINER</code> functions that can actually be called through the API</strong>: those in <code>API_SCHEMAS</code>, and never trigger functions.</li>
@@ -759,7 +788,7 @@
 <li><strong><code>CORS_ORIGINS=*</code> is refused in production</strong> with the <code>public</code>, <code>enterprise</code> and <code>high-risk</code> profiles. The default <code>standard</code> profile is unchanged.</li>
 <li><strong><code>auth.uid()</code> returns NULL</strong> for a token whose <code>sub</code> isn't a UUID (third-party tokens) instead of raising an error.</li>
 </ul>
-<h3 id="fixed-2">Fixed</h3>
+<h3 id="fixed-3">Fixed</h3>
 <ul>
 <li><strong>REST:</strong> <code>date</code> columns are returned as the calendar date (<code>&quot;2026-11-27&quot;</code>), as in PostgREST, instead of a timestamp at midnight UTC, which could show the wrong day.</li>
 <li><strong>Sentinel</strong> now inspects the User-Agent header for Log4Shell lookups (<code>jndi-injection</code>, <code>expr-lookup</code>), the most common place they are sent.</li>
@@ -926,7 +955,7 @@
 <li><strong>Operations:</strong> <code>GET /admin/v1/database/{storage,statistics,connections}</code>, <code>POST /admin/v1/database/maintenance</code>, and <code>POST /admin/v1/database/connections/{pid}/{cancel|terminate}</code>.</li>
 <li><strong>SQL editor:</strong> download results as CSV (formula cells neutralised) or JSON; warnings and a confirmation before destructive statements; an Explain button.</li>
 </ul>
-<h3 id="fixed-3">Fixed</h3>
+<h3 id="fixed-4">Fixed</h3>
 <ul>
 <li>Studio downloads that use <code>blob:</code> links: generated types, log exports, the support bundle, the storage log and file downloads. The DOM helper dropped those links.</li>
 </ul>
@@ -1022,7 +1051,7 @@
 <li><code>node dist/index.js copy-storage &lt;fs|s3&gt; &lt;fs|s3&gt;</code> moves existing files between backends, checking each file's SHA-256 before and after; it can be re-run and never changes the source.</li>
 <li>CI runs the storage tests against a third-party S3 implementation (Adobe S3Mock).</li>
 </ul>
-<h3 id="fixed-4">Fixed</h3>
+<h3 id="fixed-5">Fixed</h3>
 <ul>
 <li>The diagnostics test ignored the PostgreSQL client tools configured for CI (<code>PG_BIN_DIR</code>).</li>
 </ul>
@@ -1042,7 +1071,7 @@
 <li>The backup restore API takes <code>skip_files</code> (restore only the database).</li>
 <li>CI deploys the stack with Docker Compose, checks HTTPS and the diagnostics, and runs a real upgrade.</li>
 </ul>
-<h3 id="fixed-5">Fixed</h3>
+<h3 id="fixed-6">Fixed</h3>
 <ul>
 <li>An invalid <code>SITE_URL</code> made configuration loading crash instead of being listed with the other problems.</li>
 <li>Backup and PITR status files are written atomically: a read during a write could see half a file (<code>500</code>).</li>
@@ -1118,7 +1147,7 @@
 <li>A token can't create a token with more permissions than its own, and no permission reveals the service key.</li>
 <li>Admin tokens are never forwarded to Edge Function code.</li>
 </ul>
-<h3 id="fixed-6">Fixed</h3>
+<h3 id="fixed-7">Fixed</h3>
 <ul>
 <li>Point-in-time recovery: a recovery target given with microseconds (or less than a millisecond after a commit) is now kept exactly; it was rounded to the millisecond and could leave out a commit made just before it.</li>
 <li>Recovery drills failed to start PostgreSQL when <code>BACKUP_DIR</code> was a long path (Unix socket paths are limited to 107 bytes); the socket now gets its own short folder.</li>
@@ -1132,7 +1161,7 @@
 <li>Studio: a point-in-time recovery section on the Backups page. API under <code>/admin/v1/backups/pitr</code>. Prometheus metrics, and posture findings for stopped streaming, no base backup, a failed drill and a leftover replication slot.</li>
 <li>Docker Compose: <code>PITR_ENABLED</code>, and new database volumes allow replication connections (<code>scripts/allow-replication.sh</code>).</li>
 </ul>
-<h3 id="fixed-7">Fixed</h3>
+<h3 id="fixed-8">Fixed</h3>
 <ul>
 <li>In-place restores failed when the backup tools were newer than the database server (for example, the Docker image's PostgreSQL 17 tools with a PostgreSQL 16 server): <code>pg_restore</code> 17 sets <code>transaction_timeout</code>, which older servers reject. Restores now run the script through <code>psql</code> and leave out settings the server doesn't support. New test: backups and in-place restore as the recommended non-superuser owner role.</li>
 </ul>
@@ -1243,7 +1272,7 @@
 <li>The SQL endpoint is audited per query, has a 30s timeout and a row cap. Read-only mode can't be escaped with <code>COMMIT</code> or <code>SET</code>.</li>
 <li>The WAF's body-inspection exemption for admin endpoints now requires a verified service-role key.</li>
 </ul>
-<h3 id="fixed-8">Fixed</h3>
+<h3 id="fixed-9">Fixed</h3>
 <ul>
 <li>Writing a generated or identity column now returns 400 instead of 500.</li>
 </ul>
@@ -1268,7 +1297,7 @@
 <li><code>auth.signUp</code> in the client now resolves to <code>{ user, session }</code> (session is <code>null</code> while email confirmation is pending).</li>
 <li>Users may have no password (magic link, OAuth, invites) or no email (anonymous).</li>
 </ul>
-<h3 id="fixed-9">Fixed</h3>
+<h3 id="fixed-10">Fixed</h3>
 <ul>
 <li>The signup response could be sent before its transaction committed, so an immediate sign-in might not find the new user.</li>
 </ul>
@@ -1286,7 +1315,7 @@
 <li><code>Retry-After</code> reports the real time until the rate-limit window resets, instead of a fixed 60 seconds.</li>
 <li>Dependabot no longer proposes TypeScript major upgrades until typescript-eslint supports them.</li>
 </ul>
-<h3 id="fixed-10">Fixed</h3>
+<h3 id="fixed-11">Fixed</h3>
 <ul>
 <li>Upserts on a table's primary key (<code>Prefer: resolution=merge-duplicates</code> without <code>on_conflict</code>) returned 500, because primary-key columns were loaded as a string instead of an array.</li>
 </ul>

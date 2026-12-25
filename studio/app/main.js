@@ -3,48 +3,6 @@ import { api, ApiError } from './api.js';
 import { append, bytes, formDialog, h, icon, replace, toast, when } from './dom.js';
 import { openPalette, installPalette } from './cmdk.js';
 import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
-import { overviewPage } from './pages/overview.js';
-import { capacityPage, topologyPage } from './pages/command.js';
-import { privilegedPage } from './pages/privileged.js';
-import { baselinesPage } from './pages/baselines.js';
-import { organisationPage, orgSigninPage } from './pages/organisation.js';
-import { workflowPage, workflowsPage } from './pages/workflows.js';
-import { tablesPage } from './pages/tables.js';
-import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
-import { authPage, userPage } from './pages/auth.js';
-import { authAdminPage } from './pages/auth-security.js';
-import { riskPage } from './pages/auth-risk.js';
-import { storagePage, bucketPage } from './pages/storage.js';
-import { storageAdminPage } from './pages/storage-admin.js';
-import { observabilityPage, usagePage } from './pages/observability.js';
-import { cliPage, systemHealthPage } from './pages/system.js';
-import { databasePage } from './pages/database.js';
-import { connectPage } from './pages/connect.js';
-import { assistantPage } from './pages/assistant.js';
-import { webhooksPage, webhookPage } from './pages/webhooks.js';
-import { realtimePage } from './pages/realtime.js';
-import { realtimeInspectorPage } from './pages/realtime-inspector.js';
-import { realtimePoliciesPage } from './pages/scoped-policies.js';
-import { branchPage, branchesPage, maskingPage, mergeRequestsPage } from './pages/branches.js';
-import { notebookPage, notebooksPage } from './pages/notebooks.js';
-import { integrationsPage, pipelinePage, pipelinesPage, wrapperPage, wrappersPage } from './pages/integrations.js';
-import { stripeSyncPage } from './pages/stripe-sync.js';
-import { githubPage } from './pages/github.js';
-import { securityOpsPage } from './pages/security-ops.js';
-import { securityPage } from './pages/security.js';
-import { logsPage } from './pages/logs.js';
-import { apiPage } from './pages/api.js';
-import { librariesPage } from './pages/libraries.js';
-import { functionsPage, functionPage } from './pages/functions.js';
-import { backupsPage } from './pages/backups.js';
-import { licencePage } from './pages/licence.js';
-import { compliancePage } from './pages/compliance.js';
-import { decisionsPage, opalavaPage } from './pages/opalava.js';
-import { accessPage } from './pages/access.js';
-import { accountPage } from './pages/account.js';
-import { cliLoginPage } from './pages/cli-login.js';
-import { authSettingsPage, projectSettingsPage } from './pages/settings.js';
-import { advisorsPage, issuePage, issuesPage } from './pages/advisors.js';
 import {
   acceptScreen,
   emailChangeScreen,
@@ -53,98 +11,447 @@ import {
   signInScreen,
   ssoReturn,
 } from './pages/signin.js';
-import { mcpConsentPage } from './pages/account.js';
-import { loadProjectSwitcher, projectsPage } from './pages/projects.js';
-import { deploymentsPage } from './pages/deployments.js';
+import { SQL_STORAGE_KEYS } from './storage-keys.js';
+import { unmountDetached } from './engine/ui.js';
+import { clearCache } from './engine/query.js';
 import { AREAS, MODULES, areaOf, itemFor, moduleFor, visible } from './nav.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
 
 /** @type {{ pattern: RegExp; nav: string; render: Page }[]} */
+/** Each page's code, loaded the first time the page opens (and when its menu entry is hovered). */
+const P = {
+  access: () => import('./pages/access.js'),
+  account: () => import('./pages/account.js'),
+  advisors: () => import('./pages/advisors.js'),
+  api: () => import('./pages/api.js'),
+  assistant: () => import('./pages/assistant.js'),
+  auth: () => import('./pages/auth.js'),
+  authRisk: () => import('./pages/auth-risk.js'),
+  authSecurity: () => import('./pages/auth-security.js'),
+  backups: () => import('./pages/backups.js'),
+  baselines: () => import('./pages/baselines.js'),
+  branches: () => import('./pages/branches.js'),
+  cliLogin: () => import('./pages/cli-login.js'),
+  command: () => import('./pages/command.js'),
+  compliance: () => import('./pages/compliance.js'),
+  connect: () => import('./pages/connect.js'),
+  database: () => import('./pages/database.js'),
+  deployments: () => import('./pages/deployments.js'),
+  functions: () => import('./pages/functions.js'),
+  github: () => import('./pages/github.js'),
+  integrations: () => import('./pages/integrations.js'),
+  libraries: () => import('./pages/libraries.js'),
+  licence: () => import('./pages/licence.js'),
+  logs: () => import('./pages/logs.js'),
+  notebooks: () => import('./pages/notebooks.js'),
+  observability: () => import('./pages/observability.js'),
+  opalava: () => import('./pages/opalava.js'),
+  organisation: () => import('./pages/organisation.js'),
+  overview: () => import('./pages/overview.js'),
+  privileged: () => import('./pages/privileged.js'),
+  projects: () => import('./pages/projects.js'),
+  realtime: () => import('./pages/realtime.js'),
+  realtimeInspector: () => import('./pages/realtime-inspector.js'),
+  scopedPolicies: () => import('./pages/scoped-policies.js'),
+  security: () => import('./pages/security.js'),
+  securityOps: () => import('./pages/security-ops.js'),
+  settings: () => import('./pages/settings.js'),
+  sql: () => import('./pages/sql.js'),
+  storage: () => import('./pages/storage.js'),
+  storageAdmin: () => import('./pages/storage-admin.js'),
+  stripeSync: () => import('./pages/stripe-sync.js'),
+  system: () => import('./pages/system.js'),
+  tables: () => import('./pages/tables.js'),
+  webhooks: () => import('./pages/webhooks.js'),
+  workflows: () => import('./pages/workflows.js'),
+};
+
 const ROUTES = [
-  { pattern: /^overview$/, nav: 'overview', render: overviewPage },
-  { pattern: /^topology$/, nav: 'topology', render: topologyPage },
-  { pattern: /^deployments$/, nav: 'deployments', render: deploymentsPage },
-  { pattern: /^capacity$/, nav: 'capacity', render: capacityPage },
-  { pattern: /^health$/, nav: 'health', render: systemHealthPage },
-  { pattern: /^cli$/, nav: 'cli', render: cliPage },
-  { pattern: /^usage$/, nav: 'usage', render: () => usagePage() },
+  {
+    pattern: /^overview$/,
+    nav: 'overview',
+    load: P.overview,
+    render: async () => (await P.overview()).overviewPage(),
+  },
+  { pattern: /^topology$/, nav: 'topology', load: P.command, render: async () => (await P.command()).topologyPage() },
+  {
+    pattern: /^deployments$/,
+    nav: 'deployments',
+    load: P.deployments,
+    render: async () => (await P.deployments()).deploymentsPage(),
+  },
+  { pattern: /^capacity$/, nav: 'capacity', load: P.command, render: async () => (await P.command()).capacityPage() },
+  { pattern: /^health$/, nav: 'health', load: P.system, render: async () => (await P.system()).systemHealthPage() },
+  { pattern: /^cli$/, nav: 'cli', load: P.system, render: async () => (await P.system()).cliPage() },
+  {
+    pattern: /^usage$/,
+    nav: 'usage',
+    load: P.observability,
+    render: async () => (await P.observability()).usagePage(),
+  },
   // Migrations: the Database page's tab, also reachable from Operations.
-  { pattern: /^migrations$/, nav: 'migrations', render: () => databasePage(['migrations']) },
-  { pattern: /^projects$/, nav: 'projects', render: projectsPage },
-  { pattern: /^tables(?:\/([^/]+))?$/, nav: 'tables', render: tablesPage },
-  { pattern: /^sql$/, nav: 'sql', render: sqlPage },
-  { pattern: /^database$/, nav: 'database', render: databasePage },
-  { pattern: /^database\/~([a-z-]+)$/, nav: 'database', render: databasePage },
-  { pattern: /^auth$/, nav: 'auth', render: authPage },
-  { pattern: /^auth\/~settings$/, nav: 'auth', render: authSettingsPage },
+  {
+    pattern: /^migrations$/,
+    nav: 'migrations',
+    load: P.database,
+    render: async () => (await P.database()).databasePage(['migrations']),
+  },
+  {
+    pattern: /^projects$/,
+    nav: 'projects',
+    load: P.projects,
+    render: async () => (await P.projects()).projectsPage(),
+  },
+  {
+    pattern: /^tables(?:\/([^/]+))?$/,
+    nav: 'tables',
+    load: P.tables,
+    render: async (p) => (await P.tables()).tablesPage(p),
+  },
+  { pattern: /^sql$/, nav: 'sql', load: P.sql, render: async () => (await P.sql()).sqlPage() },
+  {
+    pattern: /^database$/,
+    nav: 'database',
+    load: P.database,
+    render: async (p) => (await P.database()).databasePage(p),
+  },
+  {
+    pattern: /^database\/~([a-z-]+)$/,
+    nav: 'database',
+    load: P.database,
+    render: async (p) => (await P.database()).databasePage(p),
+  },
+  { pattern: /^auth$/, nav: 'auth', load: P.auth, render: async () => (await P.auth()).authPage() },
+  {
+    pattern: /^auth\/~settings$/,
+    nav: 'auth',
+    load: P.settings,
+    render: async () => (await P.settings()).authSettingsPage(),
+  },
   {
     pattern: /^auth\/~(security|hooks|templates|oauth-apps|sso|audit|import|data)$/,
     nav: 'auth',
-    render: authAdminPage,
+    load: P.authSecurity,
+    render: async (p) => (await P.authSecurity()).authAdminPage(p),
   },
-  { pattern: /^auth\/~risk(?:\/([0-9a-f-]{36}))?$/, nav: 'auth', render: riskPage },
-  { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
-  { pattern: /^storage$/, nav: 'storage', render: storagePage },
-  { pattern: /^storage\/~([a-z0-9]+)$/, nav: 'storage', render: storageAdminPage },
-  { pattern: /^storage\/([^/]+)$/, nav: 'storage', render: bucketPage },
-  { pattern: /^webhooks$/, nav: 'webhooks', render: webhooksPage },
-  { pattern: /^webhooks\/([^/]+)$/, nav: 'webhooks', render: webhookPage },
-  { pattern: /^workflows$/, nav: 'workflows', render: workflowsPage },
-  { pattern: /^workflows\/([a-z0-9_-]+)$/, nav: 'workflows', render: workflowPage },
-  { pattern: /^functions$/, nav: 'functions', render: functionsPage },
-  { pattern: /^functions\/([^/]+)$/, nav: 'functions', render: functionPage },
-  { pattern: /^backups$/, nav: 'backups', render: backupsPage },
-  { pattern: /^realtime$/, nav: 'realtime', render: realtimePage },
-  { pattern: /^realtime\/inspector$/, nav: 'realtime', render: realtimeInspectorPage },
-  { pattern: /^realtime\/policies$/, nav: 'realtime', render: realtimePoliciesPage },
-  { pattern: /^integrations$/, nav: 'integrations', render: integrationsPage },
-  { pattern: /^integrations\/wrappers$/, nav: 'integrations', render: wrappersPage },
-  { pattern: /^integrations\/stripe-sync$/, nav: 'integrations', render: stripeSyncPage },
-  { pattern: /^integrations\/github$/, nav: 'integrations', render: githubPage },
-  { pattern: /^integrations\/wrappers\/([^/]+)$/, nav: 'integrations', render: wrapperPage },
-  { pattern: /^branches$/, nav: 'branches', render: branchesPage },
-  { pattern: /^branches\/merge-requests$/, nav: 'branches', render: mergeRequestsPage },
-  { pattern: /^branches\/masking$/, nav: 'branches', render: maskingPage },
-  { pattern: /^branches\/([^/?]+)$/, nav: 'branches', render: branchPage },
-  { pattern: /^notebooks$/, nav: 'notebooks', render: notebooksPage },
-  { pattern: /^notebooks\/([^/?]+)$/, nav: 'notebooks', render: notebookPage },
-  { pattern: /^integrations\/pipelines$/, nav: 'integrations', render: pipelinesPage },
-  { pattern: /^integrations\/pipelines\/new$/, nav: 'integrations', render: (p) => pipelinesPage(p, true) },
-  { pattern: /^integrations\/pipelines\/([^/]+)$/, nav: 'integrations', render: pipelinePage },
-  { pattern: /^security$/, nav: 'security', render: securityPage },
-  { pattern: /^baselines$/, nav: 'baselines', render: baselinesPage },
-  { pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/, nav: 'security', render: securityOpsPage },
-  { pattern: /^logs$/, nav: 'logs', render: logsPage },
-  { pattern: /^advisors$/, nav: 'advisors', render: advisorsPage },
-  { pattern: /^advisors\/~([a-z]+)$/, nav: 'advisors', render: advisorsPage },
-  { pattern: /^issues$/, nav: 'issues', render: issuesPage },
-  { pattern: /^issues\/(.+)$/, nav: 'issues', render: issuePage },
-  { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
-  { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
-  { pattern: /^api\/~libraries$/, nav: 'libraries', render: librariesPage },
-  { pattern: /^api$/, nav: 'api', render: apiPage },
-  { pattern: /^api\/~([a-z]+)$/, nav: 'api', render: apiPage },
-  { pattern: /^api\/~(webhooks)\/([0-9a-f-]{36})$/, nav: 'api', render: apiPage },
-  { pattern: /^mcp-consent$/, nav: 'account', render: mcpConsentPage },
-  { pattern: /^cli-login$/, nav: 'account', render: cliLoginPage },
-  { pattern: /^connect$/, nav: 'connect', render: connectPage },
-  { pattern: /^mcp$/, nav: 'mcp', render: connectPage },
-  { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
-  { pattern: /^assistant\/chat\/([0-9a-f-]{36})$/, nav: 'assistant', render: assistantPage },
-  { pattern: /^access$/, nav: 'access', render: accessPage },
-  { pattern: /^privileged$/, nav: 'privileged', render: privilegedPage },
-  { pattern: /^organisation$/, nav: 'organisation', render: organisationPage },
-  { pattern: /^org-signin$/, nav: 'organisation', render: orgSigninPage },
-  { pattern: /^settings$/, nav: 'settings', render: projectSettingsPage },
-  { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
-  { pattern: /^licence$/, nav: 'licence', render: licencePage },
-  { pattern: /^opalava$/, nav: 'opalava', render: opalavaPage },
-  { pattern: /^compliance$/, nav: 'compliance', render: compliancePage },
-  { pattern: /^decisions(?:\/(\d+))?$/, nav: 'decisions', render: decisionsPage },
-  { pattern: /^account$/, nav: 'account', render: accountPage },
-  { pattern: /^account\/~(tokens|activity|shortcuts)$/, nav: 'account', render: accountPage },
+  {
+    pattern: /^auth\/~risk(?:\/([0-9a-f-]{36}))?$/,
+    nav: 'auth',
+    load: P.authRisk,
+    render: async (p) => (await P.authRisk()).riskPage(p),
+  },
+  { pattern: /^auth\/([^/]+)$/, nav: 'auth', load: P.auth, render: async (p) => (await P.auth()).userPage(p) },
+  { pattern: /^storage$/, nav: 'storage', load: P.storage, render: async () => (await P.storage()).storagePage() },
+  {
+    pattern: /^storage\/~([a-z0-9]+)$/,
+    nav: 'storage',
+    load: P.storageAdmin,
+    render: async (p) => (await P.storageAdmin()).storageAdminPage(p),
+  },
+  {
+    pattern: /^storage\/([^/]+)$/,
+    nav: 'storage',
+    load: P.storage,
+    render: async (p) => (await P.storage()).bucketPage(p),
+  },
+  {
+    pattern: /^webhooks$/,
+    nav: 'webhooks',
+    load: P.webhooks,
+    render: async () => (await P.webhooks()).webhooksPage(),
+  },
+  {
+    pattern: /^webhooks\/([^/]+)$/,
+    nav: 'webhooks',
+    load: P.webhooks,
+    render: async (p) => (await P.webhooks()).webhookPage(p),
+  },
+  {
+    pattern: /^workflows$/,
+    nav: 'workflows',
+    load: P.workflows,
+    render: async () => (await P.workflows()).workflowsPage(),
+  },
+  {
+    pattern: /^workflows\/([a-z0-9_-]+)$/,
+    nav: 'workflows',
+    load: P.workflows,
+    render: async (p) => (await P.workflows()).workflowPage(p),
+  },
+  {
+    pattern: /^functions$/,
+    nav: 'functions',
+    load: P.functions,
+    render: async () => (await P.functions()).functionsPage(),
+  },
+  {
+    pattern: /^functions\/([^/]+)$/,
+    nav: 'functions',
+    load: P.functions,
+    render: async (p) => (await P.functions()).functionPage(p),
+  },
+  { pattern: /^backups$/, nav: 'backups', load: P.backups, render: async () => (await P.backups()).backupsPage() },
+  {
+    pattern: /^realtime$/,
+    nav: 'realtime',
+    load: P.realtime,
+    render: async () => (await P.realtime()).realtimePage(),
+  },
+  {
+    pattern: /^realtime\/inspector$/,
+    nav: 'realtime',
+    load: P.realtimeInspector,
+    render: async () => (await P.realtimeInspector()).realtimeInspectorPage(),
+  },
+  {
+    pattern: /^realtime\/policies$/,
+    nav: 'realtime',
+    load: P.scopedPolicies,
+    render: async () => (await P.scopedPolicies()).realtimePoliciesPage(),
+  },
+  {
+    pattern: /^integrations$/,
+    nav: 'integrations',
+    load: P.integrations,
+    render: async () => (await P.integrations()).integrationsPage(),
+  },
+  {
+    pattern: /^integrations\/wrappers$/,
+    nav: 'integrations',
+    load: P.integrations,
+    render: async () => (await P.integrations()).wrappersPage(),
+  },
+  {
+    pattern: /^integrations\/stripe-sync$/,
+    nav: 'integrations',
+    load: P.stripeSync,
+    render: async () => (await P.stripeSync()).stripeSyncPage(),
+  },
+  {
+    pattern: /^integrations\/github$/,
+    nav: 'integrations',
+    load: P.github,
+    render: async () => (await P.github()).githubPage(),
+  },
+  {
+    pattern: /^integrations\/wrappers\/([^/]+)$/,
+    nav: 'integrations',
+    load: P.integrations,
+    render: async (p) => (await P.integrations()).wrapperPage(p),
+  },
+  {
+    pattern: /^branches$/,
+    nav: 'branches',
+    load: P.branches,
+    render: async () => (await P.branches()).branchesPage(),
+  },
+  {
+    pattern: /^branches\/merge-requests$/,
+    nav: 'branches',
+    load: P.branches,
+    render: async () => (await P.branches()).mergeRequestsPage(),
+  },
+  {
+    pattern: /^branches\/masking$/,
+    nav: 'branches',
+    load: P.branches,
+    render: async () => (await P.branches()).maskingPage(),
+  },
+  {
+    pattern: /^branches\/([^/?]+)$/,
+    nav: 'branches',
+    load: P.branches,
+    render: async (p) => (await P.branches()).branchPage(p),
+  },
+  {
+    pattern: /^notebooks$/,
+    nav: 'notebooks',
+    load: P.notebooks,
+    render: async () => (await P.notebooks()).notebooksPage(),
+  },
+  {
+    pattern: /^notebooks\/([^/?]+)$/,
+    nav: 'notebooks',
+    load: P.notebooks,
+    render: async (p) => (await P.notebooks()).notebookPage(p),
+  },
+  {
+    pattern: /^integrations\/pipelines$/,
+    nav: 'integrations',
+    load: P.integrations,
+    render: async (p) => (await P.integrations()).pipelinesPage(p),
+  },
+  {
+    pattern: /^integrations\/pipelines\/new$/,
+    nav: 'integrations',
+    load: P.integrations,
+    render: async (p) => (await P.integrations()).pipelinesPage(p, true),
+  },
+  {
+    pattern: /^integrations\/pipelines\/([^/]+)$/,
+    nav: 'integrations',
+    load: P.integrations,
+    render: async (p) => (await P.integrations()).pipelinePage(p),
+  },
+  {
+    pattern: /^security$/,
+    nav: 'security',
+    load: P.security,
+    render: async () => (await P.security()).securityPage(),
+  },
+  {
+    pattern: /^baselines$/,
+    nav: 'baselines',
+    load: P.baselines,
+    render: async () => (await P.baselines()).baselinesPage(),
+  },
+  {
+    pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/,
+    nav: 'security',
+    load: P.securityOps,
+    render: async (p) => (await P.securityOps()).securityOpsPage(p),
+  },
+  { pattern: /^logs$/, nav: 'logs', load: P.logs, render: async () => (await P.logs()).logsPage() },
+  {
+    pattern: /^advisors$/,
+    nav: 'advisors',
+    load: P.advisors,
+    render: async (p) => (await P.advisors()).advisorsPage(p),
+  },
+  {
+    pattern: /^advisors\/~([a-z]+)$/,
+    nav: 'advisors',
+    load: P.advisors,
+    render: async (p) => (await P.advisors()).advisorsPage(p),
+  },
+  { pattern: /^issues$/, nav: 'issues', load: P.advisors, render: async () => (await P.advisors()).issuesPage() },
+  {
+    pattern: /^issues\/(.+)$/,
+    nav: 'issues',
+    load: P.advisors,
+    render: async (p) => (await P.advisors()).issuePage(p),
+  },
+  {
+    pattern: /^observability$/,
+    nav: 'observability',
+    load: P.observability,
+    render: async (p) => (await P.observability()).observabilityPage(p),
+  },
+  {
+    pattern: /^observability\/~([a-z]+)$/,
+    nav: 'observability',
+    load: P.observability,
+    render: async (p) => (await P.observability()).observabilityPage(p),
+  },
+  {
+    pattern: /^api\/~libraries$/,
+    nav: 'libraries',
+    load: P.libraries,
+    render: async () => (await P.libraries()).librariesPage(),
+  },
+  { pattern: /^api$/, nav: 'api', load: P.api, render: async (p) => (await P.api()).apiPage(p) },
+  { pattern: /^api\/~([a-z]+)$/, nav: 'api', load: P.api, render: async (p) => (await P.api()).apiPage(p) },
+  {
+    pattern: /^api\/~(webhooks)\/([0-9a-f-]{36})$/,
+    nav: 'api',
+    load: P.api,
+    render: async (p) => (await P.api()).apiPage(p),
+  },
+  {
+    pattern: /^mcp-consent$/,
+    nav: 'account',
+    load: P.account,
+    render: async () => (await P.account()).mcpConsentPage(),
+  },
+  {
+    pattern: /^cli-login$/,
+    nav: 'account',
+    load: P.cliLogin,
+    render: async () => (await P.cliLogin()).cliLoginPage(),
+  },
+  { pattern: /^connect$/, nav: 'connect', load: P.connect, render: async () => (await P.connect()).connectPage() },
+  { pattern: /^mcp$/, nav: 'connect', load: P.connect, render: async () => (await P.connect()).connectPage() },
+  {
+    pattern: /^assistant$/,
+    nav: 'assistant',
+    load: P.assistant,
+    render: async (p) => (await P.assistant()).assistantPage(p),
+  },
+  {
+    pattern: /^assistant\/chat\/([0-9a-f-]{36})$/,
+    nav: 'assistant',
+    load: P.assistant,
+    render: async (p) => (await P.assistant()).assistantPage(p),
+  },
+  { pattern: /^access$/, nav: 'access', load: P.access, render: async () => (await P.access()).accessPage() },
+  {
+    pattern: /^privileged$/,
+    nav: 'privileged',
+    load: P.privileged,
+    render: async () => (await P.privileged()).privilegedPage(),
+  },
+  {
+    pattern: /^organisation$/,
+    nav: 'organisation',
+    load: P.organisation,
+    render: async () => (await P.organisation()).organisationPage(),
+  },
+  {
+    pattern: /^org-signin$/,
+    nav: 'organisation',
+    load: P.organisation,
+    render: async () => (await P.organisation()).orgSigninPage(),
+  },
+  {
+    pattern: /^settings$/,
+    nav: 'settings',
+    load: P.settings,
+    render: async (p) => (await P.settings()).projectSettingsPage(p),
+  },
+  {
+    pattern: /^settings\/~([a-z]+)$/,
+    nav: 'settings',
+    load: P.settings,
+    render: async (p) => (await P.settings()).projectSettingsPage(p),
+  },
+  { pattern: /^licence$/, nav: 'licence', load: P.licence, render: async () => (await P.licence()).licencePage() },
+  { pattern: /^opalava$/, nav: 'opalava', load: P.opalava, render: async () => (await P.opalava()).opalavaPage() },
+  {
+    pattern: /^compliance$/,
+    nav: 'compliance',
+    load: P.compliance,
+    render: async () => (await P.compliance()).compliancePage(),
+  },
+  {
+    pattern: /^decisions(?:\/(\d+))?$/,
+    nav: 'decisions',
+    load: P.opalava,
+    render: async (p) => (await P.opalava()).decisionsPage(p),
+  },
+  { pattern: /^account$/, nav: 'account', load: P.account, render: async (p) => (await P.account()).accountPage(p) },
+  {
+    pattern: /^account\/~(tokens|activity|shortcuts)$/,
+    nav: 'account',
+    load: P.account,
+    render: async (p) => (await P.account()).accountPage(p),
+  },
 ];
+
+/**
+ * Start loading a page's code before the click: when a link to it is hovered or focused. A module
+ * is fetched once; later calls reuse it.
+ * @param {Element | null} target
+ */
+function prefetchLink(target) {
+  const a = target?.closest?.('a[href^="#/"]');
+  if (!a) return;
+  const path = (a.getAttribute('href') ?? '').replace(/^#\/?/, '').split('?')[0] || 'overview';
+  const r = ROUTES.find((x) => x.pattern.test(path));
+  if (r && 'load' in r) void r.load().catch(() => {});
+}
+document.addEventListener('pointerover', (e) => prefetchLink(/** @type {Element} */ (e.target)), { passive: true });
+document.addEventListener('focusin', (e) => prefetchLink(/** @type {Element} */ (e.target)));
 
 /** May the signed-in key see a module or entry? Shared by the rail, the sidebar and the command menu. */
 const canSeeNav = (/** @type {string} */ p) => canSee(p);
@@ -199,7 +506,7 @@ let renderSeq = 0;
 // ---------------------------------------------------------------------------- preferences
 
 const PREFS = 'bauta.studio.prefs';
-/** @returns {{ theme?: 'light' | 'dark'; collapsed?: boolean; railExpanded?: boolean; closedGroups?: string[] }} */
+/** @returns {{ theme?: 'light' | 'dark'; collapsed?: boolean; railExpanded?: boolean; closedGroups?: string[]; closedAreas?: string[] }} */
 function prefs() {
   try {
     return JSON.parse(localStorage.getItem(PREFS) ?? '{}');
@@ -269,6 +576,8 @@ export async function signOut() {
   // SQL drafts and history may contain sensitive queries: don't leave them behind.
   try {
     for (const k of SQL_STORAGE_KEYS) localStorage.removeItem(k);
+    // Cached admin data belongs to the one signed in.
+    clearCache();
     sessionStorage.removeItem('bauta.studio.assistant');
   } catch {
     /* ignore */
@@ -330,16 +639,36 @@ function shell() {
   }).observe(content, { childList: true, subtree: true });
 
   // ---------------------------------------------------------------- module rail (global)
+  // Groups of workspaces (Project, Build, Develop, Observe, Platform), each folding away; the open
+  // workspace's own menu is the second column. Names show unless the navigation is folded to icons.
+  const closedAreas = new Set(p.closedAreas ?? []);
   const rail = h(
     'nav',
-    { class: 'rail', 'aria-label': 'Modules' },
+    { class: 'rail', 'aria-label': 'Workspaces' },
     AREAS.map((a) => {
       const mods = a.modules.map((m) => ({ m, v: visible(m, canSeeNav) })).filter((x) => x.v);
       if (!mods.length) return null;
-      return h(
-        'div',
-        { class: 'rail-group', 'data-area': a.id },
-        h('div', { class: 'rail-area' }, a.label),
+      const group = h('div', { class: ['rail-group', closedAreas.has(a.id) && 'collapsed'], 'data-area': a.id });
+      const head = h(
+        'button',
+        {
+          type: 'button',
+          class: 'rail-area',
+          'aria-expanded': String(!closedAreas.has(a.id)),
+          onclick: () => {
+            const now = group.classList.toggle('collapsed');
+            head.setAttribute('aria-expanded', String(!now));
+            const set = new Set(prefs().closedAreas ?? []);
+            if (now) set.add(a.id);
+            else set.delete(a.id);
+            savePrefs({ closedAreas: [...set] });
+          },
+        },
+        h('span', null, a.label),
+        icon('chevron'),
+      );
+      return append(group, [
+        head,
         h(
           'ul',
           null,
@@ -356,7 +685,7 @@ function shell() {
             ),
           ),
         ),
-      );
+      ]);
     }),
   );
   const railToggle = h(
@@ -364,9 +693,9 @@ function shell() {
     {
       type: 'button',
       class: 'ghost icon-only small rail-toggle',
-      'aria-pressed': String(!!p.railExpanded),
-      title: 'Show module names',
-      'aria-label': 'Show module names',
+      'aria-pressed': String(p.railExpanded !== false),
+      title: 'Show or hide workspace names',
+      'aria-label': 'Show workspace names',
       onclick: () => {
         const on = !layout.classList.contains('rail-wide');
         layout.classList.toggle('rail-wide', on);
@@ -409,7 +738,10 @@ function shell() {
     h('strong', { 'data-project-name': '' }, location.host),
   );
   // The other projects on this server, to switch to (their Studio, where you sign in there).
-  if (canSee('project:read')) void loadProjectSwitcher(project).catch(() => {});
+  if (canSee('project:read'))
+    void P.projects()
+      .then((m) => m.loadProjectSwitcher(project))
+      .catch(() => {});
   const env = h(
     'span',
     { class: 'env-chip', 'data-project-meta': '', title: 'Environment' },
@@ -634,7 +966,7 @@ function shell() {
   });
 
   const layout = h('div', {
-    class: ['layout', p.collapsed && 'context-hidden', p.railExpanded && 'rail-wide'],
+    class: ['layout', p.collapsed && 'context-hidden', p.railExpanded !== false && 'rail-wide'],
   });
   const crumbs = h('nav', { class: 'crumbs-bar', 'aria-label': 'Breadcrumb', id: 'crumbs' });
   // The drawer on narrow screens: out of the tab order (inert) while closed; opening it moves focus
@@ -913,8 +1245,14 @@ function renderContext(mod) {
     h(
       'div',
       { class: 'context-head' },
-      area ? h('span', { class: 'context-area' }, area.label) : null,
-      h('h2', null, mod.label),
+      h('span', { class: 'context-icon' }, icon(mod.icon)),
+      h(
+        'div',
+        { class: 'context-title' },
+        area ? h('span', { class: 'context-area' }, area.label) : null,
+        h('h2', null, mod.label),
+      ),
+      mod.description ? h('p', { class: 'context-desc' }, mod.description) : null,
       h('div', { class: 'context-facts', 'data-facts': mod.id }, moduleFacts(mod.id)),
     ),
     h(
@@ -1028,7 +1366,9 @@ function renderCrumbs(m, routeNav, mod, item) {
   const page = item && item.label !== label ? item.label : null;
   const raw = m?.[1] ? decodeURIComponent(m[1]) : '';
   // A ~tab is the page itself (already named by its entry); anything else is an object (a user, a bucket).
-  const param = raw.startsWith('~') ? (page ? '' : raw.slice(1)) : raw;
+  // Some routes capture the tab without its ~ (database/~indexes gives "indexes"): that is the entry too.
+  const tabOfItem = !!item && !!raw && item.href.split('?')[0].endsWith(`/~${raw}`);
+  const param = raw.startsWith('~') || tabOfItem ? (page ? '' : raw.replace(/^~/, '')) : raw;
   const trail = [label, page, param].filter(Boolean);
   trail.forEach((t, i) => {
     const last = i === trail.length - 1;
@@ -1059,13 +1399,19 @@ async function route() {
   renderActingBanner();
   if (!match) {
     replace(content, h('div', { class: 'empty' }, 'Page not found.'));
+    unmountDetached();
     return;
   }
   const seq = ++renderSeq;
-  replace(content, h('div', { class: 'loading', 'aria-busy': 'true' }, 'Loading…'));
+  replace(content, pageSkeleton());
+  // The page just replaced may be an engine page: end its effects and subscriptions.
+  unmountDetached();
   try {
     const page = await match.r.render((match.m ?? []).slice(1).map((p) => decodeURIComponent(p ?? '')));
-    if (seq === renderSeq) replace(content, page);
+    if (seq === renderSeq) {
+      replace(content, page);
+      scrollToSection(content);
+    }
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       api.clear();
@@ -1098,6 +1444,44 @@ async function route() {
       );
     }
   }
+}
+
+/** While a page loads: its shape (a header, a row of figures, two cards), not a line of text. */
+function pageSkeleton() {
+  const bar = (/** @type {string} */ w, /** @type {string} */ hgt = '12px') =>
+    h('span', { class: 'sk', style: { width: w, height: hgt } });
+  return h(
+    'div',
+    { class: 'loading skeleton', 'aria-busy': 'true' },
+    h('span', { class: 'sr-only' }, 'Loading…'),
+    h('div', { class: 'sk-head', 'aria-hidden': 'true' }, bar('220px', '22px'), bar('360px')),
+    h(
+      'div',
+      { class: 'sk-tiles', 'aria-hidden': 'true' },
+      [1, 2, 3, 4].map(() => h('div', { class: 'sk-tile' }, bar('40%', '20px'), bar('70%'))),
+    ),
+    h(
+      'div',
+      { class: 'sk-cards', 'aria-hidden': 'true' },
+      [1, 2].map(() => h('div', { class: 'sk-card' }, bar('30%', '14px'), bar('90%'), bar('80%'), bar('60%'))),
+    ),
+  );
+}
+
+/**
+ * A menu entry can open a part of a page (`?section=secrets`): the card whose heading names it.
+ * @param {HTMLElement} content
+ */
+function scrollToSection(content) {
+  const want = new URLSearchParams(location.hash.split('?')[1] ?? '').get('section');
+  if (!want) return;
+  const heading = [...content.querySelectorAll('h2, h3')].find(
+    (el) => el.textContent?.trim().toLowerCase() === want.toLowerCase(),
+  );
+  const box = heading?.closest('.card, section') ?? heading;
+  box?.scrollIntoView({ block: 'start' });
+  box?.classList.add('flash');
+  setTimeout(() => box?.classList.remove('flash'), 1200);
 }
 
 /** Set up (or replace) two-factor authentication, then return to Studio. */

@@ -23,6 +23,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: node scripts/vendor-studio.mjs --check
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check

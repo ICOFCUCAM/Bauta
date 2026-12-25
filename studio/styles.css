@@ -1,8 +1,8 @@
 /*
  * Bauta Studio
  *
- * One design system for every module: brand tokens (ivory, forest green, graphite, mint), a light and a
- * dark theme, and shared components. Dense and operational: panels, toolbars and tables rather than
+ * One design system for every module: neutral surfaces, one forest-green accent, a light and a
+ * designed dark theme, and shared components. Dense and operational: panels, toolbars and tables rather than
  * stacks of cards. Sentinel's pages use a dark forest workspace (.sentinel-ws).
  */
 
@@ -21,38 +21,41 @@
 
 :root {
   color-scheme: light;
-  --bg: #f6f4ee;
-  --panel: #fdfcf9;
-  --panel-2: #f1eee6;
-  --panel-3: #e9e5da;
-  --text: #1c201d;
-  --muted: #5a5f58;
-  --faint: #676b63; /* at least 4.5:1 on --bg, --panel and --side-bg (WCAG AA) */
-  --border: #e2ded2;
-  --border-strong: #cdc7b8;
-  --accent: #1d6b4f;
-  --accent-strong: #11382c;
+  /* Neutral surfaces with a trace of green, white panels, one accent (the brand's forest green). */
+  --bg: #f6f7f6;
+  --panel: #ffffff;
+  --panel-2: #f3f4f3;
+  --panel-3: #e9ebe9;
+  --text: #0f1411;
+  --muted: #555c58;
+  --faint: #656c68; /* at least 4.5:1 on every light surface, --panel-3 included (WCAG AA) */
+  --border: #e5e7e5;
+  --border-strong: #d2d6d3;
+  --accent: #17704f;
+  --accent-strong: #0f3d2c;
   --accent-text: #ffffff;
-  --accent-soft: #e2ece4;
-  --btn-bg: #11382c;
-  --btn-text: #f3f5ef;
-  --mint: #c9e4d3;
-  --chart: #1d6b4f;
-  --good: #2b7a3d;
-  --good-soft: #e4f0e2;
-  --warn: #93560f;
-  --warn-soft: #f6ead6;
-  --bad: #a3361f;
-  --bad-soft: #f8e2dc;
-  --info: #31607a;
-  --side-bg: #efece3;
-  --side-text: #3b403c;
-  --side-muted: #666b63; /* 4.5:1 on --side-bg */
-  --side-hover: #e6e2d7;
-  --side-active: #dde8de;
-  --side-active-text: #11382c;
-  --radius: 6px;
-  --radius-lg: 8px;
+  --accent-soft: #e9f2ec;
+  --btn-bg: #155e43;
+  --btn-text: #ffffff;
+  --btn-edge: rgb(255 255 255 / 0.14); /* the highlight along a primary button's top edge */
+  --mint: #cde8d8;
+  --chart: #17704f;
+  --good: #22733a;
+  --good-soft: #e7f3e9;
+  --warn: #8a520c;
+  --warn-soft: #fbf0dd;
+  --bad: #b0361f;
+  --bad-soft: #fbe7e2;
+  --info: #2d5f7c;
+  --side-bg: #fbfbfa;
+  --side-text: #2c322e;
+  --side-muted: #5f6662; /* 4.5:1 on --side-bg */
+  --side-hover: #f0f2f0;
+  --side-active: #e9f2ec;
+  --side-active-text: #0f3d2c;
+  --header-bg: rgb(251 251 250 / 0.86);
+  --radius: 7px;
+  --radius-lg: 10px;
   /* Spacing: a 4px scale. */
   --space-1: 4px;
   --space-2: 8px;
@@ -68,12 +71,13 @@
   --fs-md: 13.5px;
   --fs-lg: 15px;
   --fs-xl: 18px;
-  --fs-2xl: 22px;
+  --fs-2xl: 24px;
   --lh: 1.5;
   --lh-tight: 1.3;
-  /* Elevation: cards, then drawers and menus. The dark theme uses borders instead. */
-  --shadow-1: 0 1px 2px rgb(28 32 29 / 0.05);
-  --shadow-2: 0 12px 36px -8px rgb(28 32 29 / 0.28), 0 2px 6px rgb(28 32 29 / 0.08);
+  /* Elevation: hairline-and-shadow cards, then drawers and menus. */
+  --shadow-1: 0 1px 2px rgb(15 20 17 / 0.04), 0 1px 1px rgb(15 20 17 / 0.02);
+  --shadow-2: 0 16px 40px -12px rgb(15 20 17 / 0.24), 0 2px 6px rgb(15 20 17 / 0.06);
+  --shadow-btn: 0 1px 2px rgb(15 20 17 / 0.06);
   /* Motion; turned off for people who ask for reduced motion. */
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 120ms;
@@ -85,43 +89,47 @@
 }
 
 /*
- * Dark: green-charcoal, never pure black. One block: Studio writes the theme it shows to
- * data-theme (the saved choice, or the system's), so these tokens are never repeated.
+ * Dark: designed on its own, not inverted. Near-black with a trace of green; panels step up in
+ * lightness for depth; hairline borders instead of shadows. One block: Studio writes the theme it
+ * shows to data-theme (the saved choice, or the system's), so these tokens are never repeated.
  */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #111613;
-  --panel: #161d19;
-  --panel-2: #1c2520;
-  --panel-3: #233029;
-  --text: #e5e9e3;
-  --muted: #a0aaa2;
-  --faint: #8d9891; /* 4.5:1 on every dark surface, --panel-3 included */
-  --border: #2a352f;
-  --border-strong: #3a473f;
-  --accent: #5cbf91;
-  --accent-strong: #8fd8b3;
-  --accent-text: #08211a;
-  --accent-soft: #19352a;
-  --btn-bg: #5cbf91;
-  --btn-text: #08211a;
-  --mint: #234536;
-  --chart: #5cbf91;
-  --good: #6fcf86;
-  --good-soft: #17301f;
-  --warn: #e8b261;
-  --warn-soft: #33270f;
-  --bad: #f08a72;
-  --bad-soft: #3a1d16;
+  --bg: #0a0c0b;
+  --panel: #101312;
+  --panel-2: #151918;
+  --panel-3: #1c211f;
+  --text: #eceeed;
+  --muted: #a4aca8;
+  --faint: #8a938e; /* 4.5:1 on every dark surface, --panel-3 included */
+  --border: #1f2422;
+  --border-strong: #2c3330;
+  --accent: #4cc28f;
+  --accent-strong: #8fdcb7;
+  --accent-text: #04130d;
+  --accent-soft: #12271e;
+  --btn-bg: #4cc28f;
+  --btn-text: #04130d;
+  --btn-edge: rgb(255 255 255 / 0.22);
+  --mint: #1d3d2f;
+  --chart: #4cc28f;
+  --good: #5fcf86;
+  --good-soft: #10261a;
+  --warn: #e9b25e;
+  --warn-soft: #2c210d;
+  --bad: #f28b73;
+  --bad-soft: #321a14;
   --info: #8cbad4;
-  --side-bg: #131a16;
-  --side-text: #c9d1ca;
-  --side-muted: #8a958d;
-  --side-hover: #1c2620;
-  --side-active: #1f3329;
-  --side-active-text: #bfe8d1;
-  --shadow-1: none;
-  --shadow-2: 0 0 0 1px var(--border-strong);
+  --side-bg: #0c0f0e;
+  --side-text: #c9d0cc;
+  --side-muted: #8a938e;
+  --side-hover: #151a18;
+  --side-active: #16251e;
+  --side-active-text: #b9ebd2;
+  --header-bg: rgb(12 15 14 / 0.82);
+  --shadow-1: 0 0 0 0 transparent;
+  --shadow-2: 0 0 0 1px var(--border-strong), 0 20px 48px -16px rgb(0 0 0 / 0.7);
+  --shadow-btn: none;
 }
 
 * {
@@ -233,19 +241,28 @@ button,
   padding: 0 var(--space-3);
   min-height: 32px;
   cursor: pointer;
-  background: var(--btn-bg);
+  background: var(--btn-bg) linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 60%);
   color: var(--btn-text);
+  box-shadow:
+    inset 0 1px 0 var(--btn-edge),
+    var(--shadow-btn);
   white-space: nowrap;
   text-decoration: none !important;
   line-height: var(--lh-tight);
   transition:
     background-color var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
 button:hover,
 .button:hover {
   filter: brightness(1.08);
+}
+button:active:not(:disabled),
+.button:active {
+  transform: translateY(0.5px);
 }
 button:disabled {
   opacity: 0.45;
@@ -266,10 +283,12 @@ textarea:focus-visible,
   background: var(--panel);
   color: var(--text);
   border-color: var(--border-strong);
+  box-shadow: var(--shadow-btn);
 }
 .secondary:hover {
   filter: none;
   background: var(--panel-2);
+  border-color: color-mix(in srgb, var(--text) 22%, var(--border-strong));
 }
 .ghost {
   background: transparent;
@@ -297,6 +316,12 @@ textarea:focus-visible,
   filter: none;
   background: var(--bad-soft);
   border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+}
+/* Flat buttons: no raised edge. */
+.ghost,
+.warn,
+.danger-ghost {
+  box-shadow: none;
 }
 .icon-only {
   padding: 0;
@@ -356,19 +381,36 @@ kbd {
 /* ---------------------------------------------------------------- sign-in */
 
 .login {
-  min-height: 100%;
+  position: relative;
+  isolation: isolate;
+  /* The viewport, not 100%: the page's parent has no height of its own, so 100% stopped short. */
+  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: var(--space-4);
   background:
-    linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 32px 32px,
-    linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 32px 32px,
+    radial-gradient(ellipse 60% 50% at 50% 40%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
     var(--bg);
+}
+/* A grid that fades out toward the edges, behind the card. */
+.login::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 32px 32px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 30%, transparent 80%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 30%, transparent 80%);
 }
 .login-card {
   width: min(420px, 100%);
   display: grid;
   gap: var(--space-3);
+  box-shadow: var(--shadow-2);
+  animation: page-in var(--dur) var(--ease);
 }
 .login-card input {
   width: 100%;
@@ -428,7 +470,7 @@ kbd {
   min-height: 100%;
 }
 .layout.rail-wide {
-  --rail-w: 196px;
+  --rail-w: 212px;
 }
 
 /* Header: identity, where you are (organisation, project, environment, branch), and tools. */
@@ -442,7 +484,9 @@ kbd {
   align-items: center;
   gap: var(--space-3);
   padding: 0 var(--space-4) 0 var(--space-3);
-  background: var(--side-bg);
+  background: var(--header-bg);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  backdrop-filter: saturate(1.4) blur(12px);
   border-bottom: 1px solid var(--border);
 }
 .app-header .brand {
@@ -625,15 +669,56 @@ kbd {
   border-top: 1px solid var(--border);
 }
 .rail-area {
+  all: unset;
   display: none;
-  padding: var(--space-1) var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) 10px var(--space-1);
   font: 600 10.5px/1 var(--sans);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--side-muted);
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+.rail-area:hover {
+  color: var(--side-text);
+}
+.rail-area:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.rail-area svg {
+  width: 12px;
+  height: 12px;
+  transform: rotate(90deg);
+  transition: transform 0.15s;
 }
 .rail-wide .rail-area {
-  display: block;
+  display: flex;
+}
+/* With names, the group labels separate the groups; no rules between them. */
+.rail-wide .rail-group + .rail-group {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: var(--space-3);
+}
+.rail-wide .rail-link {
+  height: 30px;
+}
+.rail-link svg {
+  transition: color var(--dur-fast) var(--ease);
+}
+.rail-wide .rail-link.active svg {
+  color: var(--accent);
+}
+/* A folded group keeps its icons when the navigation is narrow; with names, it folds away. */
+.rail-wide .rail-group.collapsed ul {
+  display: none;
+}
+.rail-wide .rail-group.collapsed .rail-area svg {
+  transform: none;
 }
 .rail ul,
 .context ul {
@@ -647,7 +732,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  height: 36px;
+  height: 34px;
   padding: 0 10px;
   border-radius: var(--radius);
   color: var(--side-muted);
@@ -718,9 +803,43 @@ kbd {
   display: none;
 }
 .context-head {
-  padding: var(--space-4) var(--space-4) var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-3);
   display: grid;
-  gap: 2px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-1);
+}
+/* The workspace's own mark, title and what it is for. */
+.context-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius);
+  background: var(--side-active);
+  color: var(--accent);
+}
+.context-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.context-title {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.context-desc,
+.context-head .context-facts {
+  grid-column: 1 / -1;
+}
+.context-desc {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+  color: var(--side-muted);
 }
 .context-area {
   font: 600 10.5px/1 var(--sans);
@@ -732,8 +851,8 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   gap: 2px var(--space-2);
-  margin-top: var(--space-1);
-  font: 500 var(--fs-xs) / var(--lh-tight) var(--mono);
+  font: 500 var(--fs-xs) / var(--lh-tight) var(--sans);
+  font-variant-numeric: tabular-nums;
   color: var(--side-muted);
 }
 .context-facts:empty {
@@ -801,7 +920,7 @@ kbd {
 }
 .ctx-link {
   display: block;
-  padding: 6px var(--space-2) 6px var(--space-3);
+  padding: 5px var(--space-2) 5px var(--space-3);
   border-radius: var(--radius);
   color: var(--side-text);
   text-decoration: none;
@@ -1108,9 +1227,15 @@ dialog.cmdk {
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
+.page-header h1 {
+  font-weight: 650;
+  letter-spacing: -0.022em;
+  line-height: 1.2;
+}
 .page-header p {
   margin: var(--space-1) 0 0;
   font-size: var(--fs-md);
+  color: var(--muted);
 }
 .page-subheader {
   display: flex;
@@ -1141,10 +1266,25 @@ dialog.cmdk {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-5);
   box-shadow: var(--shadow-1);
   margin-bottom: var(--space-4);
   min-width: 0;
+}
+/* A card's heading row sits at the top edge, the same in every card. */
+.card > .row-between:first-child {
+  margin-bottom: var(--space-4);
+}
+.card > .row-between:first-child > h2,
+.card > .row-between:first-child > h3 {
+  margin: 0;
+}
+.card > .row-between:first-child a {
+  font-size: var(--fs-sm);
+  font-weight: 550;
+}
+.card > h2:first-child {
+  font-size: var(--fs-md);
 }
 .cards {
   display: grid;
@@ -1186,6 +1326,7 @@ dialog.cmdk {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--panel);
+  box-shadow: var(--shadow-1);
   overflow: hidden;
 }
 .stats.compact {
@@ -1199,14 +1340,38 @@ dialog.cmdk {
   background: var(--panel);
 }
 .stat-value {
-  font-size: var(--fs-2xl);
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
 .stat-label {
   color: var(--muted);
   font-size: var(--fs-sm);
+  margin-top: 2px;
+}
+/* Inside a card, stats are open columns with hairline dividers: no box inside the box. */
+.card .stats {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  margin-bottom: var(--space-3);
+  row-gap: var(--space-3);
+}
+.card .stat {
+  background: none;
+  border: 0;
+  margin: 0;
+  padding: var(--space-1) var(--space-4);
+  border-left: 1px solid var(--border);
+}
+/* Every cell has a divider on its left; the strip is pulled left by one cell's padding and the
+   leftmost pixel clipped, so the first cell of every row has none, however the row wraps. */
+.card .stats {
+  margin-left: calc(-1 * var(--space-4) - 1px);
+  clip-path: inset(0 0 0 1px);
 }
 .stat.good .stat-value {
   color: var(--good);
@@ -1241,7 +1406,7 @@ dialog.cmdk {
   font-weight: 600;
   line-height: var(--lh);
   padding: 0 var(--space-2);
-  border-radius: 4px;
+  border-radius: 999px;
   background: var(--panel-2);
   color: var(--muted);
   border: 1px solid var(--border);
@@ -1308,6 +1473,61 @@ dialog.cmdk {
   border-color: var(--border);
   background: linear-gradient(90deg, var(--panel) 0%, var(--panel-2) 50%, var(--panel) 100%) 0 0 / 200% 100%;
   animation: shimmer 1.4s linear infinite;
+}
+/* The page skeleton: the shape of a page in muted bars, shimmering. */
+.loading.skeleton {
+  border: 0;
+  background: none;
+  animation: none;
+  padding: 0;
+  text-align: left;
+  display: grid;
+  gap: var(--space-5);
+}
+.sk {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--panel-2) 0%, var(--panel-3) 50%, var(--panel-2) 100%) 0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.sk-head {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.sk-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.sk-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.sk-tile,
+.sk-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.sk-card {
+  min-height: 160px;
+  align-content: start;
+}
+/* A page fades in as it opens. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.content > :not(.loading) {
+  animation: page-in var(--dur) var(--ease);
 }
 @keyframes shimmer {
   to {
@@ -3462,11 +3682,12 @@ label.menu-check small {
 /* ---------------------------------------------------------------- narrow screens */
 
 /* Long badges (warnings like "off: set BACKUP_ENCRYPTION_KEY") wrap rather than run off a phone
-   screen; short ones stay on one line. */
+   screen; short ones stay on one line. break-word, not anywhere: anywhere also lets a table squeeze a
+   short badge to one letter a line ("i/n/f/o" in the log table). */
 .badge {
   max-width: 100%;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* Key/value tables: laid out as tables (.kv is a grid for definition lists, which made a table one
    max-content grid cell), with values (code included) wrapping inside their cell. */
@@ -4552,6 +4773,71 @@ tr.clickable {
 }
 
 /* Connect centre (M4.C4): the steps beside the generated setup. */
+/* Connect: the integration centre's ways in, as large tabs. */
+.connect-kinds {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--panel-2, var(--panel));
+}
+.connect-kind {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+.connect-kind:hover {
+  background: var(--side-hover);
+  color: var(--text);
+  text-decoration: none;
+}
+.connect-kind:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.connect-kind.active {
+  background: var(--panel);
+  border-color: var(--border);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  color: var(--text);
+}
+.connect-kind-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--side-active);
+  color: var(--accent);
+}
+.connect-kind-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+}
+.connect-kind-text strong {
+  font-size: var(--fs-sm, 14px);
+  color: var(--text);
+}
+@media (max-width: 1100px) {
+  .connect-kinds {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+  .connect-kind-text > span {
+    display: none;
+  }
+}
 .connect-flow {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
@@ -4674,7 +4960,7 @@ pre.hl .tok-v {
 }
 .grid-3 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--space-5);
 }
 .dev-list h3 {
@@ -4847,4 +5133,218 @@ pre.hl .tok-v {
 }
 .deploy-report {
   margin-top: var(--space-6);
+}
+
+/* A section a menu entry opened (?section=…), shown for a moment. */
+.flash {
+  animation: flash 1.2s ease-out;
+}
+@keyframes flash {
+  from {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- Overview (premium look) */
+
+/* The first-run steps: a ring per step, filled when done; the detail under the title. */
+.checklist.steps {
+  padding: 0;
+  gap: 0;
+  font-size: var(--fs-md);
+}
+.checklist.steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+.checklist.steps li:first-child {
+  border-top: 0;
+}
+.check-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+}
+.checklist.steps li.done .check-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.check-mark .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.4;
+}
+.check-text {
+  display: grid;
+  min-width: 0;
+}
+.check-text a {
+  font-weight: 550;
+}
+.check-detail {
+  font-size: var(--fs-sm);
+}
+.checklist.steps li.done a {
+  font-weight: 400;
+}
+.progress {
+  height: 4px;
+}
+.progress > div {
+  border-radius: 999px;
+  transition: width var(--dur) var(--ease);
+}
+
+@media (min-width: 1500px) {
+  .checklist.steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-5);
+  }
+  .checklist.steps li:nth-child(2) {
+    border-top: 0;
+  }
+}
+/* Zones lay their cards out side by side on wide screens instead of one long column. */
+@media (min-width: 1200px) {
+  [data-zone='project']:has(> .card + .card) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: start;
+  }
+  [data-zone='project'] > .zone-title {
+    grid-column: 1 / -1;
+  }
+  [data-zone='service-health'] {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+  [data-zone='service-health'] > .zone-title,
+  [data-zone='service-health'] > .command-centre {
+    grid-column: 1 / -1;
+  }
+}
+.zone > .card {
+  margin-bottom: 0;
+}
+.zone-title {
+  border-bottom: 0;
+  padding-bottom: 0;
+  letter-spacing: 0.07em;
+}
+.quick-actions {
+  margin-bottom: var(--space-6);
+}
+/* The parts of the installation: a status dot and a quieter tile. */
+.topo-node {
+  border-left-width: 3px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.topo-node:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+.service-tiles .stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* ---------------------------------------------------------------- Engine (studio/app/engine) */
+
+/* A virtualised list: only the rows in view are in the page; the spacer gives the full height. */
+.vlist {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  contain: strict;
+}
+.vlist:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.vlist-space {
+  position: relative;
+  width: 100%;
+}
+.vlist-row {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  will-change: transform;
+}
+
+/* The audit log's rows (pages/logs.js): one fixed-height line each, the columns shared with the head. */
+.audit-row {
+  display: grid;
+  grid-template-columns: 9rem 12rem minmax(8rem, 1.2fr) minmax(8rem, 1fr) 8rem 6rem 5rem;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--space-3);
+  font-size: var(--fs-sm);
+}
+.audit-row > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.audit-row.open {
+  background: var(--accent-soft);
+}
+.audit-head {
+  height: 34px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.vlist-row:hover .audit-row:not(.open) {
+  background: var(--panel-2);
+}
+.audit-foot {
+  margin-top: var(--space-2);
+}
+.audit-detail {
+  margin-top: var(--space-4);
+}
+.audit-detail pre {
+  max-height: 40vh;
+  overflow: auto;
+}
+@media (max-width: 900px) {
+  /* When, action, actor and details; the rest is in the details panel and the filters. */
+  .audit-row {
+    grid-template-columns: 5.5rem minmax(0, 1.2fr) minmax(0, 1fr) 3.5rem;
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+  }
+  .audit-row > :nth-child(3),
+  .audit-row > :nth-child(5),
+  .audit-row > :nth-child(6) {
+    display: none;
+  }
 }

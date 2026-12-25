@@ -186,7 +186,7 @@ export function trendChart(title, points, format, opts = {}) {
     const g = make('g', { class: 'point', tabindex: 0 });
     bindTip(g, [fmtT(p.t), format(p.v)]);
     g.append(
-      make('rect', { x: x(p.t) - slot / 2, y: pad.top, width: Math.max(slot, 4), height: plotH, class: 'hit' }),
+      make('rect', { ...hitSpan(x(p.t), slot, pad.left, W - pad.right), y: pad.top, height: plotH, class: 'hit' }),
       make('circle', { cx: x(p.t), cy: y(p.v), r: 4, class: 'dot' }),
     );
     svg.appendChild(g);
@@ -264,6 +264,11 @@ function tipEl() {
   if (!tip) {
     tip = h('div', { class: 'chart-tip', role: 'tooltip', id: 'chart-tip', hidden: true });
     document.body.appendChild(tip);
+    // A page replaced under the pointer never sends mouseleave: hide the tooltip on every move.
+    const hide = () => {
+      if (tip) tip.hidden = true;
+    };
+    window.addEventListener('hashchange', hide);
   }
   return tip;
 }
@@ -453,7 +458,7 @@ export function multiLineChart(title, series, format) {
   for (const t of times) {
     const g = svgEl('g', { class: 'point', tabindex: 0 });
     g.appendChild(
-      svgEl('rect', { x: x(t) - slot / 2, y: pad.top, width: Math.max(slot, 4), height: plotH, class: 'hit' }),
+      svgEl('rect', { ...hitSpan(x(t), slot, pad.left, W - pad.right), y: pad.top, height: plotH, class: 'hit' }),
     );
     g.appendChild(svgEl('line', { x1: x(t), x2: x(t), y1: pad.top, y2: pad.top + plotH, class: 'crosshair' }));
     shown.forEach((s, i) => {
@@ -552,4 +557,15 @@ export function histogram(title, buckets) {
   const fig = barChart(title, buckets, (n) => n.toLocaleString(), 'Latency');
   fig.classList.add('histogram');
   return fig;
+}
+
+/**
+ * A hover column centred on a point, at least 4 wide, kept inside the plot: the first and last
+ * points' columns would otherwise reach past the chart's edges (clipped, but still laid out).
+ * @param {number} cx @param {number} slot @param {number} left @param {number} right
+ */
+function hitSpan(cx, slot, left, right) {
+  const w = Math.max(slot, 4);
+  const x0 = Math.max(left, cx - w / 2);
+  return { x: x0, width: Math.max(1, Math.min(right, cx + w / 2) - x0) };
 }

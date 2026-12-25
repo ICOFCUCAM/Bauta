@@ -19,6 +19,8 @@ export interface SettingDef {
   /** Seconds, bytes...: shown next to the field. */
   unit?: string;
   placeholder?: string;
+  /** Longest text accepted (default 20 000 characters). */
+  maxLength?: number;
   /** The change is stored at once but takes effect when the servers restart. */
   restart?: boolean;
 }
@@ -955,6 +957,15 @@ const base: SettingDef[] = [
     type: 'url',
     placeholder: 'https://login.example.com',
   },
+  {
+    key: 'ADMIN_SSO_SAML_METADATA',
+    section: 'team',
+    label: 'Single sign-on: SAML metadata',
+    help: 'Instead of an issuer URL: paste your SAML identity provider’s metadata XML (Okta, Entra ID, OneLogin, JumpCloud, ADFS...). Give it <API URL>/admin/v1/session/saml/metadata, Bauta’s own metadata. Needs the email domains below.',
+    type: 'text',
+    // Federation metadata (Entra ID, ADFS) runs to tens of kilobytes.
+    maxLength: 512 * 1024,
+  },
   { key: 'ADMIN_SSO_CLIENT_ID', section: 'team', label: 'Single sign-on: client id', type: 'string' },
   { key: 'ADMIN_SSO_SECRET', section: 'team', label: 'Single sign-on: client secret', type: 'secret' },
   {
@@ -1416,7 +1427,7 @@ export function encodeSetting(def: SettingDef, value: unknown): string {
       return value;
     default:
       if (typeof value !== 'string') throw new Error(`${def.key} must be text`);
-      if (value.length > 20_000) throw new Error(`${def.key} is too long`);
+      if (value.length > (def.maxLength ?? 20_000)) throw new Error(`${def.key} is too long`);
       return value;
   }
 }
@@ -1538,6 +1549,7 @@ const PATHS: Record<string, string> = {
   ADMIN_SESSION_HOURS: 'adminSessionHours',
   ADMIN_SESSION_IDLE_MINUTES: 'adminSessionIdleMinutes',
   ADMIN_SSO_ISSUER: 'adminSso.issuer',
+  ADMIN_SSO_SAML_METADATA: 'adminSso.samlMetadata',
   ADMIN_SSO_CLIENT_ID: 'adminSso.clientId',
   ADMIN_SSO_DOMAINS: 'adminSso.domains',
   ADMIN_SSO_DEFAULT_ROLE: 'adminSso.defaultRole',

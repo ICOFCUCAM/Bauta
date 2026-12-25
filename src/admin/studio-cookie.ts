@@ -40,6 +40,16 @@ export function studioCookieOf(req: FastifyRequest): string | undefined {
 /** A sign-in request from Studio asks for the cookie instead of the token in the body. */
 export const wantsCookie = (req: FastifyRequest) => req.headers[STUDIO_HEADER] === 'cookie';
 
+const CREDENTIAL_FREE = new Set([
+  'POST /admin/v1/session',
+  'GET /admin/v1/session/options',
+  'POST /admin/v1/session/reset',
+  'POST /admin/v1/session/reset/complete',
+  'POST /admin/v1/session/email-change',
+  'POST /admin/v1/session/sso/exchange',
+  'POST /admin/v1/invites/accept',
+]);
+
 /**
  * onRequest: a Studio request without an explicit credential uses the session in its cookie. Only a
  * member session token counts, and only from Studio's own origin when the browser says where the
@@ -47,6 +57,9 @@ export const wantsCookie = (req: FastifyRequest) => req.headers[STUDIO_HEADER] =
  */
 export function useStudioCookie(req: FastifyRequest) {
   if (!wantsCookie(req) || req.headers.apikey || req.headers.authorization) return;
+  // Routes that exist to get a session take none: an ended session's cookie, still in the browser,
+  // would otherwise be refused as an invalid token before the password was even checked.
+  if (CREDENTIAL_FREE.has(`${req.method} ${req.url.split('?')[0]}`)) return;
   const site = req.headers['sec-fetch-site'];
   if (site !== undefined && site !== 'same-origin') return;
   const token = studioCookieOf(req);
