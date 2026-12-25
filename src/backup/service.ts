@@ -651,6 +651,11 @@ export class BackupService {
   private async checkFiles(id: string, m: Manifest): Promise<string[]> {
     const problems: string[] = [];
     for (const f of m.files) {
+      // Names in a manifest are file names in the backup's folder, never paths (an off-site copy could be altered).
+      if (!/^[\w.-]+$/.test(f.name) || f.name.startsWith('..')) {
+        problems.push(`${String(f.name).slice(0, 100)} is not a file name`);
+        continue;
+      }
       const p = path.join(this.folder(id), f.name);
       if (!existsSync(p)) {
         problems.push(`${f.name} is missing`);

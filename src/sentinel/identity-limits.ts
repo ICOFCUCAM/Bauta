@@ -58,6 +58,8 @@ export function registerIdentityLimits(
     /** The verified claims of a bearer or apikey token, or null when it doesn't verify. */
     verify: (token: string) => Promise<{ role?: string; sub?: string; api_key_kind?: string } | null>;
     isAdminToken: (token: string) => boolean;
+    /** Whether an admin access token is real (looked up, not only its prefix). */
+    verifyAdminToken: (token: string, req: FastifyRequest) => Promise<boolean>;
     onLimited?: (req: FastifyRequest, scope: string) => void;
   },
 ) {
@@ -72,7 +74,9 @@ export function registerIdentityLimits(
     const apikey = typeof req.headers.apikey === 'string' ? req.headers.apikey : '';
     // The bearer decides the role (as for every API); the apikey header names the key.
     const effective = bearer || apikey;
-    if (effective && opts.isAdminToken(effective)) return; // admin access tokens are trusted server credentials
+    // Admin access tokens are trusted server credentials, once looked up: a made-up token with the
+    // right prefix is limited like any unknown caller.
+    if (effective && opts.isAdminToken(effective) && (await opts.verifyAdminToken(effective, req))) return;
     const verified = async (t: string) => (t && !opts.isAdminToken(t) ? opts.verify(t).catch(() => null) : null);
     const caller = effective ? await verified(effective) : null;
     // Server credentials are trusted; they are limited per address by Sentinel only.

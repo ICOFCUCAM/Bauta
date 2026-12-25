@@ -316,7 +316,8 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
     await requireAal2IfEnrolled(c);
     await ctx.auth.risk?.sensitive(req, c, 'mfa_recovery_codes', { nonce: (req.body as { nonce?: unknown })?.nonce });
     const codes = Array.from({ length: RECOVERY_CODES }, () => {
-      const c10 = [...randomBytes(10)].map((x) => RECOVERY_ALPHABET[x % RECOVERY_ALPHABET.length]).join('');
+      // randomInt, not a byte modulo the alphabet's length: every character equally likely.
+      const c10 = Array.from({ length: 10 }, () => RECOVERY_ALPHABET[randomInt(RECOVERY_ALPHABET.length)]).join('');
       return `${c10.slice(0, 5)}-${c10.slice(5)}`;
     });
     // One statement: the old codes go and the new ones arrive together.

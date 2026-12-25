@@ -89,3 +89,27 @@ test('the anon key is limited per key across addresses; the service key is not; 
   // Other groups and addresses are unaffected.
   assert.notEqual((await s.app.inject({ url: '/storage/v1/bucket', remoteAddress: newIp() })).statusCode, 429);
 });
+
+test('admin access tokens: a made-up one never gets through; a real one is exempt from these limits', async () => {
+  // CodeQL flagged that the exemption looked at the prefix only. A made-up "stp_pat_…" token is refused
+  // before any handler anyway; the exemption now also looks the token up.
+  const ip = newIp();
+  const fake = { authorization: 'Bearer stp_pat_madeupmadeupmadeupmadeup' };
+  for (let i = 0; i < 6; i++)
+    assert.equal((await s.app.inject({ url: '/storage/v1/bucket', headers: fake, remoteAddress: ip })).statusCode, 401);
+  const created = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/tokens',
+    headers: { apikey: service, authorization: `Bearer ${service}` },
+    payload: { name: 'limits', scopes: ['storage:read'] },
+    remoteAddress: newIp(),
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const real = { authorization: `Bearer ${created.json().token}` };
+  const ip2 = newIp();
+  for (let i = 0; i < 8; i++)
+    assert.notEqual(
+      (await s.app.inject({ url: '/storage/v1/bucket', headers: real, remoteAddress: ip2 })).statusCode,
+      429,
+    );
+});

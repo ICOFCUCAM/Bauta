@@ -93,8 +93,10 @@ export function sniff(head: Buffer): string | null {
     .trimStart()
     .toLowerCase();
   if (text.startsWith('#!')) return 'executable/script';
-  if (/^(<\?xml[^>]*>\s*)?(<!doctype svg[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/.test(text)) return 'image/svg+xml';
-  if (/^(<!--[\s\S]*?-->\s*)*<(!doctype html|html|head|body|script|iframe)[\s>]/.test(text)) return 'text/html';
+  // Leading comments are skipped by indexOf, not a repeated regex group (which can backtrack badly).
+  const rest = skipComments(text.replace(/^<\?xml[^>]*>\s*/, '').replace(/^<!doctype svg[^>]*>\s*/, ''));
+  if (/^<svg[\s>]/.test(rest)) return 'image/svg+xml';
+  if (/^<(!doctype html|html|head|body|script|iframe)[\s>]/.test(skipComments(text))) return 'text/html';
   return null;
 }
 
@@ -395,4 +397,16 @@ export class UploadInspector {
       },
     };
   }
+}
+
+/** The text after any leading `<!-- … -->` comments and the whitespace between them (lower-cased input). */
+function skipComments(text: string): string {
+  let at = 0;
+  while (text.startsWith('<!--', at)) {
+    const end = text.indexOf('-->', at + 4);
+    if (end < 0) return '';
+    at = end + 3;
+    while (at < text.length && /\s/.test(text[at])) at++;
+  }
+  return text.slice(at);
 }

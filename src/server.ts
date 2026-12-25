@@ -819,6 +819,14 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     counters,
     verify: (token) => jwt.verify(token).catch(() => null) as Promise<{ role?: string; sub?: string } | null>,
     isAdminToken,
+    verifyAdminToken: async (token, req) => {
+      try {
+        req.adminActor ??= await access.resolve(token, req);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     onLimited: (req, scope) =>
       sentinel.record({
         ip: req.ip,

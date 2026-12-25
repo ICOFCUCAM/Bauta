@@ -21,7 +21,7 @@ const FORMATS: [RegExp, string][] = [
 export function pgJsonSchema(pgType: string, enums: Map<string, string[]>): Json {
   if (pgType.endsWith('[]')) return { type: 'array', items: pgJsonSchema(pgType.slice(0, -2), enums) };
   const base = pgType
-    .replace(/\(.*\)$/, '')
+    .replace(/\([^()]*\)$/, '')
     .replace(/^public\./, '')
     .replace(/^"|"$/g, '');
   if (enums.has(base)) return { type: 'string', enum: enums.get(base) };

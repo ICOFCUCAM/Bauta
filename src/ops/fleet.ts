@@ -35,7 +35,9 @@ export async function appServers(dir: string): Promise<AppServer[]> {
     if (!e.isDirectory() || !ip || !IPV4.test(ip)) continue;
     const compose = path.join(dir, e.name, 'docker-compose.yml');
     if (!existsSync(compose)) continue;
-    const port = new RegExp(`'${ip.replace(/\./g, '\\.')}:(\\d+):8000'`).exec(await readFile(compose, 'utf8'))?.[1];
+    const port = new RegExp(`'${ip.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(\\d+):8000'`).exec(
+      await readFile(compose, 'utf8'),
+    )?.[1];
     if (!port) throw new Error(`${compose} was changed by hand: can't find the port it listens on`);
     out.push({ ip, port, dir: path.join(dir, e.name) });
   }

@@ -899,7 +899,7 @@ export class FunctionRuntime {
       }
     }
 
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = Object.create(null);
     try {
       for (const [k, v] of JSON.parse(String(req.headers['x-egress-headers'] ?? '[]')) as [string, string][]) {
         if (!HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;

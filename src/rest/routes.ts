@@ -27,7 +27,8 @@ const countMode = (v: string | undefined): CountMode | false =>
   v === 'exact' || v === 'planned' || v === 'estimated' ? v : false;
 
 function prefer(req: FastifyRequest): Record<string, string> {
-  const out: Record<string, string> = {};
+  // No prototype: a header can't name __proto__ or constructor into it.
+  const out: Record<string, string> = Object.create(null);
   const h = req.headers.prefer;
   const raw = Array.isArray(h) ? h.join(',') : (h ?? '');
   for (const part of raw.split(',')) {
