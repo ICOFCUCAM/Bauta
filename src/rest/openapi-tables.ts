@@ -1,4 +1,4 @@
-import type { SchemaCache, Table } from './schema.js';
+import type { Deprecation, SchemaCache, Table } from './schema.js';
 import { VERSION } from '../version.js';
 
 /**
@@ -37,6 +37,14 @@ const nullable = (s: Json): Json => (!('type' in s) ? s : { ...s, type: [s.type 
 
 const FILTER =
   'A filter on the column, written operator.value: eq, neq, gt, gte, lt, lte, like, ilike, in.(a,b), is.null, cs, cd, fts';
+
+function markDeprecated(op: Json, d: Deprecation) {
+  op.deprecated = true;
+  const when = (x: Date) => x.toISOString().slice(0, 10);
+  op.description = `${op.description ? `${op.description as string} ` : ''}Deprecated since ${when(d.since)}${
+    d.sunset ? `; removed after ${when(d.sunset)}` : ''
+  }${d.link ? ` (${d.link})` : ''}.`;
+}
 
 export function tablesOpenApi(schema: SchemaCache, title = 'Bauta'): Json {
   const tables = [...schema.tables.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -146,6 +154,8 @@ export function tablesOpenApi(schema: SchemaCache, title = 'Bauta'): Json {
         responses: { 200: rows(t), 204: { description: 'Deleted' }, ...errors },
       };
     }
+    // A deprecated table or view (D-12): every operation is marked, with the sunset date if any.
+    if (t.deprecation) for (const op of Object.values(p) as Json[]) markDeprecated(op, t.deprecation);
     paths[`/${t.name}`] = p;
   }
   for (const f of [...schema.functions.values()].sort((a, b) => a.name.localeCompare(b.name))) {
@@ -177,6 +187,7 @@ export function tablesOpenApi(schema: SchemaCache, title = 'Bauta'): Json {
         },
       },
     };
+    if (f.deprecation) markDeprecated((paths[`/rpc/${f.name}`] as Json).post as Json, f.deprecation);
   }
   return {
     openapi: '3.1.0',

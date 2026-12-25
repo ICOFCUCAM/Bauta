@@ -13,6 +13,44 @@ export interface Table {
   kind: 'table' | 'view';
   columns: Map<string, Column>;
   primaryKey: string[];
+  /** From `@deprecated` in the comment (D-12). */
+  deprecation?: Deprecation;
+}
+
+/**
+ * A deprecation marker in a table's, view's or function's comment (owner decision D-12):
+ * `@deprecated 2026-12-01 sunset=2027-06-30 link=https://example.com/migrate`. The first date is
+ * when it was deprecated; sunset and link are optional.
+ */
+export interface Deprecation {
+  since: Date;
+  sunset?: Date;
+  link?: string;
+}
+
+export function parseDeprecation(comment: string | null | undefined): Deprecation | undefined {
+  const m = /@deprecated\s+(\d{4}-\d{2}-\d{2})([^\n]*)/.exec(comment ?? '');
+  if (!m) return undefined;
+  const since = new Date(`${m[1]}T00:00:00Z`);
+  if (Number.isNaN(since.getTime())) return undefined;
+  const sunsetText = /\bsunset=(\d{4}-\d{2}-\d{2})\b/.exec(m[2])?.[1];
+  const sunset = sunsetText ? new Date(`${sunsetText}T00:00:00Z`) : undefined;
+  const link = /\blink=(https:\/\/[^\s<>"]+)/.exec(m[2])?.[1];
+  return {
+    since,
+    ...(sunset && !Number.isNaN(sunset.getTime()) ? { sunset } : {}),
+    ...(link ? { link } : {}),
+  };
+}
+
+/** Deprecation (RFC 9745), Sunset (RFC 8594) and Link rel="deprecation" headers. */
+export function deprecationHeaders(d: Deprecation | undefined): Record<string, string> {
+  if (!d) return {};
+  return {
+    deprecation: `@${Math.floor(d.since.getTime() / 1000)}`,
+    ...(d.sunset ? { sunset: d.sunset.toUTCString() } : {}),
+    ...(d.link ? { link: `<${d.link}>; rel="deprecation"; type="text/html"` } : {}),
+  };
 }
 
 /** A foreign key between two exposed relations, used for resource embedding. */
@@ -30,6 +68,7 @@ export interface Fn {
   args: { name: string; type: string }[];
   returnsSet: boolean;
   returnType: string;
+  deprecation?: Deprecation;
 }
 
 /**
@@ -167,7 +206,7 @@ export class SchemaCache {
   private async doLoad() {
     const tables = new Map<string, Table>();
     const rels = await this.db.query(
-      `SELECT n.nspname AS schema, c.relname AS name, c.relkind
+      `SELECT n.nspname AS schema, c.relname AS name, c.relkind, obj_description(c.oid, 'pg_class') AS comment
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = ANY($1) AND c.relkind IN ('r','p','v','m')`,
       [this.exposed],
@@ -179,6 +218,7 @@ export class SchemaCache {
         kind: r.relkind === 'r' || r.relkind === 'p' ? 'table' : 'view',
         columns: new Map(),
         primaryKey: [],
+        ...(parseDeprecation(r.comment) ? { deprecation: parseDeprecation(r.comment) } : {}),
       });
     }
     const cols = await this.db.query(
@@ -242,7 +282,8 @@ export class SchemaCache {
               coalesce(p.proargnames, ARRAY[]::text[]) AS arg_names,
               coalesce(p.proargmodes::text[], ARRAY[]::text[]) AS arg_modes,
               coalesce((SELECT array_agg(format_type(t, NULL) ORDER BY o)
-                          FROM unnest(p.proargtypes) WITH ORDINALITY AS u(t, o)), ARRAY[]::text[]) AS arg_types
+                          FROM unnest(p.proargtypes) WITH ORDINALITY AS u(t, o)), ARRAY[]::text[]) AS arg_types,
+              obj_description(p.oid, 'pg_proc') AS comment
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = ANY($1) AND p.prokind = 'f'`,
       [this.exposed],
@@ -258,6 +299,7 @@ export class SchemaCache {
         returnsSet: f.returns_set,
         returnType: f.return_type,
         args: (f.arg_types as string[]).map((type, i) => ({ name: inputNames[i] ?? `$${i + 1}`, type })),
+        ...(parseDeprecation(f.comment) ? { deprecation: parseDeprecation(f.comment) } : {}),
       });
     }
 

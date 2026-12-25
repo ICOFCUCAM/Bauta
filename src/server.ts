@@ -791,7 +791,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     }
     reply.header(
       'Access-Control-Expose-Headers',
-      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size, Traceparent',
+      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size, Traceparent, Deprecation, Sunset, Link',
     );
   });
 

@@ -289,6 +289,17 @@ Dates and times are strings, as the API sends them; `numeric` is a floating-poin
 curl -H "apikey: $SERVICE_KEY" -H "Accept: application/openapi+json" http://localhost:54321/rest/v1/ > database.openapi.json
 ```
 
+### Deprecating a table, view or function
+
+Mark it in its comment with `@deprecated <date>`, optionally followed by `sunset=<date>` (when you plan to remove it) and `link=<https URL>` (where clients read how to move):
+
+```sql
+COMMENT ON TABLE public.old_things IS 'Use things instead.
+@deprecated 2026-12-01 sunset=2027-06-30 link=https://docs.example.com/migrate-things';
+```
+
+From the next schema reload every answer from it carries `Deprecation: @<unix time>` (RFC 9745), `Sunset: <HTTP date>` (RFC 8594) and `Link: <url>; rel="deprecation"`. Browsers may read these headers. In the OpenAPI document its operations get `"deprecated": true` and a description with the dates. Removing it is a breaking change: `bauta migration validate` fails on it unless you pass `--allow-breaking` ([CLI](cli.md)).
+
 ## GraphQL (`/graphql/v1`)
 
 `POST /graphql/v1 {query, variables, operationName}` with the same keys as REST (`apikey`, `Authorization: Bearer <user token>`). Every table and view of the default schema becomes a collection, shaped like pg_graphql (Supabase's GraphQL API), so existing queries work:

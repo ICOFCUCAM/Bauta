@@ -11,7 +11,7 @@ import { planRead, topLevelQuery } from './embed.js';
 import { generateTypes } from './typegen.js';
 import { tablesOpenApi } from './openapi-tables.js';
 import { generateTypesFor, TYPE_LANGS, type TypeLang } from './typegen-langs.js';
-import type { SchemaCache, Table } from './schema.js';
+import { deprecationHeaders, type SchemaCache, type Table } from './schema.js';
 
 type Query = Record<string, string | string[]>;
 
@@ -170,9 +170,11 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     return [cache, runAsOwner(claims, write ? 'write' : 'read')];
   }
 
-  async function tableOr404(cache: SchemaCache, name: string) {
+  async function tableOr404(cache: SchemaCache, name: string, reply?: FastifyReply) {
     const t = await cache.table(name);
     if (!t) throw new ApiError(404, `Relation "${name}" does not exist`, 'unknown_relation');
+    // A deprecated table or view says so on every answer (D-12).
+    if (reply && t.deprecation) reply.headers(deprecationHeaders(t.deprecation));
     return t;
   }
 
@@ -274,7 +276,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.get('/rest/v1/:table', { exposeHeadRoute: false }, async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, false, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     const q = { ...(req.query as Query) };
     // Range: 0-24 pages like limit/offset; explicit limit and offset win.
     const range = parseRange(req.headers.range);
@@ -298,7 +300,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.head('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, false, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     const mode = countMode(prefer(req).count) || 'exact';
     const { total } = await read(cache, claims, t, { ...(req.query as Query), limit: '0' }, mode, { req, reply });
     reply.header('Content-Range', `*/${total}`);
@@ -307,7 +309,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.post('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     if (t.kind !== 'table') throw new ApiError(405, 'Cannot insert into a view');
     const body = req.body;
     const rows = (Array.isArray(body) ? body : [body]) as Record<string, unknown>[];
@@ -344,7 +346,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.patch('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     const q = req.query as Query;
     const top = topLevelQuery(q);
     if (!hasFilter(top))
@@ -366,7 +368,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.delete('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
-    const t = await tableOr404(cache, (req.params as { table: string }).table);
+    const t = await tableOr404(cache, (req.params as { table: string }).table, reply);
     const q = req.query as Query;
     const top = topLevelQuery(q);
     if (!hasFilter(top))
@@ -391,6 +393,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     // A GET rpc reads (Accept-Profile); a POST may write (Content-Profile).
     const fn = await profile(req, reply, req.method !== 'GET').fn(name);
     if (!fn) throw new ApiError(404, `Function "${name}" does not exist`, 'unknown_function');
+    if (fn.deprecation) reply.headers(deprecationHeaders(fn.deprecation));
     const args = (req.method === 'GET' ? req.query : (req.body ?? {})) as Record<string, unknown>;
     if (typeof args !== 'object' || Array.isArray(args)) throw new ApiError(400, 'Arguments must be a JSON object');
     const known = new Map(fn.args.map((a) => [a.name, a]));
