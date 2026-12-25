@@ -768,7 +768,10 @@ export async function teamCards(data) {
     data.sections.flatMap((s) => s.settings).find((s) => s.key === key)?.value ?? null;
   /** @type {any[] | null} */
   const members = api.can('access:manage') ? await api.get('/admin/v1/members').catch(() => null) : null;
-  return [mfaCard(members, Boolean(value('ADMIN_REQUIRE_MFA'))), ssoCard(value('ADMIN_SSO_ISSUER'))];
+  return [
+    mfaCard(members, Boolean(value('ADMIN_REQUIRE_MFA'))),
+    ssoCard(value('ADMIN_SSO_ISSUER'), Boolean(value('ADMIN_SSO_SAML_METADATA'))),
+  ];
 }
 
 /** @param {any[] | null} members @param {boolean} required */
@@ -829,10 +832,52 @@ function mfaCard(members, required) {
   );
 }
 
-/** @param {string | null} issuer */
-function ssoCard(issuer) {
+/**
+ * @param {string | null} issuer
+ * @param {boolean} saml SAML metadata is set (M6.15)
+ */
+function ssoCard(issuer, saml) {
   const result = h('div', { class: 'stack', 'data-sso-result': '' });
+  const row = (/** @type {string} */ label, /** @type {any} */ value) =>
+    h('tr', null, h('th', { scope: 'row' }, label), h('td', null, value));
+  const copyable = (/** @type {string} */ v) =>
+    h(
+      'span',
+      null,
+      h('code', null, v),
+      ' ',
+      h('button', { class: 'link', onclick: () => void copyText(v, 'Copied') }, 'Copy'),
+    );
+  /** SAML: check the saved metadata; nothing is fetched. */
+  const testSaml = async () => {
+    try {
+      const r = await api.post('/admin/v1/settings/test-sso', {});
+      replace(
+        result,
+        r.ok
+          ? h('p', { class: 'callout good' }, `The SAML metadata of ${r.entity_id} reads correctly.`)
+          : h('p', { class: 'callout bad' }, `SAML metadata: ${r.error}`),
+        r.ok
+          ? h(
+              'table',
+              { class: 'kv' },
+              h(
+                'tbody',
+                null,
+                row('Sign-in page', h('code', null, r.sso_url)),
+                row('Signing certificates', String(r.certificates)),
+                row('Bauta’s metadata URL', copyable(r.metadata_url)),
+                row('Assertion consumer (ACS) URL', copyable(r.acs_url)),
+              ),
+            )
+          : null,
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
   const test = async () => {
+    if (saml) return testSaml();
     const v = await formDialog(
       'Test the identity provider',
       [
@@ -850,8 +895,6 @@ function ssoCard(issuer) {
     if (!v) return;
     try {
       const r = await api.post('/admin/v1/settings/test-sso', { issuer: v.issuer });
-      const row = (/** @type {string} */ label, /** @type {any} */ value) =>
-        h('tr', null, h('th', { scope: 'row' }, label), h('td', null, value));
       replace(
         result,
         r.ok
@@ -866,16 +909,7 @@ function ssoCard(issuer) {
             r.ok ? row('Sign-in page', h('code', null, r.authorization_endpoint)) : null,
             r.ok ? row('Token endpoint', h('code', null, r.token_endpoint)) : null,
             r.ok ? row('Signing keys', h('code', null, r.jwks_uri)) : null,
-            row(
-              'Redirect URL to register',
-              h(
-                'span',
-                null,
-                h('code', null, r.redirect_url),
-                ' ',
-                h('button', { class: 'link', onclick: () => void copyText(r.redirect_url, 'Copied') }, 'Copy'),
-              ),
-            ),
+            row('Redirect URL to register', copyable(r.redirect_url)),
           ),
         ),
       );
@@ -890,9 +924,9 @@ function ssoCard(issuer) {
     h(
       'p',
       null,
-      issuer
-        ? `Members sign in through ${issuer}. Existing members keep their password and two-factor sign-in.`
-        : 'Off. Fill in the single sign-on fields above to let members sign in with your company’s identity provider. Test it first.',
+      issuer || saml
+        ? `Members sign in through ${saml ? 'your SAML identity provider' : issuer}. Existing members keep their password and two-factor sign-in.`
+        : 'Off. Fill in the single sign-on fields above to let members sign in with your company’s identity provider: an OpenID Connect issuer URL, or SAML metadata. Test it first.',
     ),
     result,
     h(

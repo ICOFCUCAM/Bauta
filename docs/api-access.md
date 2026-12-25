@@ -166,9 +166,9 @@ A member with an authenticator app can make 10 recovery codes on their account p
 - An owner resetting a member's two-factor authentication also removes their codes.
 - A sign-in with a recovery code is recorded in the audit log.
 
-### Single sign-on (OpenID Connect)
+### Single sign-on (OpenID Connect or SAML)
 
-Members can sign in to Studio through your company's identity provider, such as Okta, Entra ID, Google Workspace or Keycloak.
+Members can sign in to Studio through your company's identity provider, such as Okta, Entra ID, Google Workspace or Keycloak, with OpenID Connect or [SAML 2.0](#saml).
 
 | Variable                 | Meaning                                                                           |
 | ------------------------ | --------------------------------------------------------------------------------- |
@@ -190,6 +190,23 @@ Owners can also set these under **Project settings → Team access**, without a 
 - **Existing members** are matched by the provider's subject, or else by email. A pending invitation is accepted at the first sign-in.
 - **People who aren't members yet** join with the default role, if one is set. Otherwise they are refused.
 - **The role is never `owner` this way.**
+
+#### SAML
+
+For an identity provider that speaks SAML 2.0 (Okta, Entra ID, OneLogin, JumpCloud, ADFS, Google Workspace...), set `ADMIN_SSO_SAML_METADATA` to its metadata XML instead of `ADMIN_SSO_ISSUER` (one or the other, not both), and `ADMIN_SSO_DOMAINS` to your email domains: SAML has no "email verified" claim, so an address is trusted only within the domains listed, and `*` is refused. No client id or secret is needed.
+
+Give the identity provider Bauta's metadata, `<AUTH_EXTERNAL_URL>/admin/v1/session/saml/metadata`, or these two values:
+
+| At the identity provider          | Value                                                |
+| --------------------------------- | ---------------------------------------------------- |
+| Entity id (audience)              | `<AUTH_EXTERNAL_URL>/admin/v1/session/saml/metadata` |
+| Assertion consumer (ACS) URL      | `<AUTH_EXTERNAL_URL>/admin/v1/session/saml/acs`      |
+| Name id format                    | Email address                                        |
+| Attributes (if the name id isn't) | `email` (or `mail`), and `displayName`               |
+
+In Studio, paste the metadata under **Project settings → Team access**. Broken metadata is refused when it is saved. **Test identity provider…** reads the saved metadata and shows the provider's sign-in page, its number of signing certificates and the two values above to copy.
+
+What Bauta checks: the sign-in starts from Studio only (a response must answer a request Bauta made in the last 10 minutes, and each request is answered once); the assertion must be signed by a certificate in the metadata, for Bauta's entity id, within its validity window; an assertion is never accepted twice. A refused response sends the browser back to the sign-in page with a general message; the reason is recorded in Sentinel. Members are matched as above, by the provider's name id or else by email.
 
 **Passwords and two-factor authentication.** Members who sign in this way have no Bauta password. Members with an authenticator app still enter its code.
 

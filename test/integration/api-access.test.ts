@@ -362,6 +362,7 @@ test('members: single sign-on through an OpenID provider, limited to the company
     assert.equal(json(await call('GET', '/admin/v1/session/options')).sso, null);
     s.ctx.cfg.adminSso = {
       issuer: idp.issuer('okta'),
+      samlMetadata: null,
       clientId: 'studio',
       secret: 'shh',
       domains: ['corp.example'],

@@ -6,6 +6,7 @@ import { parseCron } from './functions/cron.js';
 import { cidrProblem } from './net/allowlist.js';
 import { adoptLegacyEnv } from './legacy-name.js';
 import { parseGroupLimits } from './sentinel/identity-limits.js';
+import { parseIdpMetadata } from './auth/saml-metadata.js';
 
 /** Built-in sign-in providers (names as in Supabase where it has them). */
 export const BUILTIN_PROVIDERS = [
@@ -109,9 +110,15 @@ export interface Config {
   adminSessionHours: number;
   /** A Studio member session ends after this many minutes without use (ADMIN_SESSION_IDLE_MINUTES). */
   adminSessionIdleMinutes: number;
-  /** Members sign in to Studio through the company's OpenID Connect provider (gap batch 7). */
+  /**
+   * Members sign in to Studio through the company's identity provider: OpenID Connect (gap batch 7)
+   * or SAML 2.0 (M6.15), when `samlMetadata` holds the provider's metadata.
+   */
   adminSso: {
+    /** OpenID Connect issuer; for SAML, the provider's entity id from its metadata. */
     issuer: string;
+    /** The SAML identity provider's metadata XML (ADMIN_SSO_SAML_METADATA); null: OpenID Connect. */
+    samlMetadata: string | null;
     clientId: string;
     secret: string;
     /** Email domains whose people may sign in this way. */
@@ -838,6 +845,33 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     }
     return raw as T;
   };
+  /** Member single sign-on: OpenID Connect (ADMIN_SSO_ISSUER) or SAML (ADMIN_SSO_SAML_METADATA), not both. */
+  const adminSsoFrom = (): NonNullable<Config['adminSso']> => {
+    const saml = opt('ADMIN_SSO_SAML_METADATA')?.trim() || null;
+    const domains = list('ADMIN_SSO_DOMAINS', []).map((d) => d.toLowerCase());
+    let issuer = (opt('ADMIN_SSO_ISSUER') ?? '').replace(/\/$/, '');
+    if (saml) {
+      if (issuer) problems.push('Set ADMIN_SSO_ISSUER (OpenID Connect) or ADMIN_SSO_SAML_METADATA (SAML), not both');
+      // Checked whole here, so broken metadata is refused when saved, not at someone's sign-in.
+      try {
+        issuer = parseIdpMetadata(saml).entityId;
+      } catch (e) {
+        problems.push(`ADMIN_SSO_SAML_METADATA: ${(e as Error).message}`);
+      }
+      // SAML has no "email verified" claim: addresses are trusted only within domains named here.
+      if (!domains.length || domains.includes('*'))
+        problems.push('SAML single sign-on needs ADMIN_SSO_DOMAINS to list your email domains (not *)');
+    }
+    return {
+      issuer,
+      samlMetadata: saml,
+      clientId: opt('ADMIN_SSO_CLIENT_ID') ?? '',
+      secret: opt('ADMIN_SSO_SECRET') ?? '',
+      domains,
+      defaultRole: opt('ADMIN_SSO_DEFAULT_ROLE') ?? null,
+      label: str('ADMIN_SSO_LABEL', 'Single sign-on'),
+    };
+  };
 
   const env = oneOf('NODE_ENV', 'development', ['development', 'production', 'test'] as const);
   // Security profiles (design 11): hardened defaults by kind of project. Explicit settings still win,
@@ -1131,6 +1165,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       problems.push('ADMIN_SSO_CLIENT_ID and ADMIN_SSO_SECRET are required with ADMIN_SSO_ISSUER');
     if (!list('ADMIN_SSO_DOMAINS', []).length)
       problems.push('ADMIN_SSO_DOMAINS is required with ADMIN_SSO_ISSUER: the email domains that may sign in');
+  }
+  if (opt('ADMIN_SSO_ISSUER') || opt('ADMIN_SSO_SAML_METADATA')) {
     const role = opt('ADMIN_SSO_DEFAULT_ROLE');
     if (role && !['admin', 'developer', 'security', 'read_only', 'billing'].includes(role))
       problems.push('ADMIN_SSO_DEFAULT_ROLE must be admin, developer, security, read_only or billing (never owner)');
@@ -1566,16 +1602,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production' || strictProfile),
     adminSessionHours: int('ADMIN_SESSION_HOURS', 12, 1, 24 * 30),
     adminSessionIdleMinutes: int('ADMIN_SESSION_IDLE_MINUTES', 60, 5, 24 * 60),
-    adminSso: opt('ADMIN_SSO_ISSUER')
-      ? {
-          issuer: opt('ADMIN_SSO_ISSUER')!.replace(/\/$/, ''),
-          clientId: opt('ADMIN_SSO_CLIENT_ID') ?? '',
-          secret: opt('ADMIN_SSO_SECRET') ?? '',
-          domains: list('ADMIN_SSO_DOMAINS', []).map((d) => d.toLowerCase()),
-          defaultRole: opt('ADMIN_SSO_DEFAULT_ROLE') ?? null,
-          label: str('ADMIN_SSO_LABEL', 'Single sign-on'),
-        }
-      : null,
+    adminSso: opt('ADMIN_SSO_ISSUER') || opt('ADMIN_SSO_SAML_METADATA') ? adminSsoFrom() : null,
     jwtSecretIsEphemeral: !jwtSecretRaw,
     jwtSecretPrevious: jwtSecretPrevious && jwtSecretPrevious !== jwtSecretRaw ? jwtSecretPrevious : undefined,
     functionSecretsKey,

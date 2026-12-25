@@ -296,8 +296,8 @@ curl -X POST https://your-project.example.com/secret-scanning/v1/report \
 <li>An owner resetting a member's two-factor authentication also removes their codes.</li>
 <li>A sign-in with a recovery code is recorded in the audit log.</li>
 </ul>
-<h3 id="single-sign-on-openid-connect">Single sign-on (OpenID Connect)</h3>
-<p>Members can sign in to Studio through your company's identity provider, such as Okta, Entra ID, Google Workspace or Keycloak.</p>
+<h3 id="single-sign-on-openid-connect-or-saml">Single sign-on (OpenID Connect or SAML)</h3>
+<p>Members can sign in to Studio through your company's identity provider, such as Okta, Entra ID, Google Workspace or Keycloak, with OpenID Connect or <a href="#saml">SAML 2.0</a>.</p>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Variable</th><th>Meaning</th></tr></thead>
 <tbody>
@@ -318,6 +318,20 @@ curl -X POST https://your-project.example.com/secret-scanning/v1/report \
 <li><strong>People who aren't members yet</strong> join with the default role, if one is set. Otherwise they are refused.</li>
 <li><strong>The role is never <code>owner</code> this way.</strong></li>
 </ul>
+<h4 id="saml">SAML</h4>
+<p>For an identity provider that speaks SAML 2.0 (Okta, Entra ID, OneLogin, JumpCloud, ADFS, Google Workspace...), set <code>ADMIN_SSO_SAML_METADATA</code> to its metadata XML instead of <code>ADMIN_SSO_ISSUER</code> (one or the other, not both), and <code>ADMIN_SSO_DOMAINS</code> to your email domains: SAML has no &quot;email verified&quot; claim, so an address is trusted only within the domains listed, and <code>*</code> is refused. No client id or secret is needed.</p>
+<p>Give the identity provider Bauta's metadata, <code>&lt;AUTH_EXTERNAL_URL&gt;/admin/v1/session/saml/metadata</code>, or these two values:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>At the identity provider</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Entity id (audience)</td><td><code>&lt;AUTH_EXTERNAL_URL&gt;/admin/v1/session/saml/metadata</code></td></tr>
+<tr><td>Assertion consumer (ACS) URL</td><td><code>&lt;AUTH_EXTERNAL_URL&gt;/admin/v1/session/saml/acs</code></td></tr>
+<tr><td>Name id format</td><td>Email address</td></tr>
+<tr><td>Attributes (if the name id isn't)</td><td><code>email</code> (or <code>mail</code>), and <code>displayName</code></td></tr>
+</tbody>
+</table></div>
+<p>In Studio, paste the metadata under <strong>Project settings → Team access</strong>. Broken metadata is refused when it is saved. <strong>Test identity provider…</strong> reads the saved metadata and shows the provider's sign-in page, its number of signing certificates and the two values above to copy.</p>
+<p>What Bauta checks: the sign-in starts from Studio only (a response must answer a request Bauta made in the last 10 minutes, and each request is answered once); the assertion must be signed by a certificate in the metadata, for Bauta's entity id, within its validity window; an assertion is never accepted twice. A refused response sends the browser back to the sign-in page with a general message; the reason is recorded in Sentinel. Members are matched as above, by the provider's name id or else by email.</p>
 <p><strong>Passwords and two-factor authentication.</strong> Members who sign in this way have no Bauta password. Members with an authenticator app still enter its code.</p>
 <p><strong>How the session reaches Studio.</strong> The browser comes back to Studio with a one-time code that is valid for 60 seconds, and Studio exchanges it for the session. The session token never appears in a URL.</p>
 <h2 id="sign-in-for-ai-apps-mcp">Sign-in for AI apps (MCP)</h2>

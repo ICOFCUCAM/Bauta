@@ -289,16 +289,17 @@ See [observability.md](observability.md).
 | `STUDIO_ENABLED`   | `true`, but `false` when `NODE_ENV=production` | Serve the admin dashboard at `/studio`. If you enable it in production, put it behind a VPN, SSO proxy or IP allow-list.                                              |
 | `HOMEPAGE_ENABLED` | `true`                                         | Serve the product homepage at `/` (static files from `site/`; links to Studio and the status page appear only when those are on). Set `false` to answer `/` with 404. |
 
-Team members can sign in to Studio through the company's OpenID Connect provider ([api-access.md](api-access.md#single-sign-on-openid-connect)):
+Team members can sign in to Studio through the company's OpenID Connect or SAML provider ([api-access.md](api-access.md#single-sign-on-openid-connect-or-saml)):
 
-| Variable                 | Default          | Description                                                                 |
-| ------------------------ | ---------------- | --------------------------------------------------------------------------- |
-| `ADMIN_SSO_ISSUER`       |                  | The provider's issuer URL; setting it turns single sign-on on               |
-| `ADMIN_SSO_CLIENT_ID`    |                  | Client id registered at the provider                                        |
-| `ADMIN_SSO_SECRET`       |                  | Its client secret                                                           |
-| `ADMIN_SSO_DOMAINS`      |                  | Email domains allowed to sign in, comma-separated (required)                |
-| `ADMIN_SSO_DEFAULT_ROLE` |                  | Role for newcomers from those domains (not `owner`); unset: invitation only |
-| `ADMIN_SSO_LABEL`        | `Single sign-on` | The sign-in button's text                                                   |
+| Variable                  | Default          | Description                                                                            |
+| ------------------------- | ---------------- | -------------------------------------------------------------------------------------- |
+| `ADMIN_SSO_ISSUER`        |                  | The provider's issuer URL; setting it turns single sign-on on                          |
+| `ADMIN_SSO_SAML_METADATA` |                  | Instead of the issuer: the SAML provider's metadata XML (needs named domains, not `*`) |
+| `ADMIN_SSO_CLIENT_ID`     |                  | Client id registered at the provider                                                   |
+| `ADMIN_SSO_SECRET`        |                  | Its client secret                                                                      |
+| `ADMIN_SSO_DOMAINS`       |                  | Email domains allowed to sign in, comma-separated (required)                           |
+| `ADMIN_SSO_DEFAULT_ROLE`  |                  | Role for newcomers from those domains (not `owner`); unset: invitation only            |
+| `ADMIN_SSO_LABEL`         | `Single sign-on` | The sign-in button's text                                                              |
 
 ## Image transformations
 
