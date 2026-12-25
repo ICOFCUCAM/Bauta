@@ -149,22 +149,25 @@ example `projects.max`, `project.size.max`, `backups.pitr`, `branches`, `securit
 
 ### 5.1 Sentinel and OPALAVA
 
-| Capability                       | Bautabase cloud                   | Self-hosted Bauta            |
-| -------------------------------- | --------------------------------- | ---------------------------- |
-| Cloud protection (Sentinel)      | Always on, run by the owner       | (not applicable)             |
-| OPALAVA central platform         | Run by the owner                  | Central service, if licensed |
-| Sentinel in each deployment      | Always protecting; console hidden | Ships with the deployment    |
-| Customer sees Sentinel / OPALAVA | Only after activation             | Depends on licensing         |
-| Company security activation      | Optional, OPALAVA terms           | Optional, OPALAVA terms      |
+| Capability                       | Bautabase cloud             | Self-hosted Bauta                                  |
+| -------------------------------- | --------------------------- | -------------------------------------------------- |
+| Cloud protection (Sentinel)      | Always on, run by the owner | (not applicable)                                   |
+| OPALAVA central platform         | Run by the owner            | Central service, if licensed                       |
+| Sentinel in each deployment      | Always protecting           | Ships with the deployment; runs only when licensed |
+| Customer sees Sentinel / OPALAVA | Only after activation       | Depends on licensing                               |
+| Company security activation      | Optional, OPALAVA terms     | Optional, OPALAVA terms                            |
 
 **Rule:** protection of the Bautabase cloud never depends on what a customer buys. Sentinel
 keeps filtering and blocking in front of every cloud project at all times; what activation
 unlocks is the customer's own security console, OPALAVA's services and their response actions.
 
-**Owner decision (self-hosted, December 2026):** when a self-hosted company has not activated the
-security products, Sentinel keeps protecting in the background (filtering, rate limits, blocking,
-upload scanning) and only its console is hidden. Activation unlocks the console, OPALAVA's
-services and response actions; it never switches protection on or off.
+**Owner decision (self-hosted, December 2026, replaces an earlier one):** on a self-hosted
+installation Sentinel requires an active commercial licence. Licensed: Sentinel runs according to
+its entitlements. Unlicensed, or past the licence's grace period: Sentinel's enforcement and its
+paid functions are off, and administrators are told. Bauta's ordinary built-in security controls
+(sign-in rate limits, password and session rules, row level security, API key checks, the SSRF
+guard, upload limits) are never part of Sentinel and always stay on. In the Bautabase cloud,
+OPALAVA and Sentinel are mandatory and never depend on a licence.
 
 ## 6. Billing (designed now, built after Stripe)
 
@@ -216,8 +219,8 @@ explicit go-ahead (mandate section 13).
 
 1. Approve this architecture (three environments, separate control API, region agents with a
    closed job list).
-2. ~~Self-hosted Sentinel when not activated~~: decided, it keeps protecting with the console
-   hidden (5.1).
+2. ~~Self-hosted Sentinel when not activated~~: decided, it needs an active licence; ordinary
+   built-in security stays on (5.1).
 3. Plan names, limits and prices (until then: Free only, paid plans assigned by hand).
 4. The Superadmin Console's address (proposed `admin.bautabase.no`).
 5. Which host provider for each future region, when the time comes.
