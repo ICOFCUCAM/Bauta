@@ -36,7 +36,7 @@ function stateBadge(b) {
   return null;
 }
 
-function tabs(/** @type {'list' | 'reviews'} */ current, /** @type {number} */ open) {
+function tabs(/** @type {'list' | 'reviews' | 'masking'} */ current, /** @type {number} */ open) {
   return h(
     'nav',
     { class: 'tabs' },
@@ -46,6 +46,127 @@ function tabs(/** @type {'list' | 'reviews'} */ current, /** @type {number} */ o
       { href: '#/branches/merge-requests', class: current === 'reviews' ? 'active' : '' },
       'Merge requests',
       open ? h('span', { class: 'badge accent' }, String(open)) : null,
+    ),
+    h('a', { href: '#/branches/masking', class: current === 'masking' ? 'active' : '' }, 'Data masking'),
+  );
+}
+
+/**
+ * Data masking (M6.7): the columns replaced in every branch made with data, before the branch
+ * can be used. Kept on main; suggestions are columns whose names look personal or secret.
+ */
+export async function maskingPage() {
+  const [m, rows] = await Promise.all([api.get('/admin/v1/branches/masking'), api.get('/admin/v1/branches')]);
+  const write = api.can('sql:owner');
+  const open = rows.filter((/** @type {any} */ b) => b.review_state === 'open').length;
+  /** @type {any[]} */
+  const rules = m.rules;
+  const key = (/** @type {any} */ r) => `${r.schema}.${r.table}.${r.column}`;
+  const save = async (/** @type {any[]} */ next, /** @type {string} */ done) => {
+    try {
+      await api.put('/admin/v1/branches/masking', { rules: next });
+      toast(done);
+      void refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const add = async () => {
+    const r = await formDialog(
+      'Mask a column',
+      [
+        {
+          name: 'column',
+          label: 'Column',
+          required: true,
+          placeholder: 'public.customers.email',
+          hint: 'schema.table.column',
+        },
+        {
+          name: 'strategy',
+          label: 'Replace with',
+          type: 'select',
+          options: Object.keys(m.strategies),
+          value: 'redact',
+        },
+      ],
+      'Add rule',
+    );
+    if (!r) return;
+    const parts = String(r.column).split('.');
+    const [schema, table, column] = parts.length === 2 ? ['public', ...parts] : parts;
+    await save([...rules, { schema, table, column, strategy: r.strategy }], `${r.column} is masked in new branches`);
+  };
+  return h(
+    'div',
+    null,
+    pageHeader(
+      'Branches',
+      write ? h('button', { onclick: () => void add() }, icon('plus'), 'Mask a column') : null,
+      'Separate copies of the database for feature work, previews and AI agents; merged into main as migrations',
+    ),
+    tabs('masking', open),
+    h(
+      'p',
+      { class: 'muted' },
+      'A branch made with data gets a copy of the app tables. These columns are replaced in the copy before anyone can use the branch; main keeps its data. Users, keys, sessions and audit are never copied. If a rule cannot be applied, the branch is not created.',
+    ),
+    rules.length
+      ? grid(
+          ['Column', 'Replaced with', ''],
+          rules.map((r) => [
+            code(key(r)),
+            h('span', { title: m.strategies[r.strategy] }, r.strategy),
+            write
+              ? h(
+                  'button',
+                  {
+                    class: 'ghost',
+                    onclick: () =>
+                      void save(
+                        rules.filter((x) => key(x) !== key(r)),
+                        `${key(r)} is no longer masked`,
+                      ),
+                  },
+                  'Remove',
+                )
+              : null,
+          ]),
+        )
+      : empty('No masking rules. Branches made with data copy every app column as it is.'),
+    m.suggestions.length
+      ? h(
+          'section',
+          { 'aria-label': 'Suggested columns' },
+          h('h3', null, 'Columns that look personal or secret'),
+          grid(
+            ['Column', 'Type', 'Suggested', ''],
+            m.suggestions.map((/** @type {any} */ x) => [
+              code(key(x)),
+              x.type,
+              h('span', { title: m.strategies[x.strategy] }, x.strategy),
+              write
+                ? h(
+                    'button',
+                    {
+                      onclick: () =>
+                        void save(
+                          [...rules, { schema: x.schema, table: x.table, column: x.column, strategy: x.strategy }],
+                          `${key(x)} is masked in new branches`,
+                        ),
+                    },
+                    'Mask',
+                  )
+                : null,
+            ]),
+          ),
+        )
+      : null,
+    h('h3', null, 'Replacements'),
+    h(
+      'dl',
+      { class: 'fine' },
+      Object.entries(m.strategies).flatMap(([k, v]) => [h('dt', null, k), h('dd', null, String(v))]),
     ),
   );
 }
@@ -95,7 +216,7 @@ export async function branchesPage() {
           rows.map((/** @type {any} */ b) => [
             h('a', { href: link(b.name) }, h('strong', null, b.name)),
             stateBadge(b),
-            b.with_data ? 'schema + data' : 'schema',
+            b.with_data ? (b.masked?.length ? 'schema + masked data' : 'schema + data') : 'schema',
             b.bytes === null ? '' : bytes(b.bytes),
             h('span', { title: new Date(b.created_at).toLocaleString() }, `${when(b.created_at)} by ${b.created_by}`),
             b.expires_at ? when(b.expires_at) : 'never',

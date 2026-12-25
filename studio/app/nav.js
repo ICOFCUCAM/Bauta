@@ -168,6 +168,7 @@ export const AREAS = [
             items: [
               { label: 'Branches', href: '#/branches', nav: 'branches' },
               { label: 'Merge requests', href: '#/branches/merge-requests' },
+              { label: 'Data masking', href: '#/branches/masking' },
             ],
           },
         ],

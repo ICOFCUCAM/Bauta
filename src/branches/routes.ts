@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import type { Branches } from './service.js';
+import { listMasks, setMasks, STRATEGIES, suggestions } from './masking.js';
 
 /** Database branches (design 10). */
 export function branchRoutes(app: FastifyInstance, ctx: Ctx, branches: Branches) {
@@ -10,6 +11,25 @@ export function branchRoutes(app: FastifyInstance, ctx: Ctx, branches: Branches)
   app.get('/admin/v1/branches', async (req) => {
     await requireService(ctx, req);
     return branches.list();
+  });
+
+  // Masking rules for branches made with data (M6.7): kept on main, applied to every copy.
+  app.get('/admin/v1/branches/masking', async (req) => {
+    await requireService(ctx, req);
+    return {
+      rules: await listMasks(ctx.db),
+      strategies: STRATEGIES,
+      suggestions: await suggestions(ctx.db),
+    };
+  });
+
+  app.put('/admin/v1/branches/masking', async (req) => {
+    const admin = await requireService(ctx, req);
+    const rules = await setMasks(ctx.db.pool, (req.body as { rules?: unknown } | null)?.rules, who(admin));
+    await audit(ctx, req, admin, 'branch.masking', null, {
+      rules: rules.map((r) => `${r.schema}.${r.table}.${r.column}:${r.strategy}`),
+    });
+    return { rules };
   });
 
   app.post('/admin/v1/branches', async (req, reply) => {

@@ -7,6 +7,7 @@ import { snapshot, type Snapshot } from '../schema/catalog.js';
 import { apiImpact } from '../schema/api-impact.js';
 import { diff, overallRisk, toMigration, type Change } from '../schema/diff.js';
 import { toolPath } from '../schema/risk.js';
+import { applyMasks, listMasks, NOT_COPIED, type Masked } from './masking.js';
 import type { BranchAssets, Fingerprints } from './assets.js';
 
 /**
@@ -35,9 +36,11 @@ export interface BranchRow {
   review_opened_at: string | null;
   synced_at: string | null;
   reset_at: string | null;
+  /** What the masking rules replaced in this branch's copy of the data (M6.7). */
+  masked: Masked[] | null;
 }
 
-const PLATFORM_DATA = ['auth', 'storage', 'realtime', 'bauta', 'sentinel'];
+const PLATFORM_DATA = NOT_COPIED;
 const NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
 export class Branches {
@@ -113,7 +116,7 @@ export class Branches {
       await this.db.query<BranchRow & { bytes: string | null }>(
         `SELECT b.name, b.database, b.with_data, b.created_at, b.created_by, b.expires_at, b.merged_at, b.merged_as,
                 b.review_state, b.review_title, b.review_notes, b.review_opened_by, b.review_opened_at,
-                b.synced_at, b.reset_at,
+                b.synced_at, b.reset_at, b.masked,
                 (SELECT pg_database_size(d.oid) FROM pg_database d WHERE d.datname = b.database) AS bytes
            FROM bauta.branches b ORDER BY b.created_at DESC`,
       )
@@ -204,13 +207,27 @@ export class Branches {
         'ON_ERROR_STOP=0',
         this.urlFor(database),
       ]);
+      // Mask before anything else can reach the copy (M6.7); a failure drops the branch below.
+      const masked = withData
+        ? await this.onBranch(database, async (c) => applyMasks(c, await listMasks(this.db)))
+        : null;
       await this.copyHistory(database);
       const assets = this.assets ? await this.onBranch(database, (c) => this.assets!.copyInto(c)) : null;
       await record(base, assets);
+      await this.db.query(`UPDATE bauta.branches SET masked = $2 WHERE database = $1`, [
+        database,
+        masked && JSON.stringify(masked),
+      ]);
     } catch (e) {
       await this.withAdmin((c) => c.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`)).catch(() => {});
       if (/ENOENT/.test((e as Error).message))
         throw new ApiError(409, 'pg_dump and psql are needed for branches (PG_BIN_DIR)', 'tools_missing');
+      if (/^Masking /.test((e as Error).message))
+        throw new ApiError(
+          409,
+          `${(e as Error).message}. The branch was not created; change the masking rules first.`,
+          'masking_failed',
+        );
       if (/permission denied to create database/i.test((e as Error).message))
         throw new ApiError(409, 'Branches need the CREATEDB privilege', 'createdb_required');
       throw e;

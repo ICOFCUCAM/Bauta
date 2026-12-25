@@ -25,7 +25,7 @@ import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { realtimePage } from './pages/realtime.js';
 import { realtimeInspectorPage } from './pages/realtime-inspector.js';
 import { realtimePoliciesPage } from './pages/scoped-policies.js';
-import { branchPage, branchesPage, mergeRequestsPage } from './pages/branches.js';
+import { branchPage, branchesPage, maskingPage, mergeRequestsPage } from './pages/branches.js';
 import { notebookPage, notebooksPage } from './pages/notebooks.js';
 import { integrationsPage, pipelinePage, pipelinesPage, wrapperPage, wrappersPage } from './pages/integrations.js';
 import { stripeSyncPage } from './pages/stripe-sync.js';
@@ -105,6 +105,7 @@ const ROUTES = [
   { pattern: /^integrations\/wrappers\/([^/]+)$/, nav: 'integrations', render: wrapperPage },
   { pattern: /^branches$/, nav: 'branches', render: branchesPage },
   { pattern: /^branches\/merge-requests$/, nav: 'branches', render: mergeRequestsPage },
+  { pattern: /^branches\/masking$/, nav: 'branches', render: maskingPage },
   { pattern: /^branches\/([^/?]+)$/, nav: 'branches', render: branchPage },
   { pattern: /^notebooks$/, nav: 'notebooks', render: notebooksPage },
   { pattern: /^notebooks\/([^/?]+)$/, nav: 'notebooks', render: notebookPage },

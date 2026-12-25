@@ -2595,6 +2595,27 @@ test('branches: create, fall behind main, sync, open a merge request, connect', 
   }
 });
 
+test('branches: data masking rules from a suggestion, then removed', async () => {
+  await s.ctx.db.query(`CREATE TABLE public.e2e_people (id int PRIMARY KEY, contact_email text)`);
+  try {
+    await go('branches/masking');
+    await page.waitForSelector('text=No masking rules.');
+    const row = page.locator('section[aria-label="Suggested columns"] tr', {
+      has: page.locator('code:text-is("public.e2e_people.contact_email")'),
+    });
+    await row.getByRole('button', { name: 'Mask' }).click();
+    await page.waitForSelector('td code:text-is("public.e2e_people.contact_email")');
+    assert.deepEqual(await s.ctx.db.query(`SELECT strategy FROM bauta.branch_masks`).then((r) => r.rows), [
+      { strategy: 'email' },
+    ]);
+    await shot('branch-masking');
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await page.waitForSelector('text=No masking rules.');
+  } finally {
+    await s.ctx.db.query(`DELETE FROM bauta.branch_masks; DROP TABLE IF EXISTS public.e2e_people`);
+  }
+});
+
 test('branches: functions, secrets and settings changed on a branch, compared and merged', async () => {
   const before = s.ctx.settings!.state('SITE_URL').override?.value ?? null;
   try {

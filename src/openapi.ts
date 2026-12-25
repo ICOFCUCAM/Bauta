@@ -1455,6 +1455,37 @@ export function openApiSpec(): Record<string, unknown> {
           },
         ),
       },
+      '/admin/v1/branches/masking': {
+        get: op(
+          'Branches',
+          'Masking rules for branches made with data, the strategies, and columns that look personal',
+          SERVICE,
+          { responses: { 200: ok('Result'), ...errors(403) } },
+        ),
+        put: op('Branches', 'Replace the masking rules (checked against main’s columns)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['rules'],
+            properties: {
+              rules: {
+                type: 'array',
+                maxItems: 500,
+                items: {
+                  type: 'object',
+                  required: ['table', 'column', 'strategy'],
+                  properties: {
+                    schema: { type: 'string' },
+                    table: { type: 'string' },
+                    column: { type: 'string' },
+                    strategy: { type: 'string', enum: ['null', 'redact', 'email', 'phone', 'hash', 'zero'] },
+                  },
+                },
+              },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
       '/admin/v1/branches/{name}/diff': {
         get: op(
           'Branches',
