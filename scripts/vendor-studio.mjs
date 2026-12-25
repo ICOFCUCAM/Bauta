@@ -8,7 +8,7 @@
 // Bare imports ("preact", "preact/hooks", ...) are rewritten to the sibling files: an import map
 // would need an inline script, which Studio's Content Security Policy does not allow. Each file
 // starts with the package name, version and licence, and the licence texts are copied next to it.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -60,15 +60,27 @@ want.set(
 );
 for (const name of new Set(FILES.map((f) => f[0]))) {
   const dir = path.join(root, 'node_modules', name);
-  const licence = ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].map((f) => path.join(dir, f)).find((f) => existsSync(f));
-  if (!licence) throw new Error(`${name} has no licence file`);
-  want.set(`licenses/${name.replace(/^@/, '').replace('/', '-')}.txt`, readFileSync(licence, 'utf8'));
+  const licence = ['LICENSE', 'LICENSE.md', 'LICENSE.txt']
+    .map((f) => readIfThere(path.join(dir, f)))
+    .find((t) => t !== null);
+  if (licence === undefined) throw new Error(`${name} has no licence file`);
+  want.set(`licenses/${name.replace(/^@/, '').replace('/', '-')}.txt`, licence);
+}
+
+/** A file's text, or null if it isn't there (one read: no check-then-use race). */
+function readIfThere(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
 }
 
 let stale = 0;
 for (const [rel, text] of want) {
   const file = path.join(out, rel);
-  const have = existsSync(file) ? readFileSync(file, 'utf8') : null;
+  const have = readIfThere(file);
   if (have === text) continue;
   stale++;
   if (check) console.error(`studio/app/vendor/${rel} differs from node_modules: run node scripts/vendor-studio.mjs`);
