@@ -285,6 +285,13 @@ function newProjectDialog(taken) {
             ),
             ' and invite its first owner (its README.md has the command).',
           ),
+          h(
+            'li',
+            null,
+            'Its keys and connection details (project URL, anon and service role keys, database, pooler): ',
+            h('code', null, 'docker compose exec bauta node dist/keys.js'),
+            ' in that folder, or Connect in its Studio.',
+          ),
         ),
       );
     };
