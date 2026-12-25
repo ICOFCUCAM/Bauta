@@ -148,7 +148,14 @@ function python(schema: SchemaCache): string {
   const out = [
     HEADER('#'),
     'from __future__ import annotations\n',
-    'from typing import Any, Literal, NotRequired, TypedDict, Union\n',
+    'import sys',
+    'from typing import Any, Literal, TypedDict, Union\n',
+    // NotRequired is in typing from Python 3.11; on 3.10 it comes from typing_extensions (installed
+    // with httpx there).
+    'if sys.version_info >= (3, 11):',
+    '    from typing import NotRequired',
+    'else:',
+    '    from typing_extensions import NotRequired\n',
     'Json = Union[str, int, float, bool, None, dict[str, "Json"], list["Json"]]\n',
   ];
   for (const [, labels, ET] of enums) out.push(`${ET} = Literal[${labels.map(pyStr).join(', ')}]\n`);
