@@ -1,0 +1,223 @@
+# Bautabase cloud: control-plane design (M6.17, for owner review)
+
+Status: **design for review. Nothing here is built yet.** It covers master-mandate item M6.17
+(D-1, the control plane), the multi-region architecture (owner decision N4: architecture only)
+and the Terraform-shaped API (owner decision N5: design the API, not the provider). Billing is
+designed here and built after Stripe (see [AFTER-STRIPE.md](AFTER-STRIPE.md)).
+
+The direction comes from the owner (December 2026): Bautabase is a commercial, centrally run
+backend service. The owner runs the cloud; customers subscribe, create backend projects in a
+European region they choose, and pay by subscription. OPALAVA and Sentinel are the owner's
+security infrastructure and optional commercial security products, not ordinary features.
+
+## 1. What exists today, and what is missing
+
+| Today                                                                                                             | Missing for a cloud                                                   |
+| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| One Bauta installation is one project: its own PostgreSQL, Bauta server, secrets and backups (`deploy-projects`). | Customer accounts, organisations and subscriptions above the projects |
+| New projects are created by a command on the server (`bauta deploy add-project`); Studio never runs Docker.       | Provisioning from a web request, safely                               |
+| Studio shows every page the member's role allows, including Infrastructure, Sentinel and OPALAVA.                 | Feature entitlements per organisation, enforced by the server         |
+| One server (Contabo, Germany).                                                                                    | A region registry with real capacity, and a way to add regions        |
+| No billing.                                                                                                       | Plans, limits, usage metering and invoices (after Stripe)             |
+
+The per-project isolation stays: every customer project keeps its own database, server, keys and
+audit log. The control plane only creates, sizes, pauses and removes them, and keeps the
+metadata about who owns what. It never holds a project's data or its secret keys.
+
+## 2. Three environments
+
+### 2.1 Superadmin Console (internal)
+
+The owner's private control centre. Today's bautabase.no Studio becomes this. It manages:
+
+- every customer organisation, account and project;
+- subscriptions, plans, usage and billing;
+- regions, hosts, capacity and data residency;
+- resource limits per plan and per project;
+- platform monitoring and incidents;
+- OPALAVA (the owner's central security platform) and Sentinel across the cloud;
+- platform-wide configuration.
+
+Access: owner accounts only, each with a passkey or TOTP, short sessions, every action in the
+signed audit log, and the second-person rule (already built) on destructive actions. It is served
+on its own address (for example `admin.bautabase.no`), never on a customer address.
+
+### 2.2 Customer Studio (customer-facing)
+
+The console subscribers use: the same Studio code, signed in as a customer member, with what
+their plan and role allow. Customers manage their organisations and projects, the database and
+SQL, Authentication, Storage, Edge Functions, Realtime, Webhooks, Integrations, API keys and
+connections, and their usage, subscription and invoices.
+
+Customers do **not** see: Infrastructure (servers, hosts, other projects), the platform audit,
+OPALAVA, or Sentinel, unless their organisation has activated the security products (2.3).
+
+### 2.3 OPALAVA Security Services (optional products)
+
+OPALAVA and OPALAVA Sentinel as commercial products for qualifying organisations: security
+administration, threat intelligence, monitoring, policies and response. An eligible company
+administrator activates them in the organisation's settings and accepts the separate OPALAVA
+commercial terms. OPALAVA stays a separate system: Bauta talks to it only through the existing
+signed connector (`/admin/v1/opalava`), never by sharing a database or a process.
+
+## 3. Components
+
+```
+                      ┌──────────────────────────── Control plane (owner) ───────────────────────────┐
+ Superadmin Console → │  Control API   ─ accounts, organisations, plans, entitlements, regions,       │
+ Customer Studio    → │                  projects (desired state), usage, audit                       │
+ Terraform / CLI    → │  Control DB    ─ metadata only (no customer data, no project secrets)        │
+                      │  Job queue     ─ signed provisioning jobs                                     │
+                      └──────────────────────────────┬───────────────────────────────────────────────┘
+                                                     │ signed jobs out, status and capacity in (mTLS)
+                     ┌───────────────────────────────┴───────────────────────────────┐
+           Region DE (Nuremberg)                                        Region FI / NL / NO / SE (later)
+           ┌───────────────────────────────┐                            ┌─────────────────────────────┐
+           │ Region agent (one per host)   │                            │ Region agent ...            │
+           │  └ runs: create / resize /    │                            └─────────────────────────────┘
+           │    pause / resume / delete    │
+           │ Project stacks (per customer) │
+           │  PostgreSQL · Bauta · backups │
+           │ Caddy · Sentinel · in-region  │
+           │ backup bucket                 │
+           └───────────────────────────────┘
+```
+
+- **Control API**: a separate service with its own database and its own address. It holds the
+  desired state of every project (plan, region, size, status) and turns changes into jobs.
+- **Region agent**: one small service per host. It is the only part with Docker access. It
+  accepts a closed list of signed jobs (create, resize, pause, resume, back up, delete a
+  project), nothing free-form: no shell, no arbitrary compose files, no image names from the
+  request. It reports health and free capacity every minute.
+- **Project stacks**: exactly what `bauta deploy add-project` makes today, created by the agent
+  instead of by hand.
+
+Why a separate agent: a web request must never reach the Docker socket. A stolen customer or even
+admin session can at most ask the Control API for an allowed change; the agent checks the job's
+signature, its type and its limits before acting. This is the new security boundary D-1 named,
+and it needs the owner's review before it is built.
+
+## 4. Customer flow
+
+1. **Sign up**: email and password (or SSO), email verification, two-factor offered. (Identity
+   checks beyond email, such as company verification for Enterprise, are a manual step for the
+   owner at first.)
+2. **Choose a plan**: Free, Personal, Professional, Business or Enterprise. Names, prices and
+   limits are the owner's decision; until Stripe is added only Free exists and paid plans are
+   assigned by the owner.
+3. **Create an organisation**, then a **project**: name, region, database password.
+4. **Region**: the selector lists only regions that are open and have capacity for the plan's
+   size (4.1).
+5. **Provisioning**: the Control API records the project as `creating` and sends one job to an
+   agent in that region. The agent creates the stack, waits for `/health`, and reports back. The
+   customer sees progress, then the project's URL, keys and Connect page. A failed step rolls
+   back (the stack is removed) and the customer sees why.
+6. **Start building** in Customer Studio.
+
+### 4.1 Regions
+
+| Region      | Location            | Status at launch |
+| ----------- | ------------------- | ---------------- |
+| Germany     | Nuremberg (Contabo) | Open             |
+| Finland     | to be chosen        | Planned          |
+| Netherlands | to be chosen        | Planned          |
+| Norway      | to be chosen        | Planned          |
+| Sweden      | to be chosen        | Planned          |
+
+The selector is built now with only Germany open. A region is selectable only when it is open
+and its agents report capacity: free memory, CPU and disk for the plan's project size, after the
+headroom the owner sets. Planned regions show as "coming soon", never as a choice that fails.
+
+Each region is independent (N4, architecture only): its own hosts, its own backup bucket in the
+same country, its own health and capacity, its own disaster-recovery plan (a standby in the same
+region; a second region only with the customer's consent, since that moves data). Customer data
+never leaves its region; the control plane keeps only metadata (names, owners, plan, region,
+status, usage counters). If the control plane is down, projects keep serving; only creating and
+changing projects waits.
+
+## 5. Entitlements: enforced by the server, not only hidden
+
+Each organisation has a set of entitlements from its plan and its activated products, for
+example `projects.max`, `project.size.max`, `backups.pitr`, `branches`, `security.sentinel_console`,
+`security.opalava`. The control plane writes them into each project's configuration, signed.
+
+- **The API enforces them.** A project whose organisation lacks `security.sentinel_console`
+  answers `403 not_entitled` on the Sentinel and OPALAVA admin routes, whatever its members'
+  roles; Studio also hides those pages, but hiding is not the protection.
+- **Superadmin is separate.** The owner's view of Sentinel and OPALAVA across the cloud lives in
+  the Superadmin Console, never inside a customer project.
+
+### 5.1 Sentinel and OPALAVA
+
+| Capability                       | Bautabase cloud                   | Self-hosted Bauta            |
+| -------------------------------- | --------------------------------- | ---------------------------- |
+| Cloud protection (Sentinel)      | Always on, run by the owner       | (not applicable)             |
+| OPALAVA central platform         | Run by the owner                  | Central service, if licensed |
+| Sentinel in each deployment      | Always protecting; console hidden | Ships with the deployment    |
+| Customer sees Sentinel / OPALAVA | Only after activation             | Depends on licensing         |
+| Company security activation      | Optional, OPALAVA terms           | Optional, OPALAVA terms      |
+
+**Rule:** protection of the Bautabase cloud never depends on what a customer buys. Sentinel
+keeps filtering and blocking in front of every cloud project at all times; what activation
+unlocks is the customer's own security console, OPALAVA's services and their response actions.
+
+**Owner decision (self-hosted, December 2026):** when a self-hosted company has not activated the
+security products, Sentinel keeps protecting in the background (filtering, rate limits, blocking,
+upload scanning) and only its console is hidden. Activation unlocks the console, OPALAVA's
+services and response actions; it never switches protection on or off.
+
+## 6. Billing (designed now, built after Stripe)
+
+- Plans define limits and prices; usage is metered per project from what Bauta already counts
+  (database size, storage, egress, monthly active users, function invocations, realtime peak).
+- Over a limit: the customer is warned at 80% and 100%; on Free the project is paused (as
+  Supabase does: "Services restricted"), on paid plans overage is billed or capped by the
+  customer's choice.
+- OPALAVA products are billed under OPALAVA's terms, as separate line items.
+- Stripe holds card details; the control plane keeps only the Stripe customer id.
+
+## 7. The control API (also the Terraform shape, N5)
+
+Resource-oriented and declarative so a Terraform provider can be written on it later without
+changes. Every resource has `GET`, `POST`, `PATCH`, `DELETE`, an `id`, and an `etag` for safe
+updates; long operations return an operation to poll.
+
+| Resource                      | Fields (main)                                         |
+| ----------------------------- | ----------------------------------------------------- |
+| `organizations`               | name, plan, billing email, entitlements (read-only)   |
+| `organizations/{id}/members`  | email, role                                           |
+| `projects`                    | organization, name, region, size, status, url         |
+| `projects/{id}/settings`      | the runtime settings Studio already edits             |
+| `projects/{id}/api-keys`      | name, kind (publishable or secret); secret shown once |
+| `projects/{id}/branches`      | name, from                                            |
+| `projects/{id}/backups`       | schedule, retention, point-in-time recovery           |
+| `regions` (read-only)         | id, country, status, capacity for each size           |
+| `operations/{id}` (read-only) | type, status, error                                   |
+
+Authentication: organisation access tokens with scopes (the access-token model already in Bauta),
+so CI and Terraform never use a person's session.
+
+## 8. Build plan after approval
+
+| Step | What                                                                                                                             | Depends on                       |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| C1   | Control API and database: accounts, organisations, members, regions (Germany), projects                                          | this design approved             |
+| C2   | Region agent with the closed job list; provisioning with rollback; capacity reports                                              | C1, security review              |
+| C3   | Customer Studio home: organisation's projects (grid, status, region), New project with the region selector                       | C1, C2                           |
+| C4   | Entitlements: signed into each project, enforced on the API, Studio hides what is off; Sentinel and OPALAVA consoles behind them | C1                               |
+| C5   | Superadmin Console: organisations, projects, regions and hosts, usage, incidents                                                 | C1–C4                            |
+| C6   | Plans, metering, limits and invoices                                                                                             | Stripe                           |
+| C7   | A second region                                                                                                                  | owner's hosting choice and spend |
+
+Steps C2 and C7 change a security boundary or add infrastructure cost, so each needs the owner's
+explicit go-ahead (mandate section 13).
+
+## 9. Decisions for the owner
+
+1. Approve this architecture (three environments, separate control API, region agents with a
+   closed job list).
+2. ~~Self-hosted Sentinel when not activated~~: decided, it keeps protecting with the console
+   hidden (5.1).
+3. Plan names, limits and prices (until then: Free only, paid plans assigned by hand).
+4. The Superadmin Console's address (proposed `admin.bautabase.no`).
+5. Which host provider for each future region, when the time comes.
