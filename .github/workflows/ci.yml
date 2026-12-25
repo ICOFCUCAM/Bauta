@@ -542,8 +542,20 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      # Free on public repositories only; on a private one it needs GitHub Code Security (paid), so it is
+      # skipped there (owner's decision, 2026-12-25). It runs again by itself once the repository is public.
+      - name: Repository visibility
+        id: vis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "private=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)" >> "$GITHUB_OUTPUT"
+      - name: Skipped on a private repository
+        if: steps.vis.outputs.private != 'false'
+        run: echo 'Dependency review skipped because the repository is private (it needs GitHub Code Security).' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.vis.outputs.private == 'false'
       # New or changed dependencies with a known high or critical vulnerability fail the pull request.
       - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
+        if: steps.vis.outputs.private == 'false'
         with:
           fail-on-severity: high

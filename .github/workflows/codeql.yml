@@ -15,9 +15,22 @@ jobs:
   analyze:
     runs-on: ubuntu-latest
     steps:
+      # Free on public repositories only; on a private one it needs GitHub Code Security (paid), so it is
+      # skipped there (owner's decision, 2026-12-25). It runs again by itself once the repository is public.
+      - name: Repository visibility
+        id: vis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "private=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)" >> "$GITHUB_OUTPUT"
+      - name: Skipped on a private repository
+        if: steps.vis.outputs.private != 'false'
+        run: echo 'CodeQL skipped because the repository is private (it needs GitHub Code Security).' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.vis.outputs.private == 'false'
       - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        if: steps.vis.outputs.private == 'false'
         with:
           languages: javascript-typescript
           queries: security-extended
       - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        if: steps.vis.outputs.private == 'false'
