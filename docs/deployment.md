@@ -23,6 +23,18 @@ What you get:
 - **The first owner** is created with a one-time invitation from `invite-owner`, so no key needs copying.
 - **Virus scanning, with `--clamav`:** a ClamAV container beside Bauta (not published, about 1.5 GB of memory) scans every upload up to 100 MiB. While it can't scan (for a few minutes on the first start, while it loads its signatures), uploads are refused.
 - **Only Caddy can name the client's address:** it sends `TRUST_PROXY_SECRET` with each request, so another container can't pretend to be any address and escape Sentinel's limits.
+- **Resource limits:** every service has a memory, CPU and process limit, so one runaway service can't starve the others. Change them in `.env` with `<SERVICE>_MEMORY`, `<SERVICE>_CPUS` and `<SERVICE>_PIDS`, where `<SERVICE>` is `DB`, `BAUTA`, `CADDY` or `CLAMAV`. The defaults:
+
+  | Service  | Memory | CPUs | Processes |
+  | -------- | ------ | ---- | --------- |
+  | `DB`     | 2 GB   | 2    | 1024      |
+  | `BAUTA`  | 2 GB   | 2    | 512       |
+  | `CADDY`  | 512 MB | 1    | 256       |
+  | `CLAMAV` | 2 GB   | 1    | 256       |
+
+  Each project from `add-project` defaults to 1 GB and 1 CPU for its database and for Bauta. A standby uses `STANDBY_*`.
+
+- **Pinned images:** Bauta's own image is pinned to the signed release digest by `bauta upgrade`. For PostgreSQL, Caddy and ClamAV, run `bauta deploy pin <dir>` once the images are on the server. It writes the digests the server actually has to `.env` (`POSTGRES_IMAGE_DIGEST`, `CADDY_IMAGE_DIGEST`, `CLAMAV_IMAGE_DIGEST`), and from then on Compose runs exactly those builds, even if the tag moves upstream. To move to a tag's newest build, run `bauta deploy pin <dir> --pull`, then `docker compose up -d`. Compose files generated before this command existed gain the digest variable the first time you pin.
 
 CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagnostics, and runs an upgrade, on every push.
 
@@ -227,6 +239,8 @@ docker compose exec bauta node -e "fetch('http://127.0.0.1:8000/health/ready').t
 ```
 
 The container runs as a non-root user with a read-only root filesystem and `no-new-privileges`.
+
+This compose file runs PostgreSQL 16 unless `.env` sets `POSTGRES_IMAGE` (for example `POSTGRES_IMAGE=postgres:17-alpine` for a new setup). A data volume made by 16 can't start under 17. Move it with `bauta pg-upgrade` ([database](database.md)), then change the image. `bauta deploy init` deployments use PostgreSQL 17.
 
 ## Kubernetes probes
 

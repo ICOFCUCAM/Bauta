@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { IMAGE } from './deploy.js';
+import { IMAGE, limits } from './deploy.js';
 import { bold, CliError, dim, green, type Io } from './out.js';
 import { parseEnv } from './project.js';
 
@@ -98,7 +98,7 @@ name: ${o.name}
 services:
   bauta:
     image: ${IMAGE}:\${BAUTA_VERSION:?}\${BAUTA_IMAGE_DIGEST:-}
-    restart: unless-stopped
+${o.project ? limits('BAUTA', '1g', '1', 512) : limits('BAUTA', '2g', '2', 512)}    restart: unless-stopped
     stop_grace_period: 30s
     env_file: bauta.env
     environment:
@@ -113,7 +113,7 @@ services:
     tmpfs: [/tmp]
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
-${o.project ? '    mem_limit: ${BAUTA_MEMORY:-1g}\n' : ''}
+
 volumes:
   storage-data:
   functions-data:

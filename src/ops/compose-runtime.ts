@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Jwt } from '../auth/jwt.js';
-import { IMAGE } from '../cli/deploy.js';
+import { IMAGE, PINNABLE, type PinKey } from '../cli/deploy.js';
 import { parseEnv } from '../cli/project.js';
 import type { Api, UpgradeRuntime } from './upgrade.js';
 import { internalApiKeys } from '../admin/api-keys.js';
@@ -79,6 +79,58 @@ export class ComposeRuntime implements UpgradeRuntime {
     if (!text.includes(from))
       throw new Error(`docker-compose.yml does not run ${IMAGE}:\${BAUTA_VERSION}: cannot pin the release digest`);
     await writeFile(file, text.split(from).join(`${from}\${BAUTA_IMAGE_DIGEST:-}`));
+  }
+
+  /**
+   * Pin the third-party images (PostgreSQL, Caddy, ClamAV) to the digests this server has, so a
+   * tag moved upstream changes nothing until the next pin (M6.3). An image not yet on the server is
+   * pulled first; with \`pull\`, every image is pulled first (to move to the tag's newest build).
+   * Writes <KEY>_IMAGE_DIGEST=@sha256:… to .env, and adds \${<KEY>_IMAGE_DIGEST:-} to compose files
+   * generated before it existed.
+   */
+  async pinImages(opts: { pull?: boolean } = {}) {
+    const composePath = path.join(this.dir, 'docker-compose.yml');
+    let compose = await readFile(composePath, 'utf8');
+    const envPath = path.join(this.dir, '.env');
+    let env = await readFile(envPath, 'utf8').catch(() => '');
+    const pinned: { key: PinKey; image: string; digest: string }[] = [];
+    for (const [key, image] of Object.entries(PINNABLE) as [PinKey, string][]) {
+      if (!new RegExp(`^\\s*image: ${image.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\$\\{|\\s*$)`, 'm').test(compose))
+        continue;
+      const v = `\${${key}_IMAGE_DIGEST:-}`;
+      if (!compose.includes(v))
+        compose = compose.replace(
+          new RegExp(`(image: ${image.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s*$`, 'gm'),
+          `$1${v}`,
+        );
+      const inspect = () =>
+        this.exec('docker', ['image', 'inspect', '--format', '{{json .RepoDigests}}', image], this.dir);
+      let r = opts.pull ? { code: 1, output: '' } : await inspect();
+      if (r.code !== 0) {
+        await this.must(['pull', image], `docker pull ${image}`);
+        r = await inspect();
+      }
+      let digests: string[] = [];
+      try {
+        digests = JSON.parse(r.output.trim()) ?? [];
+      } catch {
+        /* reported below */
+      }
+      const repo = image.split(':')[0];
+      const names = [repo, `docker.io/${repo}`, `docker.io/library/${repo}`];
+      const found = digests.find((d) => names.includes(d.split('@')[0]))?.split('@')[1];
+      if (!found || !/^sha256:[0-9a-f]{64}$/.test(found))
+        throw new Error(
+          `No registry digest for ${image} on this server (docker image inspect showed ${r.output.trim() || 'nothing'})`,
+        );
+      const line = `${key}_IMAGE_DIGEST=@${found}`;
+      const re = new RegExp(`^${key}_IMAGE_DIGEST=.*$`, 'm');
+      env = re.test(env) ? env.replace(re, line) : `${env}${env && !env.endsWith('\n') ? '\n' : ''}${line}\n`;
+      pinned.push({ key, image, digest: found });
+    }
+    await writeFile(envPath, env, { mode: 0o600 });
+    await writeFile(composePath, compose);
+    return pinned;
   }
 
   async pull(version: string, digest?: string) {

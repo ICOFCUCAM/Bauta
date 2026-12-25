@@ -68,6 +68,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         sessions: { type: 'boolean' },
         'allow-danger': { type: 'boolean' },
         'allow-breaking': { type: 'boolean' },
+        pull: { type: 'boolean' },
         unset: { type: 'boolean' },
         'with-data': { type: 'boolean' },
         template: { type: 'string' },
@@ -424,6 +425,19 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           });
           break;
         }
+        if (sub === 'pin') {
+          // Third-party images pinned to the digests this server has (M6.3).
+          const { ComposeRuntime } = await import('../ops/compose-runtime.js');
+          const dir = rest[0] ?? o.dir ?? 'deploy';
+          const pinned = await new ComposeRuntime(dir).pinImages({ pull: o.pull });
+          if (!pinned.length) io.out('No PostgreSQL, Caddy or ClamAV image in docker-compose.yml: nothing to pin.');
+          for (const p of pinned) io.out(`${p.image} pinned to ${p.digest}`);
+          if (pinned.length)
+            io.out(
+              'Written to .env. Apply with docker compose up -d (containers already on these images are not recreated).',
+            );
+          break;
+        }
         if (sub === 'projects') {
           const { projectsCommand } = await import('./deploy-projects.js');
           await projectsCommand(io, o.dir ?? 'deploy');
@@ -431,7 +445,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         }
         if (sub !== 'init')
           throw usage(
-            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | remove-project <name> --yes | projects | add-standby | add-app-server --app-ip a',
+            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | remove-project <name> --yes | projects | add-standby | add-app-server --app-ip a | pin [dir] [--pull]',
           );
         const { deployInit } = await import('./deploy.js');
         await deployInit(io, {

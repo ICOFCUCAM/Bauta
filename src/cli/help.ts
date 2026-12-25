@@ -116,6 +116,7 @@ ${bold('Operations')}
   deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--unlisted] [--dir deploy]
                                  Another project on the same server: its own database and Bauta, one Caddy
   deploy projects [--dir deploy] The projects on this server (and refresh the list Studio shows)
+  deploy pin [dir] [--pull]      Pin PostgreSQL, Caddy and ClamAV to the digests this server has
   deploy remove-project <name> --yes [--confirm-name <name>] [--no-backup] [--last] [--dir deploy]
                                  Delete one project: final backup to removed/, then its containers,
                                  volumes, files and Caddy site (refused without --yes and the name)

@@ -174,14 +174,26 @@ ssh you@server 'cd deploy &amp;&amp; docker compose up -d'
 ssh you@server 'cd deploy &amp;&amp; docker compose exec bauta node dist/index.js invite-owner you@example.com'</code></pre>
 <p>What you get:</p>
 <ul>
-<li><strong>Network:</strong> PostgreSQL 17 is never exposed to the internet. Caddy is the only public service, with automatic HTTPS (Let's Encrypt) and security headers.</li>
-<li><strong>Bauta runs locked down:</strong> pinned version, read-only root filesystem, no Linux capabilities, <code>no-new-privileges</code>.</li>
-<li><strong>Database access:</strong> Bauta connects as a <strong>non-superuser</strong> owner role created on first start. The app container never sees the superuser password: <code>.env</code> is for Compose, <code>bauta.env</code> for the app, and both are mode <code>0600</code>.</li>
-<li><strong>Generated secrets:</strong> database passwords, a 64-character JWT secret, and a backup encryption key.</li>
-<li><strong>Production defaults:</strong> daily encrypted backups with restore tests, MFA required for owners and admins, <code>NODE_ENV=production</code>.</li>
-<li><strong>The first owner</strong> is created with a one-time invitation from <code>invite-owner</code>, so no key needs copying.</li>
-<li><strong>Virus scanning, with <code>--clamav</code>:</strong> a ClamAV container beside Bauta (not published, about 1.5 GB of memory) scans every upload up to 100 MiB. While it can't scan (for a few minutes on the first start, while it loads its signatures), uploads are refused.</li>
-<li><strong>Only Caddy can name the client's address:</strong> it sends <code>TRUST_PROXY_SECRET</code> with each request, so another container can't pretend to be any address and escape Sentinel's limits.</li>
+<li><p><strong>Network:</strong> PostgreSQL 17 is never exposed to the internet. Caddy is the only public service, with automatic HTTPS (Let's Encrypt) and security headers.</p></li>
+<li><p><strong>Bauta runs locked down:</strong> pinned version, read-only root filesystem, no Linux capabilities, <code>no-new-privileges</code>.</p></li>
+<li><p><strong>Database access:</strong> Bauta connects as a <strong>non-superuser</strong> owner role created on first start. The app container never sees the superuser password: <code>.env</code> is for Compose, <code>bauta.env</code> for the app, and both are mode <code>0600</code>.</p></li>
+<li><p><strong>Generated secrets:</strong> database passwords, a 64-character JWT secret, and a backup encryption key.</p></li>
+<li><p><strong>Production defaults:</strong> daily encrypted backups with restore tests, MFA required for owners and admins, <code>NODE_ENV=production</code>.</p></li>
+<li><p><strong>The first owner</strong> is created with a one-time invitation from <code>invite-owner</code>, so no key needs copying.</p></li>
+<li><p><strong>Virus scanning, with <code>--clamav</code>:</strong> a ClamAV container beside Bauta (not published, about 1.5 GB of memory) scans every upload up to 100 MiB. While it can't scan (for a few minutes on the first start, while it loads its signatures), uploads are refused.</p></li>
+<li><p><strong>Only Caddy can name the client's address:</strong> it sends <code>TRUST_PROXY_SECRET</code> with each request, so another container can't pretend to be any address and escape Sentinel's limits.</p></li>
+<li><p><strong>Resource limits:</strong> every service has a memory, CPU and process limit, so one runaway service can't starve the others. Change them in <code>.env</code> with <code>&lt;SERVICE&gt;_MEMORY</code>, <code>&lt;SERVICE&gt;_CPUS</code> and <code>&lt;SERVICE&gt;_PIDS</code>, where <code>&lt;SERVICE&gt;</code> is <code>DB</code>, <code>BAUTA</code>, <code>CADDY</code> or <code>CLAMAV</code>. The defaults:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Service</th><th>Memory</th><th>CPUs</th><th>Processes</th></tr></thead>
+<tbody>
+<tr><td><code>DB</code></td><td>2 GB</td><td>2</td><td>1024</td></tr>
+<tr><td><code>BAUTA</code></td><td>2 GB</td><td>2</td><td>512</td></tr>
+<tr><td><code>CADDY</code></td><td>512 MB</td><td>1</td><td>256</td></tr>
+<tr><td><code>CLAMAV</code></td><td>2 GB</td><td>1</td><td>256</td></tr>
+</tbody>
+</table></div>
+<p>Each project from <code>add-project</code> defaults to 1 GB and 1 CPU for its database and for Bauta. A standby uses <code>STANDBY_*</code>.</p></li>
+<li><p><strong>Pinned images:</strong> Bauta's own image is pinned to the signed release digest by <code>bauta upgrade</code>. For PostgreSQL, Caddy and ClamAV, run <code>bauta deploy pin &lt;dir&gt;</code> once the images are on the server. It writes the digests the server actually has to <code>.env</code> (<code>POSTGRES_IMAGE_DIGEST</code>, <code>CADDY_IMAGE_DIGEST</code>, <code>CLAMAV_IMAGE_DIGEST</code>), and from then on Compose runs exactly those builds, even if the tag moves upstream. To move to a tag's newest build, run <code>bauta deploy pin &lt;dir&gt; --pull</code>, then <code>docker compose up -d</code>. Compose files generated before this command existed gain the digest variable the first time you pin.</p></li>
 </ul>
 <p>CI deploys exactly this (with <code>--domain localhost</code>), checks HTTPS and the diagnostics, and runs an upgrade, on every push.</p>
 <h2 id="several-projects-on-one-server">Several projects on one server</h2>
@@ -324,6 +336,7 @@ GRANT bauta_sql TO bauta;   -- the role DATABASE_URL logs in as</code></pre>
 docker compose up -d
 docker compose exec bauta node -e &quot;fetch('http://127.0.0.1:8000/health/ready').then(async r =&gt; console.log(r.status, await r.text()))&quot;</code></pre>
 <p>The container runs as a non-root user with a read-only root filesystem and <code>no-new-privileges</code>.</p>
+<p>This compose file runs PostgreSQL 16 unless <code>.env</code> sets <code>POSTGRES_IMAGE</code> (for example <code>POSTGRES_IMAGE=postgres:17-alpine</code> for a new setup). A data volume made by 16 can't start under 17. Move it with <code>bauta pg-upgrade</code> (<a href="/docs/database">database</a>), then change the image. <code>bauta deploy init</code> deployments use PostgreSQL 17.</p>
 <h2 id="kubernetes-probes">Kubernetes probes</h2>
 <pre class="code"><code class="language-yaml">livenessProbe: { httpGet: { path: /health/live, port: 8000 }, periodSeconds: 10 }
 readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5 }

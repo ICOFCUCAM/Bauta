@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { bold, CliError, dim, green, type Io } from './out.js';
 import { newSecret } from './project.js';
+import { limits, pinnable } from './deploy.js';
 
 /**
  * `bauta deploy add-standby`: a streaming standby of the deployment's database that Bauta can
@@ -101,8 +102,8 @@ echo "Done: start it with docker compose up -d (it follows $PRIMARY_HOST)"
 
 const standbyService = (o: { primaryHost: string; ports?: string; ownStack?: boolean }) => `  db-standby:
     # A streaming copy of the database, ready to take over (docs/database.md#failover).
-    image: postgres:17-alpine
-    restart: unless-stopped
+    image: ${pinnable('POSTGRES')}
+${limits('STANDBY', '2g', '2', 1024)}    restart: unless-stopped
     entrypoint: ['/bin/sh', '/standby/start.sh']
     environment:
       PRIMARY_HOST: ${o.primaryHost}

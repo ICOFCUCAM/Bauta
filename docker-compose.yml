@@ -1,6 +1,9 @@
 services:
   db:
-    image: postgres:16-alpine
+    # PostgreSQL 16 by default, as before: a data volume made by 16 cannot start under 17. New
+    # setups can choose 17 with POSTGRES_IMAGE=postgres:17-alpine in .env; an existing volume
+    # moves with `bauta pg-upgrade` (docs/database.md).
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
     restart: unless-stopped
     # Logical replication, for pipelines (Integrations → Pipelines).
     command: postgres -c wal_level=logical

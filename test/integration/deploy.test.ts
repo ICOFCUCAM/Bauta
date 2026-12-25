@@ -103,7 +103,7 @@ test('deploy init --clamav runs ClamAV beside Bauta; without it, no scanner and 
   const dir = path.join(work, 'deploy-clamav');
   assert.equal(await main(['deploy', 'init', dir, '--domain', 'api.example.com', '--clamav', '--yes'], capture()), 0);
   const compose = await readFile(path.join(dir, 'docker-compose.yml'), 'utf8');
-  assert.match(compose, /\n {2}clamav:\n {4}image: clamav\/clamav:1\.4\n/);
+  assert.match(compose, /\n {2}clamav:\n {4}image: clamav\/clamav:1\.4\$\{CLAMAV_IMAGE_DIGEST:-\}\n/);
   assert.match(compose, /\n {2}clamav-data:\n/);
   assert.doesNotMatch(compose.split('clamav:')[1].split('caddy:')[0], /ports:/, 'ClamAV is not published');
   const cfg = loadConfig(parseEnv(await readFile(path.join(dir, 'bauta.env'), 'utf8')));
@@ -323,4 +323,98 @@ test('bauta upgrade on a production deployment refuses unsigned builds before an
   );
   assert.match(io.text(), /✗ verify: 9\.3\.0 is not a signed release \(no release\.json was found\)/);
   assert.equal(await readFile(path.join(dir, '.env'), 'utf8'), before, 'nothing changed');
+});
+
+test('generated stacks limit memory, CPUs and processes for every service (M6.3)', async () => {
+  const { composeFile } = await import('../../src/cli/deploy.js');
+  const { projectCompose, edgeCompose } = await import('../../src/cli/deploy-projects.js');
+  const files = {
+    init: composeFile({ pitr: true, clamav: true }),
+    project: projectCompose('pages', { pitr: false }),
+    edge: edgeCompose(),
+  };
+  for (const [name, text] of Object.entries(files)) {
+    const services = text.split('\nservices:\n')[1].split(/\n(?:volumes|networks):\n/)[0];
+    const blocks = services.split(/\n(?= {2}[a-z-]+:\n)/).filter((b) => /^ {2}[a-z-]+:/m.test(b));
+    assert.ok(blocks.length > 0, name);
+    for (const b of blocks) {
+      const svc = /^ {2}([a-z-]+):/m.exec(b)![1];
+      for (const key of ['mem_limit', 'cpus', 'pids_limit'])
+        assert.match(b, new RegExp(`\\n {4}${key}: \\$\\{[A-Z]+_[A-Z]+:-[0-9.]+[gm]?\\}`), `${name}/${svc} has ${key}`);
+      // Third-party images take a digest from .env; Bauta's own already did.
+      const image = /\n {4}image: (\S+)/.exec(b)![1];
+      assert.match(image, /\$\{[A-Z]+_IMAGE_DIGEST:-\}$/, `${name}/${svc} image ${image} can be pinned`);
+    }
+  }
+  assert.equal(files.init.split('mem_limit').length - 1, 4, 'db, bauta, clamav and caddy');
+  // Docker accepts the files (when it is installed).
+  const dir = path.join(work, 'limits');
+  assert.equal(await main(['deploy', 'init', dir, '--domain', 'api.example.com', '--clamav', '--yes'], capture()), 0);
+  const cfgCheck = spawnSync('docker', ['compose', 'config', '--format', 'json'], { cwd: dir, encoding: 'utf8' });
+  if (!cfgCheck.error && cfgCheck.status === 0) {
+    const j = JSON.parse(cfgCheck.stdout);
+    assert.equal(j.services.db.mem_limit, String(2 * 1024 ** 3));
+    assert.equal(j.services.db.pids_limit, 1024);
+    assert.equal(Number(j.services.caddy.cpus), 1);
+    assert.equal(j.services.db.image, 'postgres:17-alpine', 'no digest until pinned');
+  }
+});
+
+test('deploy pin writes the digests this server has, and pinned images run by digest (M6.3)', async () => {
+  const dir = path.join(work, 'limits');
+  const P = `sha256:${'a'.repeat(64)}`;
+  const C = `sha256:${'b'.repeat(64)}`;
+  const K = `sha256:${'c'.repeat(64)}`;
+  const calls: string[] = [];
+  const exec: Exec = async (cmd, args) => {
+    const line = [cmd, ...args].join(' ');
+    calls.push(line);
+    if (line.endsWith('postgres:17-alpine') && line.includes('inspect'))
+      return { code: 0, output: `["postgres@${P}"]\n` };
+    // Caddy is not on the server yet: pulled, then inspected.
+    if (line.endsWith('caddy:2-alpine') && line.includes('inspect'))
+      return calls.includes('docker pull caddy:2-alpine')
+        ? { code: 0, output: `["docker.io/library/caddy@${C}"]` }
+        : { code: 1, output: 'No such image' };
+    if (line.endsWith('clamav/clamav:1.4') && line.includes('inspect'))
+      return { code: 0, output: `["someone-else/clamav@sha256:${'f'.repeat(64)}","clamav/clamav@${K}"]` };
+    return { code: 0, output: '' };
+  };
+  const rt = new ComposeRuntime(dir, exec);
+  const pinned = await rt.pinImages();
+  assert.deepEqual(
+    pinned.map((p) => `${p.key} ${p.digest}`),
+    [`POSTGRES ${P}`, `CADDY ${C}`, `CLAMAV ${K}`],
+  );
+  assert.ok(calls.includes('docker pull caddy:2-alpine'));
+  assert.ok(!calls.includes('docker pull postgres:17-alpine'), 'what the server has is what gets pinned');
+  const env = parseEnv(await readFile(path.join(dir, '.env'), 'utf8'));
+  assert.equal(env.POSTGRES_IMAGE_DIGEST, `@${P}`);
+  assert.equal(env.CADDY_IMAGE_DIGEST, `@${C}`);
+  assert.equal(env.CLAMAV_IMAGE_DIGEST, `@${K}`);
+  assert.ok(env.POSTGRES_PASSWORD, 'the rest of .env is kept');
+  assert.equal((await stat(path.join(dir, '.env'))).mode & 0o777, 0o600);
+  const cfgCheck = spawnSync('docker', ['compose', 'config', '--format', 'json'], { cwd: dir, encoding: 'utf8' });
+  if (!cfgCheck.error && cfgCheck.status === 0)
+    assert.equal(JSON.parse(cfgCheck.stdout).services.db.image, `postgres:17-alpine@${P}`);
+
+  // Pinning again replaces the line; --pull pulls everything first.
+  calls.length = 0;
+  await rt.pinImages({ pull: true });
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('docker pull')),
+    ['docker pull postgres:17-alpine', 'docker pull caddy:2-alpine', 'docker pull clamav/clamav:1.4'],
+  );
+  assert.equal((await readFile(path.join(dir, '.env'), 'utf8')).split('POSTGRES_IMAGE_DIGEST').length, 2);
+
+  // A compose file from before pinning gains the variable once.
+  const compose = path.join(dir, 'docker-compose.yml');
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(compose, (await readFile(compose, 'utf8')).replace('${POSTGRES_IMAGE_DIGEST:-}', ''));
+  await rt.pinImages();
+  assert.equal((await readFile(compose, 'utf8')).split('POSTGRES_IMAGE_DIGEST').length, 2);
+
+  // No digest from a registry: refused, nothing guessed.
+  const none = new ComposeRuntime(dir, async () => ({ code: 0, output: '[]' }));
+  await assert.rejects(none.pinImages(), /No registry digest for postgres:17-alpine/);
 });

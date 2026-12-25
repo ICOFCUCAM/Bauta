@@ -3,7 +3,7 @@ import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile 
 import { createInterface } from 'node:readline/promises';
 import path from 'node:path';
 import { VERSION } from '../version.js';
-import { appEnv, composeEnv, INITDB, IMAGE } from './deploy.js';
+import { appEnv, composeEnv, INITDB, IMAGE, limits, pinnable } from './deploy.js';
 import { bold, CliError, dim, green, table, yellow, type Io } from './out.js';
 import { newSecret } from './project.js';
 import { realExec, type Exec } from '../ops/compose-runtime.js';
@@ -69,8 +69,8 @@ name: bauta
 
 services:
   caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
+    image: ${pinnable('CADDY')}
+${limits('CADDY', '512m', '1', 256)}    restart: unless-stopped
     ports:
       - '80:80'
       - '443:443'
@@ -132,8 +132,8 @@ name: bauta-${name}
 
 services:
   db:
-    image: postgres:17-alpine
-    restart: unless-stopped
+    image: ${pinnable('POSTGRES')}
+${limits('DB', '1g', '1', 512)}    restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?}
       POSTGRES_DB: bauta
@@ -150,12 +150,11 @@ services:
       interval: 5s
       retries: 20
     shm_size: 256mb
-    mem_limit: \${DB_MEMORY:-1g}
     networks: [default]
 
   bauta:
     image: ${IMAGE}:\${BAUTA_VERSION:?}\${BAUTA_IMAGE_DIGEST:-}
-    restart: unless-stopped
+${limits('BAUTA', '1g', '1', 512)}    restart: unless-stopped
     stop_grace_period: 30s
     env_file: bauta.env
     environment:
@@ -172,7 +171,6 @@ ${o.listed === false ? '' : mountLines(`../../${REGISTRY_DIR}`)}    read_only: t
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
     expose: ['8000']
-    mem_limit: \${BAUTA_MEMORY:-1g}
     networks:
       default: {}
       edge:

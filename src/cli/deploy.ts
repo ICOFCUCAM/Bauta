@@ -31,13 +31,32 @@ export interface DeployOptions {
 /** ClamAV's official image (Cisco Talos); it updates its own signatures (freshclam). */
 export const CLAMAV_IMAGE = 'clamav/clamav:1.4';
 
+/**
+ * Third-party images (M6.3). Each image line ends in \${<KEY>_IMAGE_DIGEST:-}: empty, the tag is
+ * used; after \`bauta deploy pin\`, the digest the server pulled, so a moved tag changes nothing.
+ */
+export const PINNABLE = {
+  POSTGRES: 'postgres:17-alpine',
+  CADDY: 'caddy:2-alpine',
+  CLAMAV: CLAMAV_IMAGE,
+} as const;
+export type PinKey = keyof typeof PINNABLE;
+export const pinnable = (key: PinKey) => `${PINNABLE[key]}\${${key}_IMAGE_DIGEST:-}`;
+
+/**
+ * Resource limits for a generated service (M6.3): memory, CPUs and processes, each overridable in
+ * .env (<PREFIX>_MEMORY, <PREFIX>_CPUS, <PREFIX>_PIDS). One runaway service can't starve the rest.
+ */
+export const limits = (prefix: string, memory: string, cpus: string, pids: number) =>
+  `    mem_limit: \${${prefix}_MEMORY:-${memory}}\n    cpus: \${${prefix}_CPUS:-${cpus}}\n    pids_limit: \${${prefix}_PIDS:-${pids}}\n`;
+
 /** The ClamAV service: no ports published, signatures kept in a volume, uploads up to 100 MiB. */
 const clamavService = `
   # Virus scan for uploads (SENTINEL_CLAMAV in bauta.env). Needs about 1.5 GB of memory; it takes a
   # few minutes to load its signatures on the first start.
   clamav:
-    image: ${CLAMAV_IMAGE}
-    restart: unless-stopped
+    image: ${pinnable('CLAMAV')}
+${limits('CLAMAV', '2g', '1', 256)}    restart: unless-stopped
     environment:
       # Files up to this size are scanned (SENTINEL_CLAMAV_MAX_BYTES in bauta.env is the same).
       CLAMD_CONF_StreamMaxLength: 100M
@@ -60,8 +79,8 @@ name: bauta
 
 services:
   db:
-    image: postgres:17-alpine
-    restart: unless-stopped
+    image: ${pinnable('POSTGRES')}
+${limits('DB', '2g', '2', 1024)}    restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?}
       POSTGRES_DB: bauta
@@ -81,7 +100,7 @@ services:
 
   bauta:
     image: ${IMAGE}:\${BAUTA_VERSION:?}\${BAUTA_IMAGE_DIGEST:-}
-    restart: unless-stopped
+${limits('BAUTA', '2g', '2', 512)}    restart: unless-stopped
     # Longer than SHUTDOWN_TIMEOUT (20 s), so requests in flight can finish before Docker kills it.
     stop_grace_period: 30s
     env_file: bauta.env
@@ -103,8 +122,8 @@ services:
     expose: ['8000']
 ${o.clamav ? clamavService : ''}
   caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
+    image: ${pinnable('CADDY')}
+${limits('CADDY', '512m', '1', 256)}    restart: unless-stopped
     ports:
       - '80:80'
       - '443:443'
