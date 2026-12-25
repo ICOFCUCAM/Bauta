@@ -368,3 +368,19 @@ test('regenerate never hands over more than the caller has', async () => {
   assert.equal(r.statusCode, 403);
   assert.equal(JSON.parse(r.body).error, 'scope_escalation');
 });
+
+test('function variables follow the functions permissions (M6.12)', async () => {
+  const reader = await token(['functions:read']);
+  const writer = await token(['functions:read', 'functions:write']);
+  assert.equal(
+    (await call('PUT', '/admin/v1/function-variables/ACCESS_VAR', reader.token, { value: 'x' })).statusCode,
+    403,
+  );
+  assert.equal(
+    (await call('PUT', '/admin/v1/function-variables/ACCESS_VAR', writer.token, { value: 'x' })).statusCode,
+    200,
+  );
+  assert.equal((await call('GET', '/admin/v1/function-variables', reader.token)).statusCode, 200);
+  assert.equal((await call('GET', '/admin/v1/function-variables', (await token(['data:read'])).token)).statusCode, 403);
+  assert.equal((await call('DELETE', '/admin/v1/function-variables/ACCESS_VAR', writer.token)).statusCode, 204);
+});

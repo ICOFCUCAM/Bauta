@@ -461,6 +461,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
     return 'backups:write';
   }
   if (route.startsWith('/admin/v1/function-secrets')) return 'functions:secrets';
+  // Plain variables are configuration, not secrets: read and changed like the functions themselves.
+  if (route.startsWith('/admin/v1/function-variables')) return rw('functions:read', 'functions:write');
   if (route.startsWith('/admin/v1/functions') || route.startsWith('/admin/v1/function-schedules'))
     return rw('functions:read', 'functions:write');
   // Test invocations from Studio; the token itself is never passed on to the function.
