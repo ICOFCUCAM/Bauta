@@ -48,6 +48,7 @@
   --bad-soft: #fbe7e2;
   --info: #2d5f7c;
   --side-bg: #fbfbfa;
+  --rail-bg: #eef0ee; /* the workspace rail sits a step below the module menu */
   --side-text: #2c322e;
   --side-muted: #5f6662; /* 4.5:1 on --side-bg */
   --side-hover: #f0f2f0;
@@ -121,6 +122,7 @@
   --bad-soft: #321a14;
   --info: #8cbad4;
   --side-bg: #0c0f0e;
+  --rail-bg: #070908;
   --side-text: #c9d0cc;
   --side-muted: #8a938e;
   --side-hover: #151a18;
@@ -654,14 +656,15 @@ kbd {
   width: var(--rail-w);
   display: flex;
   flex-direction: column;
-  background: var(--side-bg);
-  border-right: 1px solid var(--border);
+  background: var(--rail-bg);
+  /* The edge is a shadow, not a border, so the open workspace can run over it into its menu. */
+  box-shadow: inset -1px 0 0 var(--border);
 }
 .rail {
   flex: 1;
   overflow-y: auto;
   scrollbar-width: none;
-  padding: var(--space-2) var(--space-2);
+  padding: var(--space-2) 0 var(--space-2) var(--space-2);
 }
 .rail-group + .rail-group {
   margin-top: var(--space-2);
@@ -734,6 +737,7 @@ kbd {
   gap: var(--space-3);
   height: 34px;
   padding: 0 10px;
+  margin-right: var(--space-2);
   border-radius: var(--radius);
   color: var(--side-muted);
   text-decoration: none;
@@ -744,8 +748,20 @@ kbd {
   color: var(--side-text);
 }
 .rail-link.active {
-  background: var(--side-active);
+  background: var(--panel);
   color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px rgb(15 20 17 / 0.06);
+}
+/* With the module menu open, the active workspace is a tab that opens into it: same surface,
+   no edge between them, rounded only on the rail side. */
+.layout:not(.no-context, .context-tabs, .context-hidden) .rail-link.active {
+  margin-right: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+  box-shadow:
+    inset 0 1px 0 var(--border),
+    inset 0 -1px 0 var(--border);
 }
 .rail-link.active::before {
   content: '';
@@ -798,6 +814,21 @@ kbd {
   border-right: 1px solid var(--border);
   min-height: 0;
 }
+/* Opening another workspace: its menu comes in from the rail, once. */
+.context.entering > * {
+  animation: context-in 180ms var(--ease) both;
+}
+@keyframes context-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .context.entering > * {
+    animation: none;
+  }
+}
 .no-context .context,
 .context-hidden .context {
   display: none;
@@ -840,6 +871,10 @@ kbd {
   font-size: var(--fs-xs);
   line-height: var(--lh-tight);
   color: var(--side-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .context-area {
   font: 600 10.5px/1 var(--sans);
@@ -850,7 +885,7 @@ kbd {
 .context-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px var(--space-2);
+  gap: var(--space-1);
   font: 500 var(--fs-xs) / var(--lh-tight) var(--sans);
   font-variant-numeric: tabular-nums;
   color: var(--side-muted);
@@ -858,19 +893,45 @@ kbd {
 .context-facts:empty {
   display: none;
 }
-.context-facts .fact + .fact::before {
-  content: '·';
-  margin-right: var(--space-2);
-  color: var(--faint);
+/* Each figure is a status chip: a dot for its state, then the words. */
+.context-facts .fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px 1px 6px;
+  font-size: 11.5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--side-text);
+  white-space: nowrap;
+}
+.context-facts .fact::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+  flex: none;
 }
 .context-facts .fact.bad {
   color: var(--bad);
+  background: var(--bad-soft);
+  border-color: transparent;
+}
+.context-facts .fact.bad::before {
+  background: var(--bad);
 }
 .context-facts .fact.warn {
   color: var(--warn);
+  background: var(--warn-soft);
+  border-color: transparent;
 }
-.context-facts .fact.info {
-  color: var(--accent);
+.context-facts .fact.warn::before {
+  background: var(--warn);
+}
+.context-facts .fact.info::before {
+  background: var(--accent);
 }
 .context-head h2 {
   margin: 0;
@@ -918,8 +979,18 @@ kbd {
 .side-group.collapsed ul {
   display: none;
 }
+/* A short group's label: a heading, not a folding button. */
+.side-label {
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font: 600 10.5px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--side-muted);
+}
 .ctx-link {
   display: block;
+  position: relative;
   padding: 5px var(--space-2) 5px var(--space-3);
   border-radius: var(--radius);
   color: var(--side-text);
@@ -933,9 +1004,20 @@ kbd {
   background: var(--side-hover);
 }
 .ctx-link.active {
-  background: var(--side-active);
+  background: var(--panel-2);
   color: var(--side-active-text);
   font-weight: 600;
+}
+/* The page you are on: a thin accent bar, so it never reads like the workspace tab beside it. */
+.context-scroll .ctx-link.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 .nav-badge {
   margin-left: auto;

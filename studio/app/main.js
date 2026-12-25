@@ -724,6 +724,25 @@ function shell() {
     icon('chevron'),
   );
 
+  // Arrow keys move between the entries of the rail, or of the module menu (Home and End too).
+  const arrows = (/** @type {KeyboardEvent} */ e) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const box = /** @type {HTMLElement} */ (e.currentTarget);
+    const links = /** @type {HTMLElement[]} */ ([...box.querySelectorAll('a[href]')]).filter((a) => a.offsetParent);
+    const at = links.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+    if (at < 0) return;
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? links.length - 1
+          : Math.min(links.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)));
+    e.preventDefault();
+    links[next]?.focus();
+  };
+  rail.addEventListener('keydown', arrows);
+  context.addEventListener('keydown', arrows);
+
   const nav = h(
     'div',
     { class: 'sidebar', id: 'sidebar' },
@@ -1224,6 +1243,8 @@ function moduleFacts(id) {
 
 /** Modules with at most this many pages show them as tabs (no second column). */
 const TAB_MAX = 6;
+/** Sidebar groups with more entries than this can be folded away. */
+const FOLD_MIN = 5;
 
 /**
  * Draw the contextual sidebar for a module: its name, then its sections, each collapsible.
@@ -1273,18 +1294,13 @@ function renderContext(mod) {
     return;
   }
   const closed = new Set(prefs().closedGroups ?? []);
-  const area = areaOf(mod);
+  // The area (Build, Platform…) is in the breadcrumb and the rail's group label: not repeated here.
   replace(el, [
     h(
       'div',
       { class: 'context-head' },
       h('span', { class: 'context-icon' }, icon(mod.icon)),
-      h(
-        'div',
-        { class: 'context-title' },
-        area ? h('span', { class: 'context-area' }, area.label) : null,
-        h('h2', null, mod.label),
-      ),
+      h('div', { class: 'context-title' }, h('h2', null, mod.label)),
       mod.description ? h('p', { class: 'context-desc' }, mod.description) : null,
       h('div', { class: 'context-facts', 'data-facts': mod.id }, moduleFacts(mod.id)),
     ),
@@ -1311,8 +1327,10 @@ function renderContext(mod) {
           s.label,
           icon('chevron'),
         );
+        // Short groups don't fold: their label is a plain heading, without an arrow.
+        const labelled = sections.length > 1 || s.label !== mod.label;
         append(box, [
-          sections.length > 1 || s.label !== mod.label ? toggle : null,
+          labelled ? (s.items.length > FOLD_MIN ? toggle : h('h3', { class: 'side-label' }, s.label)) : null,
           h(
             'ul',
             null,
@@ -1362,6 +1380,13 @@ function markActive(routeNav) {
   const mod = moduleFor(location.hash);
   if ((mod?.id ?? null) !== shownModule) {
     renderContext(mod);
+    // The new workspace's menu slides in once (the styles skip it with reduced motion).
+    const ctxEl = document.getElementById('context');
+    if (ctxEl && shownModule !== null) {
+      ctxEl.classList.remove('entering');
+      void ctxEl.offsetWidth;
+      ctxEl.classList.add('entering');
+    }
     shownModule = mod?.id ?? null;
     // Figures in the module header are at most 15 seconds old when you open a module.
     if (overview && Date.now() - overviewAt > 15_000) reloadOverview?.();
