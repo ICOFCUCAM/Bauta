@@ -994,6 +994,58 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403, 413) },
         }),
       },
+      '/admin/v1/database/ddl': {
+        post: op(
+          'Database',
+          'Typed schema changes: operations become quoted SQL; with apply, they run in one transaction with a lock timeout (concurrent index statements after it)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['operations'],
+              properties: {
+                operations: {
+                  type: 'array',
+                  minItems: 1,
+                  maxItems: 100,
+                  items: {
+                    type: 'object',
+                    required: ['op'],
+                    properties: {
+                      op: {
+                        type: 'string',
+                        enum: [
+                          'create_table',
+                          'drop_table',
+                          'rename_table',
+                          'add_column',
+                          'drop_column',
+                          'rename_column',
+                          'alter_column',
+                          'create_index',
+                          'drop_index',
+                          'enable_rls',
+                          'disable_rls',
+                        ],
+                      },
+                      schema: { type: 'string', description: 'Defaults to public' },
+                      table: { type: 'string' },
+                      columns: {
+                        type: 'array',
+                        description: 'create_table: column specs; create_index: column names',
+                      },
+                      column: { description: 'add_column: a column spec; drop, rename and alter_column: its name' },
+                    },
+                  },
+                },
+                apply: { type: 'boolean', description: 'Run the changes; left out, only the SQL and its checks' },
+                lock_timeout_ms: { type: 'integer', minimum: 100, maximum: 600000, description: 'Default 5000' },
+              },
+            }),
+            responses: { 200: ok('Result'), ...errors(400, 403, 409) },
+          },
+        ),
+      },
       '/admin/v1/database/preview': {
         post: op(
           'Database',

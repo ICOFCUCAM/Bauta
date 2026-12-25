@@ -70,6 +70,28 @@ Caution:
 
 The checks also note statements that can't run inside a transaction.
 
+**Typed changes.** `POST /admin/v1/database/ddl {operations, apply, lock_timeout_ms}` takes schema changes as operations instead of SQL text, for the CLI, MCP clients and platforms: `create_table`, `drop_table`, `rename_table`, `add_column`, `drop_column`, `rename_column`, `alter_column` (type with `using`, `nullable`, `default`), `create_index`, `drop_index`, `enable_rls` and `disable_rls`. For example:
+
+```json
+{
+  "apply": true,
+  "operations": [
+    {
+      "op": "create_table",
+      "table": "books",
+      "columns": [
+        { "name": "id", "type": "int8", "primary_key": true },
+        { "name": "author_id", "type": "int8", "references": { "table": "authors", "on_delete": "cascade" } },
+        { "name": "title", "type": "text", "nullable": false, "default": "'untitled'" }
+      ]
+    },
+    { "op": "create_index", "table": "books", "columns": ["author_id"] }
+  ]
+}
+```
+
+Every name is quoted, types must look like a type name (`numeric(10, 2)`, `text[]`), and a default or `using` must be one expression without comments. A new table gets row level security unless `rls: false`. Indexes are built and dropped `CONCURRENTLY` unless `concurrently: false`. Without `apply`, the answer is the SQL with the checks above and its risk. With `apply`, the operations run in order: consecutive statements share one transaction with a lock timeout (default 5 seconds, so a held lock fails the change with `409 lock_timeout` instead of queueing writes behind it), and each concurrent index statement runs on its own between them. If a statement fails, the answer says how many were applied (none, unless a concurrent index statement came before it), and the API's schema cache reloads with whatever was applied. Needs `sql:owner`; audited as `database.ddl`.
+
 **Previews.** `POST /admin/v1/database/preview {sql, mode}` runs the SQL and reports what it _would_ do:
 
 - **the schema changes**, with their risk

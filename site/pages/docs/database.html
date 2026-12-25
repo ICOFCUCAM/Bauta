@@ -220,6 +220,23 @@
 <li>dropped policies</li>
 </ul>
 <p>The checks also note statements that can't run inside a transaction.</p>
+<p><strong>Typed changes.</strong> <code>POST /admin/v1/database/ddl {operations, apply, lock_timeout_ms}</code> takes schema changes as operations instead of SQL text, for the CLI, MCP clients and platforms: <code>create_table</code>, <code>drop_table</code>, <code>rename_table</code>, <code>add_column</code>, <code>drop_column</code>, <code>rename_column</code>, <code>alter_column</code> (type with <code>using</code>, <code>nullable</code>, <code>default</code>), <code>create_index</code>, <code>drop_index</code>, <code>enable_rls</code> and <code>disable_rls</code>. For example:</p>
+<pre class="code"><code class="language-json">{
+  &quot;apply&quot;: true,
+  &quot;operations&quot;: [
+    {
+      &quot;op&quot;: &quot;create_table&quot;,
+      &quot;table&quot;: &quot;books&quot;,
+      &quot;columns&quot;: [
+        { &quot;name&quot;: &quot;id&quot;, &quot;type&quot;: &quot;int8&quot;, &quot;primary_key&quot;: true },
+        { &quot;name&quot;: &quot;author_id&quot;, &quot;type&quot;: &quot;int8&quot;, &quot;references&quot;: { &quot;table&quot;: &quot;authors&quot;, &quot;on_delete&quot;: &quot;cascade&quot; } },
+        { &quot;name&quot;: &quot;title&quot;, &quot;type&quot;: &quot;text&quot;, &quot;nullable&quot;: false, &quot;default&quot;: &quot;'untitled'&quot; }
+      ]
+    },
+    { &quot;op&quot;: &quot;create_index&quot;, &quot;table&quot;: &quot;books&quot;, &quot;columns&quot;: [&quot;author_id&quot;] }
+  ]
+}</code></pre>
+<p>Every name is quoted, types must look like a type name (<code>numeric(10, 2)</code>, <code>text[]</code>), and a default or <code>using</code> must be one expression without comments. A new table gets row level security unless <code>rls: false</code>. Indexes are built and dropped <code>CONCURRENTLY</code> unless <code>concurrently: false</code>. Without <code>apply</code>, the answer is the SQL with the checks above and its risk. With <code>apply</code>, the operations run in order: consecutive statements share one transaction with a lock timeout (default 5 seconds, so a held lock fails the change with <code>409 lock_timeout</code> instead of queueing writes behind it), and each concurrent index statement runs on its own between them. If a statement fails, the answer says how many were applied (none, unless a concurrent index statement came before it), and the API's schema cache reloads with whatever was applied. Needs <code>sql:owner</code>; audited as <code>database.ddl</code>.</p>
 <p><strong>Previews.</strong> <code>POST /admin/v1/database/preview {sql, mode}</code> runs the SQL and reports what it <em>would</em> do:</p>
 <ul>
 <li><strong>the schema changes</strong>, with their risk</li>

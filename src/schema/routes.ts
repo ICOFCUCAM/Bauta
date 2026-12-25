@@ -5,6 +5,7 @@ import { audit, requireService, type Ctx } from '../context.js';
 import { presentedChain, tlsStatus } from '../db/tls.js';
 import { ApiError } from '../rest/query.js';
 import { PLATFORM_SCHEMAS, qi, qname, ql, snapshot, type Snapshot } from './catalog.js';
+import { ddlFor, type DdlOperation } from './ddl.js';
 import { diff, overallRisk, toMigration } from './diff.js';
 import { toDbml, toMarkdown, toMermaid } from './export.js';
 import { checkStatements, previewLive, previewScratch, splitStatements, stripComments, toolPath } from './risk.js';
@@ -104,6 +105,100 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
           ? 'caution'
           : 'safe',
     };
+  });
+
+  /**
+   * Typed schema changes (M6.6): operations instead of SQL text, for the CLI, MCP clients and
+   * platforms. Without apply, returns the SQL and its checks. With apply, the transactional
+   * statements run in one transaction with a lock timeout, and concurrent index builds after it,
+   * each on its own; the schema cache reloads.
+   */
+  app.post('/admin/v1/database/ddl', async (req) => {
+    const admin = await requireService(ctx, req);
+    const b = (req.body ?? {}) as { operations?: unknown; apply?: unknown; lock_timeout_ms?: unknown };
+    if (!Array.isArray(b.operations) || !b.operations.length || b.operations.length > 100)
+      throw new ApiError(400, 'operations must list 1 to 100 operations', 'invalid_ddl');
+    const statements = (b.operations as DdlOperation[]).flatMap((o, i) => {
+      try {
+        return ddlFor(o);
+      } catch (e) {
+        if (e instanceof ApiError) throw new ApiError(400, `operations[${i}]: ${e.message}`, 'invalid_ddl');
+        throw e;
+      }
+    });
+    const sql = statements.map((x) => `${x.sql};`).join('\n');
+    const checks = checkStatements(sql);
+    const risk = checks.some((c) => c.risk === 'danger')
+      ? 'danger'
+      : checks.some((c) => c.risk === 'caution')
+        ? 'caution'
+        : 'safe';
+    if (b.apply !== true) return { applied: false, sql, statements, checks, risk };
+    const lockMs = b.lock_timeout_ms === undefined ? 5000 : Number(b.lock_timeout_ms);
+    if (!Number.isInteger(lockMs) || lockMs < 100 || lockMs > 600_000)
+      throw new ApiError(400, 'lock_timeout_ms must be 100 to 600000', 'invalid_ddl');
+    await audit(ctx, req, admin, 'database.ddl', null, { sql: sql.slice(0, 4000), operations: b.operations.length });
+    // In order, in segments: consecutive transactional statements share one transaction;
+    // CONCURRENTLY can't run in a transaction, so each such statement runs on its own between them.
+    const segments: { tx: boolean; items: typeof statements }[] = [];
+    for (const x of statements) {
+      const last = segments.at(-1);
+      if (x.transactional && last?.tx) last.items.push(x);
+      else segments.push({ tx: x.transactional, items: [x] });
+    }
+    let done = 0; // statements committed so far
+    const fail = (e: unknown, stmt: string): never => {
+      const err = e as { message: string; code?: string };
+      const lock = err.code === '55P03';
+      throw new ApiError(
+        lock ? 409 : 400,
+        `${err.message}${lock ? ` (waited ${lockMs} ms for a lock on: ${stmt.slice(0, 200)})` : ''}. ${
+          done
+            ? `The first ${done} of ${statements.length} statements were applied; the rest were not${
+                /CONCURRENTLY/.test(stmt) && /^CREATE/.test(stmt)
+                  ? ' (a failed concurrent build leaves an invalid index to drop)'
+                  : ''
+              }`
+            : 'Nothing was changed'
+        }`,
+        lock ? 'lock_timeout' : 'ddl_failed',
+      );
+    };
+    const c = await db.pool.connect();
+    try {
+      for (const seg of segments) {
+        if (seg.tx) {
+          await c.query('BEGIN');
+          await c.query(`SELECT set_config('lock_timeout', $1, true)`, [`${lockMs}ms`]);
+          for (const x of seg.items) {
+            try {
+              await c.query(x.sql);
+            } catch (e) {
+              await c.query('ROLLBACK').catch(() => {});
+              fail(e, x.sql);
+            }
+          }
+          await c.query('COMMIT');
+        } else {
+          const x = seg.items[0];
+          try {
+            await c.query(`SELECT set_config('lock_timeout', $1, false)`, [`${lockMs}ms`]);
+            await c.query(`SET statement_timeout = 0`);
+            await c.query(x.sql);
+          } catch (e) {
+            fail(e, x.sql);
+          } finally {
+            await c.query('RESET lock_timeout; RESET statement_timeout').catch(() => {});
+          }
+        }
+        done += seg.items.length;
+      }
+    } finally {
+      c.release();
+      // Whatever was applied is visible to the API.
+      if (done) await (branchSchema() ?? ctx.schema).load();
+    }
+    return { applied: true, sql, statements, checks, risk };
   });
 
   /**
