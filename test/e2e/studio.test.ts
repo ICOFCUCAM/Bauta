@@ -2840,6 +2840,57 @@ test('notebooks: text and SQL cells, run, and the results are kept', async () =>
   await page.waitForSelector('a.template-card:has-text("E2E investigation")');
 });
 
+test('engine: the audit log scrolls through older entries with few rows in the page; edits show at once', async () => {
+  await s.ctx.db.query(
+    `INSERT INTO bauta.audit_log (actor, action, target, ip, request_id, detail)
+     SELECT 'service_role', 'engine.scroll', 'row/' || g, '203.0.113.9', 'req-' || g,
+            CASE WHEN g = 450 THEN '{"newest": true}'::jsonb ELSE '{}'::jsonb END
+     FROM generate_series(1, 450) g`,
+  );
+  await go('logs?action=engine.scroll');
+  await page.waitForSelector('.vlist .badge:text-is("engine.scroll")');
+  // 450 entries, loaded 100 at a time as the list reaches its end; only those in view are drawn.
+  for (let i = 0; i < 30; i++) {
+    if (await page.locator('text=End of the log for these filters.').count()) break;
+    await page.locator('.vlist').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await page.waitForTimeout(150);
+  }
+  await page.waitForSelector('text=450 entries shown. End of the log for these filters.');
+  await page.locator('.vlist').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForSelector('.vlist .vlist-row[aria-posinset="450"]');
+  const drawn = await page.locator('.vlist .vlist-row').count();
+  assert.ok(drawn > 0 && drawn < 60, `rows in the page: ${drawn}`);
+
+  // Details open in a panel.
+  await page.locator('.vlist').evaluate((el) => el.scrollTo(0, 0));
+  await page.getByRole('button', { name: 'View' }).first().click();
+  await page.waitForSelector('#audit-detail pre:has-text("newest")');
+  await page.locator('#audit-detail').getByRole('button', { name: 'Close' }).click();
+  assert.equal(await page.locator('#audit-detail').count(), 0);
+
+  // A saved search appears, and its deletion shows before the server answers.
+  await page.getByRole('button', { name: 'Save search' }).click();
+  await fillDialog({ Name: 'Engine rows' }, 'Save');
+  await page.waitForSelector('.saved-search a:text-is("Engine rows")');
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/sentinel/v1/audit-log/filters/*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Delete Engine rows' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForSelector('.saved-search a:text-is("Engine rows")', { state: 'detached' });
+  release();
+  await page.waitForSelector('text=Saved search deleted');
+  await page.unroute('**/sentinel/v1/audit-log/filters/*');
+
+  // Leaving the page unmounts it: no engine tree is left running.
+  await go('overview');
+  const engineUrl = '/studio/app/engine/ui.js'; // the module the page itself loaded
+  assert.equal(await page.evaluate((u) => import(u).then((m) => m.mountedCount()), engineUrl), 0);
+});
+
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {
   await go('logs?action=sql.execute');
   await page.waitForSelector('.badge:has-text("sql.execute")');

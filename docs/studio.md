@@ -150,9 +150,19 @@ The SQL endpoint runs in a transaction with a 30-second statement timeout and re
 
 ## Development
 
-Studio is plain JavaScript modules in `studio/app/`, with no build step and no dependencies. They're type-checked by TypeScript through JSDoc (`npm run typecheck`).
+Studio is plain JavaScript modules in `studio/app/`, with no build step. They're type-checked by TypeScript through JSDoc (`npm run typecheck`).
 
-Styles use the design tokens at the top of `studio/styles.css`: spacing on a 4 px scale (`--space-1` … `--space-8` = 4, 8, 12, 16, 20, 24, 32, 40 px), a type scale (`--fs-xs` 11.5 px … `--fs-2xl` 22 px, line heights `--lh` 1.5 and `--lh-tight` 1.3), two elevations (`--shadow-1` for cards, `--shadow-2` for drawers and menus; the dark theme draws borders instead), and motion (`--ease`, `--dur-fast` 120 ms, `--dur` 200 ms), which `prefers-reduced-motion` turns off. The dark theme is one block, `:root[data-theme='dark']`: Studio always writes the theme it shows to `data-theme`, the saved choice or the system's, and follows system changes. Each module has its own icon (`test/unit/studio-nav.test.ts`). Browser tests live in `test/e2e/studio.test.ts`:
+Each page's code loads the first time the page opens, and starts loading when a link to it is hovered or focused: before the first screen the browser fetches the shell (about 15 files, 180 KB), not every page (76 files, 1.6 MB, before this changed).
+
+**The engine** (`studio/app/engine/`) is what new and rebuilt pages are written with: [Preact](https://preactjs.com) with [Signals](https://preactjs.com/guide/v10/signals/), written as [htm](https://github.com/developit/htm) templates, about 12 KB compressed in all. The three libraries are copied into `studio/app/vendor/` with their licences by `npm run studio:vendor` (from the exact versions in `package.json`; CI checks the copies match), with imports rewritten so no inline import map is needed under the Content Security Policy.
+
+- `engine/ui.js`: `html` templates, hooks and signals, and `mount()`, which gives the router an element to show. The router unmounts an engine page when it leaves it, so its effects and timers stop.
+- `engine/query.js`: one cache for admin API data. Requests for the same key share one fetch; cached data shows at once and is refreshed in the background once stale, when the tab is focused again and when the network returns; `mutate()` shows an edit before the server answers and rolls it back if refused; `invalidate()` refetches by key prefix. Sign-out empties it.
+- `engine/components.js`: `useQuery()`, `VirtualList` (draws only the rows in view, so long lists scroll smoothly), `ErrorBoundary` (a failed part of a page shows a retry, not a broken page), `Icon`, `PageHeader` and `Empty`.
+
+The Audit log (`pages/logs.js`) is the first page on the engine; the others move page by page, at the same addresses.
+
+Styles use the design tokens at the top of `studio/styles.css`: spacing on a 4 px scale (`--space-1` … `--space-8` = 4, 8, 12, 16, 20, 24, 32, 40 px), a type scale (`--fs-xs` 11.5 px … `--fs-2xl` 24 px, line heights `--lh` 1.5 and `--lh-tight` 1.3), two elevations (`--shadow-1` for cards, `--shadow-2` for drawers and menus; the dark theme draws borders instead), and motion (`--ease`, `--dur-fast` 120 ms, `--dur` 200 ms), which `prefers-reduced-motion` turns off. The dark theme is one block, `:root[data-theme='dark']`: Studio always writes the theme it shows to `data-theme`, the saved choice or the system's, and follows system changes. Each module has its own icon (`test/unit/studio-nav.test.ts`). Browser tests live in `test/e2e/studio.test.ts`:
 
 ```bash
 npm run test:e2e                                    # needs Chromium (npx playwright install chromium)

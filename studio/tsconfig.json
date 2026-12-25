@@ -11,5 +11,6 @@
     "noImplicitAny": false,
     "skipLibCheck": true
   },
-  "include": ["app/**/*.js"]
+  "include": ["app/**/*.js"],
+  "exclude": ["app/vendor/**/*.js"]
 }

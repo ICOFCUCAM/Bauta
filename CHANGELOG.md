@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Studio engine
+
+- Studio loads each page's code the first time it opens (and starts when its link is hovered): before the first screen it fetches about 180 KB of JavaScript instead of 1.6 MB.
+- A component engine for Studio pages: Preact with Signals, written as htm templates, with no build step (about 12 KB compressed; MIT and Apache-2.0, licences in `studio/app/vendor/licenses/`). It comes with one data cache for admin API calls (shared requests, background refresh, refresh on tab focus, edits shown at once and rolled back if refused, emptied at sign-out), a virtualised list and a per-part error boundary with retry.
+- The **Audit log** is the first page on it: older entries load as you scroll (only the rows in view are drawn, so thousands stay smooth), details open in a panel, a deleted saved search disappears at once, and the anchor checks refresh only their panel.
+
 ### Studio look
 
 - A new design system: neutral surfaces with one forest-green accent, and a dark theme designed on its own (near-black, panels stepping up in lightness, hairline borders). All text meets WCAG AA contrast in both themes.

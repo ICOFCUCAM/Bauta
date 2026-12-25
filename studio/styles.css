@@ -5264,3 +5264,87 @@ pre.hl .tok-v {
 .service-tiles .stats {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+
+/* ---------------------------------------------------------------- Engine (studio/app/engine) */
+
+/* A virtualised list: only the rows in view are in the page; the spacer gives the full height. */
+.vlist {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  contain: strict;
+}
+.vlist:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.vlist-space {
+  position: relative;
+  width: 100%;
+}
+.vlist-row {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  will-change: transform;
+}
+
+/* The audit log's rows (pages/logs.js): one fixed-height line each, the columns shared with the head. */
+.audit-row {
+  display: grid;
+  grid-template-columns: 9rem 12rem minmax(8rem, 1.2fr) minmax(8rem, 1fr) 8rem 6rem 5rem;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--space-3);
+  font-size: var(--fs-sm);
+}
+.audit-row > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.audit-row.open {
+  background: var(--accent-soft);
+}
+.audit-head {
+  height: 34px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.vlist-row:hover .audit-row:not(.open) {
+  background: var(--panel-2);
+}
+.audit-foot {
+  margin-top: var(--space-2);
+}
+.audit-detail {
+  margin-top: var(--space-4);
+}
+.audit-detail pre {
+  max-height: 40vh;
+  overflow: auto;
+}
+@media (max-width: 900px) {
+  /* When, action, actor and details; the rest is in the details panel and the filters. */
+  .audit-row {
+    grid-template-columns: 5.5rem minmax(0, 1.2fr) minmax(0, 1fr) 3.5rem;
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+  }
+  .audit-row > :nth-child(3),
+  .audit-row > :nth-child(5),
+  .audit-row > :nth-child(6) {
+    display: none;
+  }
+}

@@ -27,7 +27,7 @@ const { AREAS, MODULES, moduleFor, itemFor, visible } = (await import(spec)) as 
 const main = readFileSync(new URL('../../studio/app/main.js', import.meta.url), 'utf8');
 const dom = readFileSync(new URL('../../studio/app/dom.js', import.meta.url), 'utf8');
 // The router's routes, read from main.js (it needs a browser to import).
-const routes = [...main.matchAll(/\{ pattern: \/(.+?)\/, nav: '([a-z-]+)'/g)].map((m) => ({
+const routes = [...main.matchAll(/\{\s*pattern: \/(.+?)\/,\s*nav: '([a-z-]+)'/g)].map((m) => ({
   re: new RegExp(m[1].replace(/\\\//g, '/')),
   nav: m[2],
 }));
