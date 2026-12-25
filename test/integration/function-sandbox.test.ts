@@ -44,10 +44,11 @@ async function inSandbox(script: string): Promise<{ code: number | null; out: st
   const rt = s.functions as unknown as { sandbox: Sandbox; sandboxBinds: string[]; deno: string };
   const { cmd, args } = rt.sandbox.wrap('/bin/sh', ['-c', script], [...rt.sandboxBinds, rt.deno]);
   return new Promise((resolve) => {
-    const c = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin' } });
+    const c = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin' } });
+    rt.sandbox.sendFilter(c);
     let out = '';
-    c.stdout.on('data', (d: Buffer) => (out += d.toString()));
-    c.stderr.on('data', (d: Buffer) => (out += d.toString()));
+    c.stdout!.on('data', (d: Buffer) => (out += d.toString()));
+    c.stderr!.on('data', (d: Buffer) => (out += d.toString()));
     c.on('close', (code) => resolve({ code, out: out.trim() }));
   });
 }
@@ -108,8 +109,8 @@ test(
     ls ${DIR}/code >/dev/null 2>&1 && echo LEAK:code-dir
     cat /etc/passwd >/dev/null 2>&1 && echo LEAK:etc
     test -e /proc/${serverPid} && echo LEAK:server-process
-    ls /proc | grep -E '^[0-9]+$' | wc -l
-    tr '\\0' '\\n' < /proc/1/cmdline | head -1
+    test -e /proc/1 && echo LEAK:proc
+    ls /proc 2>/dev/null | wc -l
     touch /usr/x 2>/dev/null && echo LEAK:write-usr
     touch ${DIR}/deno/x 2>/dev/null && echo LEAK:write-cache
     touch /tmp/ok && echo tmp-writable
@@ -119,20 +120,39 @@ test(
     assert.doesNotMatch(r.out, /LEAK:/, r.out);
     const lines = r.out.split('\n');
     assert.equal(lines[0], '65534', 'uid inside the namespace');
-    // bwrap, this shell and the pipeline counting them: nothing of the host's.
-    assert.ok(Number(lines[1]) <= 6, `only the sandbox's own processes are in /proc: ${lines[1]}`);
-    assert.match(lines[2], /bwrap|sh/, 'PID 1 is the sandbox itself');
+    // No /proc at all: no process of the server's or the container's can be seen.
+    assert.equal(lines[1], '0', 'no /proc in the sandbox');
     assert.ok(lines.includes('tmp-writable'));
     assert.equal(lines.at(-1), 'function');
   },
 );
 
+test("the function's own seccomp filter: no namespaces, mounts or root changes", { skip }, async () => {
+  // What bubblewrap itself may do (and the container's profiles allow it to), the code inside may
+  // not: each attempt fails with "operation not permitted", and ordinary processes still work.
+  const r = await inSandbox(`
+    unshare -U true 2>/dev/null && echo LEAK:userns
+    unshare -Ur true 2>/dev/null && echo LEAK:userns-root
+    unshare -n true 2>/dev/null && echo LEAK:netns
+    unshare -m true 2>/dev/null && echo LEAK:mountns
+    mount -t tmpfs none /tmp 2>/dev/null && echo LEAK:mount
+    umount /tmp 2>/dev/null && echo LEAK:umount
+    chroot /tmp true 2>/dev/null && echo LEAK:chroot
+    (sleep 0 & wait) && echo processes-ok
+    unshare -U true; echo "unshare exit $?"
+  `);
+  assert.doesNotMatch(r.out, /LEAK:/, r.out);
+  assert.match(r.out, /processes-ok/);
+  assert.match(r.out, /Operation not permitted/);
+  assert.match(r.out, /unshare exit 1/);
+});
+
 test('rlimits: open files, file size and core dumps are limited', { skip }, async () => {
-  const r = await inSandbox(`grep -E '^Max (open files|file size|core file size)' /proc/self/limits`);
+  // Soft and hard limits, as the shell sees them (there is no /proc/self/limits in the sandbox).
+  const r = await inSandbox(`ulimit -S -n; ulimit -H -n; ulimit -S -f; ulimit -H -f; ulimit -S -c; ulimit -H -c`);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /Max file size\s+16777216\s+16777216/);
-  assert.match(r.out, /Max core file size\s+0\s+0/);
-  assert.match(r.out, /Max open files\s+256\s+256/);
+  // dash's ulimit -f counts 512-byte blocks: 16 MiB is 32768.
+  assert.deepEqual(r.out.split('\n'), ['256', '256', '32768', '32768', '0', '0']);
   // Writing past the file size limit fails (with the signal ignored, as an error from write).
   const big = await inSandbox(
     `trap '' XFSZ; head -c 20000000 /dev/zero > /tmp/big 2>/dev/null; echo "exit $?"; wc -c < /tmp/big`,

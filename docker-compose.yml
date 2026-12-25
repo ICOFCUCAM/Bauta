@@ -51,6 +51,8 @@ services:
       # With many servers, Sentinel's counters can live in Redis instead of Postgres (docs/deployment.md).
       SENTINEL_STORE: ${SENTINEL_STORE:-postgres}
       REDIS_URL: ${REDIS_URL:-}
+      # bubblewrap: functions never run outside the OS sandbox (docs/functions.md#os-sandbox).
+      FUNCTIONS_SANDBOX: ${FUNCTIONS_SANDBOX:-auto}
     ports:
       - '8000:8000'
       # Uncomment to reach the pooler from outside Docker (apps sign in with a database role's password).
@@ -63,7 +65,12 @@ services:
       - backups-data:/data/backups
     read_only: true
     tmpfs: [/tmp]
-    security_opt: ['no-new-privileges:true']
+    security_opt:
+      - no-new-privileges:true
+      # Docker's own profiles, unless the Bauta container profiles are installed on the host
+      # (docs/functions.md#os-sandbox). They apply to this container only.
+      - apparmor=${BAUTA_APPARMOR_PROFILE:-docker-default}
+      - seccomp=${BAUTA_SECCOMP_PROFILE:-builtin}
 
 volumes:
   db-data:

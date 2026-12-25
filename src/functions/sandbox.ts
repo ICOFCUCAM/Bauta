@@ -1,15 +1,19 @@
 import { spawn } from 'node:child_process';
 import { existsSync, lstatSync, readlinkSync, statSync } from 'node:fs';
 import path from 'node:path';
+import type { ChildProcess } from 'node:child_process';
+import { functionSeccompFilter } from './sandbox-profiles.js';
 
 /**
  * The operating-system sandbox around function processes (M2.8, D-10), in addition to Deno's
  * permissions:
  *
- * - bubblewrap gives each process its own mount, PID, IPC, UTS, cgroup and user namespaces. Its
+ * - bubblewrap gives each process its own mount, PID, IPC, UTS, cgroup and user namespaces, and
+ *   a seccomp filter of its own (functionSeccompFilter): it cannot create namespaces, mount or
+ *   change its root. Its
  *   file system holds /usr, the Deno binary, the module cache, the harness and that one function
  *   file, all read-only, plus an empty /tmp. None of the server's files, the other functions, or
- *   the server's processes in /proc are there. The network namespace is shared, because the
+ *   the server's processes are there, and there is no /proc at all. The network namespace is shared, because the
  *   process reaches the server's egress gateway on 127.0.0.1; Deno's --allow-net limits it to that.
  * - When the server runs as root, the process runs as another user (FUNCTIONS_SANDBOX_UID, default
  *   65534) with no capabilities. Otherwise it keeps the server's user outside its namespace and is
@@ -59,6 +63,8 @@ export class Sandbox {
   private prlimit: string | null;
   private uid: number | null = null;
   private gid: number | null = null;
+  /** The function's own seccomp filter (null on architectures Bauta has no syscall table for). */
+  readonly filter = functionSeccompFilter();
 
   constructor(private cfg: SandboxConfig) {
     this.bwrap = process.env.BWRAP_PATH || which('bwrap');
@@ -81,6 +87,7 @@ export class Sandbox {
     if (process.platform !== 'linux') return off('bubblewrap runs on Linux only');
     if (!this.bwrap) return off('bubblewrap (bwrap) is not installed');
     if (!this.prlimit) return off('prlimit (util-linux) is not installed');
+    if (!this.filter) return off(`no seccomp filter for this architecture (${process.arch})`);
     const root = process.getuid?.() === 0;
     if (root) {
       if (!this.setpriv) return off('setpriv (util-linux) is not installed');
@@ -91,10 +98,11 @@ export class Sandbox {
     }
     const { cmd, args } = this.wrap(deno, ['--version'], readOnly);
     const r = await new Promise<{ code: number | null; out: string }>((resolve) => {
-      const c = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin' } });
+      const c = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin' } });
+      this.sendFilter(c);
       let out = '';
-      c.stdout.on('data', (d: Buffer) => (out += d.toString()));
-      c.stderr.on('data', (d: Buffer) => (out += d.toString()));
+      c.stdout!.on('data', (d: Buffer) => (out += d.toString()));
+      c.stderr!.on('data', (d: Buffer) => (out += d.toString()));
       c.on('error', (e) => resolve({ code: -1, out: e.message }));
       c.on('close', (code) => resolve({ code, out }));
       setTimeout(() => c.kill('SIGKILL'), 15_000).unref();
@@ -102,7 +110,7 @@ export class Sandbox {
     if (r.code !== 0 || !/deno \d/.test(r.out))
       return off(
         `bubblewrap could not start Deno here (${r.out.trim().split('\n')[0]?.slice(0, 200) || `exit ${r.code}`}). ` +
-          'In a container, user namespaces must be allowed (see docs/functions.md)',
+          'In Docker, install the Bauta container profiles (docs/functions.md#in-docker-the-bauta-container-profiles)',
       );
     this.state = {
       active: true,
@@ -122,6 +130,12 @@ export class Sandbox {
   wrap(cmd: string, args: string[], readOnly: string[]): { cmd: string; args: string[] } {
     const bw: string[] = [
       '--unshare-all',
+      '--unshare-user', // required, not "if possible": without a user namespace, no sandbox
+      // The function's own seccomp filter, read from file descriptor 3 (see seccompFd): no
+      // namespaces, mounts or root changes. The container's profiles allow those for bubblewrap's
+      // setup; this keeps them from reaching the code inside (docs/functions.md, "OS sandbox").
+      '--seccomp',
+      '3',
       '--share-net', // the egress gateway is on 127.0.0.1; Deno's --allow-net limits it to that
       '--die-with-parent',
       '--new-session',
@@ -146,7 +160,9 @@ export class Sandbox {
       }
     }
     for (const f of ['/etc/ld.so.cache', '/etc/localtime']) if (existsSync(f)) bw.push('--ro-bind', f, f);
-    bw.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
+    // No /proc: a function needs none, and inside a container the kernel refuses a new one anyway
+    // (Docker hides parts of the container's /proc, which a fresh mount would reveal again).
+    bw.push('--dev', '/dev', '--tmpfs', '/tmp');
     for (const p of [...new Set([cmd, ...readOnly])]) bw.push('--ro-bind', p, p);
     bw.push('--chdir', '/tmp', '--', cmd, ...args);
 
@@ -171,6 +187,18 @@ export class Sandbox {
         ],
       };
     return { cmd: this.prlimit ?? 'prlimit', args: limits };
+  }
+
+  /**
+   * Hands the function's seccomp filter to bubblewrap: spawn the wrapped command with a pipe as
+   * file descriptor 3 (`stdio: [..., 'pipe']`) and call this. The filter is smaller than a pipe's
+   * buffer, so writing it never waits for bubblewrap.
+   */
+  sendFilter(child: ChildProcess) {
+    const fd3 = child.stdio[3] as import('node:stream').Writable | null | undefined;
+    if (!fd3) return;
+    fd3.on('error', () => {});
+    fd3.end(this.filter ?? Buffer.alloc(0));
   }
 
   /** Whether the sandbox user must be able to read the binds (the server runs as root and switches). */

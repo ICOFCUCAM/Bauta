@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Edge Functions sandbox in Docker: the Bauta container profiles
+
+- Bauta has its own AppArmor (`bauta-container`) and seccomp profiles for its container: Docker's defaults plus only what bubblewrap needs to build a function's sandbox, so the OS sandbox works in Docker on Ubuntu 24.04 hosts without turning off `kernel.apparmor_restrict_unprivileged_userns` or touching any other container. They are opt-in (`BAUTA_APPARMOR_PROFILE`, `BAUTA_SECCOMP_PROFILE`); unset, the compose files use Docker's defaults as before. See [docs/functions.md](docs/functions.md#in-docker-the-bauta-container-profiles) and the [security review](docs/audit/2026-12-function-sandbox-profiles.md).
+- Each function now also gets a seccomp filter of its own: no namespaces, mounts, `pivot_root` or `chroot`. And it gets no `/proc` at all (before, it saw its own processes there).
+- `bauta sandbox profile <apparmor|seccomp>` prints the profiles for the host; `bauta sandbox verify`, run in the Bauta container, checks the profiles and the sandbox end to end.
+
 ### Sentinel and OPALAVA for security staff only
 
 - Sentinel and OPALAVA have their own permissions: `sentinel:read` / `sentinel:write` and `opalava:read` / `opalava:write`. Owners, admins and the `security` role have them; developers, read-only and billing members don't. Before, every role with `security:read` (including developers and read-only members) could view both.

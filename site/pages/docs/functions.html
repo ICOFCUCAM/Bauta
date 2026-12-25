@@ -271,13 +271,137 @@
 <h3 id="os-sandbox">OS sandbox</h3>
 <p>Deno's permissions are one wall. Bauta puts a second one around each function process, so a flaw in Deno would not give a function the server:</p>
 <ul>
-<li><strong>bubblewrap.</strong> Each process gets its own mount, PID, IPC, UTS, cgroup and user namespaces. Its file system holds <code>/usr</code>, the Deno binary, the module cache, the harness and its own source file, all read-only, and an empty <code>/tmp</code>. The server's files, other functions' code, <code>/etc</code> and the server's processes are not there, and <code>/proc</code> shows only the sandbox's own processes. The network namespace is shared because the process reaches Bauta's egress gateway on <code>127.0.0.1</code>; Deno's <code>--allow-net</code> limits it to that address.</li>
+<li><strong>bubblewrap.</strong> Each process gets its own mount, PID, IPC, UTS, cgroup and user namespaces. Its file system holds <code>/usr</code>, the Deno binary, the module cache, the harness and its own source file, all read-only, and an empty <code>/tmp</code>. The server's files, other functions' code, <code>/etc</code> and the server's processes are not there, and there is no <code>/proc</code> at all. The network namespace is shared because the process reaches Bauta's egress gateway on <code>127.0.0.1</code>; Deno's <code>--allow-net</code> limits it to that address.</li>
+<li><strong>Its own seccomp filter.</strong> bubblewrap installs it just before Deno starts. The function cannot create namespaces, mount or unmount anything, or change its root: <code>unshare</code>, <code>setns</code>, <code>mount</code>, <code>umount2</code>, <code>pivot_root</code>, <code>chroot</code>, <code>open_tree</code>, <code>move_mount</code>, <code>fsopen</code>, <code>fsconfig</code>, <code>fsmount</code>, <code>fspick</code> and <code>mount_setattr</code> fail with &quot;operation not permitted&quot;, as does <code>clone</code> with any namespace flag. <code>clone3</code> reports &quot;not implemented&quot;, so the C library falls back to <code>clone</code>, whose flags the filter can check. Filters only add up, so this narrows whatever the host or container allows.</li>
 <li><strong>Another user.</strong> When the server runs as root, functions run as <code>FUNCTIONS_SANDBOX_UID</code> (default <code>65534</code>, nobody) with no capabilities. Otherwise they keep the server's user outside their namespace (uid 65534 inside it): the server's files are still out of reach, because they are not in the sandbox.</li>
 <li><strong>Limits:</strong> at most <code>FUNCTIONS_MAX_OPEN_FILES</code> open files (256), files up to <code>FUNCTIONS_MAX_FILE_SIZE_MB</code> (16), no core dumps. Memory is limited by the V8 heap (the function's <code>memory_mb</code>), CPU by <a href="#cpu-limits">CPU limits</a>. The number of processes and memory outside the V8 heap are not limited (that needs cgroups).</li>
 </ul>
 <p><code>FUNCTIONS_SANDBOX</code> chooses: <code>auto</code> (default) uses bubblewrap when it works here, <code>bubblewrap</code> requires it (functions are unavailable if it does not work), <code>off</code> uses Deno's permissions only. At start, Bauta runs Deno in the sandbox once to check; the result is in <code>GET /admin/v1/functions</code> (<code>sandbox</code>) and in the log. When functions run without it, the posture audit says so (<code>functions-unsandboxed</code>, high in production).</p>
-<p>The Docker image includes bubblewrap. It needs user namespaces, which some hosts and container settings refuse (for example a seccomp or AppArmor profile, or <code>kernel.apparmor_restrict_unprivileged_userns=1</code> on Ubuntu 24.04 hosts). Check <code>sandbox.active</code> after deploying; the <code>reason</code> says what failed.</p>
-<p><code>test/integration/function-sandbox.test.ts</code> runs a shell in exactly the sandbox a function gets, so it tests this wall by itself: it cannot read the repository, other functions' code or <code>/etc</code>, cannot see the server's process, cannot write outside <code>/tmp</code>, and has the limits above. It also checks that a real function's process runs as the sandbox user.</p>
+<p><code>test/integration/function-sandbox.test.ts</code> runs a shell in exactly the sandbox a function gets, so it tests this wall by itself: it cannot read the repository, other functions' code or <code>/etc</code>, cannot see any process, cannot write outside <code>/tmp</code>, cannot create namespaces or mount, and has the limits above. It also checks that a real function's process runs as the sandbox user. <code>test/integration/function-sandbox-tenants.test.ts</code> runs two projects side by side and checks that a function of one cannot reach the other's code, files, secrets, database or API, through Deno or below it.</p>
+<h4 id="in-docker-the-bauta-container-profiles">In Docker: the Bauta container profiles</h4>
+<p>The Docker image includes bubblewrap, but Docker's default profiles stop it: its seccomp profile allows namespaces and mounts only to containers with <code>CAP_SYS_ADMIN</code> (which the Bauta container must never have), and on Ubuntu 24.04 hosts (<code>kernel.apparmor_restrict_unprivileged_userns=1</code>) its AppArmor profile does not allow user namespaces. Studio then shows &quot;bwrap: No permissions to create a new namespace&quot; and functions run with Deno's permissions only.</p>
+<p>Bauta has its own two profiles for its container. Each is Docker's default plus only what bubblewrap needs to build a function's sandbox. They apply to the Bauta container alone: the database, Caddy and every other container on the server keep Docker's defaults, and the host's <code>kernel.apparmor_restrict_unprivileged_userns</code> setting stays on. The kernel still lets an unprivileged process mount only inside a user and mount namespace it has just created, so the container's own file systems and namespaces stay out of reach; and the function's own filter (above) takes these calls away again before any function code runs.</p>
+<p><strong>seccomp: what is added to Docker's default profile.</strong> Nothing is removed; Docker's profile is vendored unchanged in <code>runtime/sandbox/docker-default-seccomp.json</code> (moby/profiles v0.3.0, Apache-2.0, see <code>runtime/sandbox/NOTICE</code>), and a unit test checks that Bauta's profile is that file plus exactly these rules:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>System call</th><th>Allowed when</th><th>Why bubblewrap needs it</th></tr></thead>
+<tbody>
+<tr><td><code>clone</code></td><td>its flags include exactly new user, mount, PID, IPC and UTS namespaces (with or without a cgroup namespace), and never a network namespace (<code>CLONE_NEWNET</code>); not on s390</td><td>Starts the function's process in its own namespaces. Without namespace flags <code>clone</code> is already allowed by Docker.</td></tr>
+<tr><td><code>unshare</code></td><td>its only flag is <code>CLONE_NEWUSER</code></td><td>A second user namespace for the function's user id, without capabilities.</td></tr>
+<tr><td><code>mount</code></td><td>always (the kernel allows it only in a mount namespace owned by the caller's own user namespace)</td><td>The function's file system: a tmpfs root, read-only binds of <code>/usr</code>, Deno and the function's file, <code>/dev</code>, <code>/tmp</code>.</td></tr>
+<tr><td><code>umount2</code></td><td>always (same kernel rule)</td><td>Detaches the container's file system from the function's.</td></tr>
+<tr><td><code>pivot_root</code></td><td>always (same kernel rule)</td><td>Switches to the function's root file system.</td></tr>
+<tr><td><code>sethostname</code></td><td>always (only its own UTS namespace)</td><td>Sets the hostname <code>function</code>.</td></tr>
+</tbody>
+</table></div>
+<p><code>setns</code>, <code>clone3</code> with namespaces, <code>open_tree</code>, <code>move_mount</code>, <code>fsopen</code>, <code>fsconfig</code>, <code>fsmount</code>, <code>fspick</code>, <code>mount_setattr</code>, <code>keyctl</code>, <code>bpf</code>, <code>ptrace</code> beyond Docker's rule and every other call keep Docker's default.</p>
+<p><strong>AppArmor: the complete <code>bauta-container</code> profile.</strong> Docker's default profile (moby/profiles/apparmor v0.3.1), with the changes marked <code>Bauta:</code>: user namespaces (<code>userns</code>), and instead of Docker's <code>deny mount</code>, only the mounts and root changes bubblewrap makes, all inside its fresh <code>/tmp</code>, <code>/newroot</code> and <code>/oldroot</code>. It uses ABI 4.0, the first with the <code>userns</code> rule, so it needs AppArmor 4 (Ubuntu 24.04); <code>unix</code>, <code>io_uring</code> and <code>mqueue</code> are allowed explicitly because ABI 4.0 no longer includes them in <code>network</code>.</p>
+<pre class="code"><code># Bauta container profile (docs/functions.md, &quot;OS sandbox&quot;): Docker's default AppArmor profile
+# (github.com/moby/profiles/apparmor v0.3.1, Apache-2.0, Copyright The Moby Authors), with the
+# changes marked &quot;Bauta:&quot; so bubblewrap can build each Edge Function's sandbox. Applied to the
+# Bauta container only. Printed by `bauta sandbox profile apparmor`; do not edit.
+abi &lt;abi/4.0&gt;,
+#include &lt;tunables/global&gt;
+
+profile bauta-container flags=(attach_disconnected,mediate_deleted) {
+  #include &lt;abstractions/base&gt;
+
+  network,
+  # Bauta: ABI 4.0 no longer includes these in &quot;network&quot; or leaves them unmediated; Docker's
+  # profile (ABI 3.0) allows them.
+  unix,
+  io_uring,
+  mqueue,
+  # Disallow obsolete socket families removed from the Linux kernel.
+  deny network ax25,
+  deny network ipx,
+  deny network appletalk,
+  deny network netrom,
+  deny network rose,
+  deny network econet,
+  deny network atmsvc,
+  deny network irda,
+  deny network wanpipe,
+  deny network isdn,
+  deny network caif,
+  # Disallow AF_ALG (Linux kernel crypto API).
+  deny network alg,
+  # Disallow AF_VSOCK to prevent host/guest communication.
+  deny network vsock,
+  capability,
+  file,
+  umount,
+
+  # Bauta: bubblewrap creates user namespaces (the host's kernel.apparmor_restrict_unprivileged_userns
+  # stays on; this profile is what allows them, for this container only).
+  userns,
+
+  # Bauta: only the mounts bubblewrap makes to build a function's root, instead of Docker's
+  # &quot;deny mount&quot;. The kernel allows them only in the mount namespace bubblewrap just created.
+  mount options in (rw, rslave, silent) -&gt; /,
+  mount options in (rw, rprivate, silent) -&gt; /oldroot/,
+  mount options in (rw, bind, rbind, silent) /tmp/newroot/ -&gt; /tmp/newroot/,
+  mount fstype=tmpfs options in (rw, nosuid, nodev, silent) tmpfs -&gt; /tmp/,
+  mount fstype=tmpfs options in (rw, nosuid, nodev, silent) tmpfs -&gt; /newroot/{,**},
+  mount fstype=devpts options in (rw, nosuid, noexec, silent) devpts -&gt; /newroot/dev/pts/,
+  mount options in (rw, bind, rbind, silent) /oldroot/** -&gt; /newroot/{,**},
+  mount options in (rw, bind, rbind, silent) /newroot/{,**} -&gt; /newroot/{,**},
+  mount options in (ro, rw, remount, bind, nosuid, nodev, noexec, relatime, silent) -&gt; /newroot/{,**},
+  pivot_root oldroot=/tmp/oldroot/ /tmp/,
+  pivot_root oldroot=/newroot/ /newroot/,
+
+  deny @{PROC}/* w,   # deny write for all files directly in /proc (not in a subdir)
+  # deny write to files not in /proc/&lt;number&gt;/** or /proc/sys/**
+  deny @{PROC}/{[^1-9/],[^1-9/][^0-9/],[^1-9s/][^0-9y/][^0-9s/],[^1-9/][^0-9/][^0-9/][^0-9/]*}/** w,
+  deny @{PROC}/sys/[^k]** w,  # deny /proc/sys except /proc/sys/k* (effectively /proc/sys/kernel)
+  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,  # deny everything except shm* in /proc/sys/kernel/
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+
+  deny /sys/[^f]*/** wklx,
+  deny /sys/f[^s]*/** wklx,
+  deny /sys/fs/[^c]*/** wklx,
+  deny /sys/fs/c[^g]*/** wklx,
+  deny /sys/fs/cg[^r]*/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+
+  # Host (privileged) processes may send signals to container processes.
+  signal (receive) peer=unconfined,
+  # runc may send signals to container processes (for &quot;docker stop&quot;).
+  signal (receive) peer=runc,
+  # crun may send signals to container processes (for &quot;docker stop&quot;).
+  signal (receive) peer=crun,
+  # Container processes may send signals amongst themselves.
+  signal (send,receive) peer=bauta-container,
+  signal (send,receive) peer=&quot;bauta-container//&amp;unconfined&quot;,
+  # allow processes within the container to trace each other, provided all other LSM and yama settings allow it.
+  ptrace (trace,tracedby,read,readby) peer=bauta-container,
+  ptrace (trace,tracedby,read,readby) peer=&quot;bauta-container//&amp;unconfined&quot;,
+}</code></pre>
+<p><strong>Installing.</strong> On the server, as root, with the Bauta container running. Neither command changes the host's AppArmor setting, Docker's daemon or any other container.</p>
+<ol>
+<li><p>Install the profiles on the host. The container only prints them; the host writes them, checks each against the hash below (published with the release, so a changed profile is never loaded unnoticed), and loads the AppArmor profile, which also loads at every boot from <code>/etc/apparmor.d</code>:</p>
+<pre class="code"><code class="language-bash">C=$(docker ps -qf label=com.docker.compose.service=bauta | head -1) &amp;&amp; install -d -m 755 /etc/bauta/sandbox &amp;&amp; docker exec &quot;$C&quot; node dist/cli/bin.js sandbox profile seccomp &gt; /etc/bauta/sandbox/bauta-seccomp.json &amp;&amp; docker exec &quot;$C&quot; node dist/cli/bin.js sandbox profile apparmor &gt; /etc/bauta/sandbox/bauta-container &amp;&amp; printf '%s  %s\n' 87dd9bbe09ee8977051ba2932cbb8e4d803bddd33c440a926ca257d61be7d397 /etc/bauta/sandbox/bauta-seccomp.json cd446a8ad704ff2be101e7db60579e88c753c645ac685355cc2068c26ec552ad /etc/bauta/sandbox/bauta-container | sha256sum -c &amp;&amp; install -m 644 /etc/bauta/sandbox/bauta-container /etc/apparmor.d/bauta-container &amp;&amp; apparmor_parser -r -W /etc/apparmor.d/bauta-container &amp;&amp; aa-status | grep -w bauta-container</code></pre></li>
+<li><p>Turn them on for the Bauta container only, then check. Add these three settings to the Bauta deployment's <code>.env</code> (with DeployPro, its environment settings), and redeploy Bauta (with DeployPro, <strong>Deploy</strong>; with Compose, <code>docker compose up -d bauta</code>):</p>
+<pre class="code"><code>BAUTA_APPARMOR_PROFILE=bauta-container
+BAUTA_SECCOMP_PROFILE=/etc/bauta/sandbox/bauta-seccomp.json
+FUNCTIONS_SANDBOX=bubblewrap</code></pre>
+<p>Then:</p>
+<pre class="code"><code class="language-bash">C=$(docker ps -qf label=com.docker.compose.service=bauta | head -1) &amp;&amp; docker exec &quot;$C&quot; node dist/cli/bin.js sandbox verify &amp;&amp; docker inspect --format '{{.Name}}  apparmor={{.AppArmorProfile}}  {{.HostConfig.SecurityOpt}}' $(docker ps -q) &amp;&amp; sysctl kernel.apparmor_restrict_unprivileged_userns</code></pre>
+<p><code>sandbox verify</code> exits 0 only when the container runs under <code>bauta-container (enforce)</code> with a seccomp filter, no new privileges, no capabilities, not as root and without a Docker socket, and the sandbox starts Deno and holds: user 65534, no <code>/proc</code>, none of the server's files, data, other functions' code or a Docker socket, read-only <code>/usr</code>, and no namespaces, mounts or <code>chroot</code>. The second part lists every container's profile: only Bauta's says <code>bauta-container</code>. The last line must still say <code>= 1</code>. Studio's Edge Functions page then no longer shows the warning.</p></li>
+</ol>
+<p><strong>Rolling back.</strong> Remove the three settings and redeploy Bauta first, which brings back Docker's own profiles (and <code>FUNCTIONS_SANDBOX=auto</code>, so functions run with Deno's permissions as before). Then, as root:</p>
+<pre class="code"><code class="language-bash">if docker inspect --format '{{.AppArmorProfile}}' $(docker ps -aq) | grep -qx bauta-container; then echo 'A container still uses bauta-container: remove the three settings and redeploy Bauta first.'; else apparmor_parser -R /etc/apparmor.d/bauta-container &amp;&amp; rm -f /etc/apparmor.d/bauta-container &amp;&amp; rm -rf /etc/bauta/sandbox &amp;&amp; echo 'Rolled back: the host is as before.'; fi</code></pre>
+<p>It refuses while any container still uses the profile, because unloading a profile in use would leave that container unconfined.</p>
+<p><strong>If a profile cannot be loaded.</strong> Both fail closed, never open:</p>
+<ul>
+<li><em>The AppArmor profile is not loaded</em> (not installed, or removed): Docker refuses to start the Bauta container (&quot;AppArmor profile bauta-container not found&quot; or similar). Bauta is down, not unconfined; install it again (command 1) or roll back.</li>
+<li><em>The seccomp file is missing or invalid</em>: Docker refuses to start the Bauta container (&quot;opening seccomp profile failed&quot;). The same.</li>
+<li><em>The profiles load but bubblewrap still cannot build the sandbox</em> (for example a kernel that refuses it): with <code>FUNCTIONS_SANDBOX=bubblewrap</code>, functions are unavailable (<code>503</code>) and Studio shows why; they never run outside the sandbox. The rest of Bauta (database, API, auth, storage, realtime) keeps working.</li>
+<li><em>The host has no AppArmor</em> (not Ubuntu or Debian): Docker ignores <code>apparmor=</code>; the seccomp profile and the function's own filter still apply.</li>
+</ul>
+<p><code>bauta sandbox profile apparmor</code> and <code>bauta sandbox profile seccomp</code> print the two files (<code>bauta deploy</code> deployments have the same three settings in <code>.env</code> and <code>bauta.env</code>).</p>
 <h2 id="outbound-policy">Outbound policy</h2>
 <p>Each function has an explicit outbound policy (<code>egress</code>), set on deploy, shown and edited in Studio under the function's <strong>Settings</strong>, shown in the functions list, and recorded with every version, so a rollback restores it:</p>
 <div class="doc-table" tabindex="0"><table>

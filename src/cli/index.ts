@@ -599,6 +599,10 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           publicKey: o['public-key'],
           archives: o.archives,
         });
+      case 'sandbox': {
+        const { sandboxCommand } = await import('./sandbox.js');
+        return await sandboxCommand(io, sub, rest, { json: o.json });
+      }
       case 'opalava': {
         const { opalavaCommand } = await import('./opalava.js');
         await opalavaCommand(io, await target(), sub, rest, { name: o.name, json: o.json, yes: o.yes });

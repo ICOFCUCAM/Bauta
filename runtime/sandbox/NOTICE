@@ -1,0 +1,12 @@
+docker-default-seccomp.json is Docker's default seccomp profile, unchanged:
+github.com/moby/profiles/seccomp v0.3.0 (default.json), as vendored in
+github.com/moby/moby at commit 3c8b0c1b2c444b483a1e3536955029a8b344f5d2.
+SHA-256: 6416b47770785a41ac59073cdc77d9fe98517df2799dc83ef207e622de3053f6
+
+The AppArmor profile Bauta generates (src/functions/sandbox-profiles.ts) is
+derived from Docker's default AppArmor template,
+github.com/moby/profiles/apparmor v0.3.1 (template.go).
+
+Copyright The Moby Authors.
+Licensed under the Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0

@@ -179,6 +179,12 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
+<h3 id="edge-functions-sandbox-in-docker-the-bauta-container-profiles">Edge Functions sandbox in Docker: the Bauta container profiles</h3>
+<ul>
+<li>Bauta has its own AppArmor (<code>bauta-container</code>) and seccomp profiles for its container: Docker's defaults plus only what bubblewrap needs to build a function's sandbox, so the OS sandbox works in Docker on Ubuntu 24.04 hosts without turning off <code>kernel.apparmor_restrict_unprivileged_userns</code> or touching any other container. They are opt-in (<code>BAUTA_APPARMOR_PROFILE</code>, <code>BAUTA_SECCOMP_PROFILE</code>); unset, the compose files use Docker's defaults as before. See <a href="/docs/functions#in-docker-the-bauta-container-profiles">docs/functions.md</a> and the security review.</li>
+<li>Each function now also gets a seccomp filter of its own: no namespaces, mounts, <code>pivot_root</code> or <code>chroot</code>. And it gets no <code>/proc</code> at all (before, it saw its own processes there).</li>
+<li><code>bauta sandbox profile &lt;apparmor|seccomp&gt;</code> prints the profiles for the host; <code>bauta sandbox verify</code>, run in the Bauta container, checks the profiles and the sandbox end to end.</li>
+</ul>
 <h3 id="sentinel-and-opalava-for-security-staff-only">Sentinel and OPALAVA for security staff only</h3>
 <ul>
 <li>Sentinel and OPALAVA have their own permissions: <code>sentinel:read</code> / <code>sentinel:write</code> and <code>opalava:read</code> / <code>opalava:write</code>. Owners, admins and the <code>security</code> role have them; developers, read-only and billing members don't. Before, every role with <code>security:read</code> (including developers and read-only members) could view both.</li>
