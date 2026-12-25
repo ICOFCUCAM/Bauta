@@ -183,7 +183,8 @@ export class PitrService {
   private scheduledBaseRun: Promise<unknown> | null = null;
   private offsiteClient?: { target: object; client: PitrOffsite };
   private nextBase?: Date;
-  private key?: Buffer | null;
+  /** The derived key and the salt it was derived with, which belong together. */
+  private key?: { salt: string; key: Buffer; pass: string };
 
   constructor(
     private cfg: Config,
@@ -269,11 +270,15 @@ export class PitrService {
     let salt: string;
     if (existsSync(file)) salt = JSON.parse(await readFile(file, 'utf8')).salt;
     else {
-      salt = randomBytes(16).toString('base64');
+      // A missing salt file while the archive is in use is put back with the salt in use: a new
+      // salt there would no longer match the key the files are encrypted with, and recovery
+      // (which derives the key from this file) would fail. Only a new archive gets a new salt.
+      salt = this.key?.pass === pass ? this.key.salt : randomBytes(16).toString('base64');
       await writeFile(file, JSON.stringify({ kdf: KDF, salt }, null, 2), { mode: 0o600 });
     }
-    if (!this.key) this.key = await deriveKey(pass, Buffer.from(salt, 'base64'));
-    return { key: this.key, salt };
+    if (this.key?.salt !== salt || this.key.pass !== pass)
+      this.key = { salt, pass, key: await deriveKey(pass, Buffer.from(salt, 'base64')) };
+    return { key: this.key.key, salt };
   }
 
   private async keyForSalt(salt: string): Promise<Buffer> {
