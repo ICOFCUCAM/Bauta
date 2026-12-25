@@ -99,8 +99,12 @@ test('permissions: a module shows only what the key may open', () => {
   const v = visible(settings, (p) => p === 'project:read');
   assert.deepEqual(
     v?.sections.flatMap((s) => s.items.map((i) => i.label)),
-    ['Organisation', 'Licence'],
+    ['Organisation'],
   );
+  // The licence has its own entry in the Platform menu, open to anyone who can read the project.
+  const licence = MODULES.find((m) => m.id === 'licence')!;
+  assert.equal(licence.href, '#/licence');
+  assert.ok(visible(licence, (p) => p === 'project:read'));
   assert.equal(
     visible(
       MODULES.find((m) => m.id === 'auth')!,

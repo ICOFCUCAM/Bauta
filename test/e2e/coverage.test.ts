@@ -160,8 +160,39 @@ test('projects (M4.7): a single-project server says so and shows how to add and 
   await go('projects');
   await page.waitForSelector('h1:has-text("Projects")');
   await page.locator('[data-card="projects"]').getByText('This server runs one project.').waitFor();
-  await page.locator('h2', { hasText: 'New project' }).waitFor();
   await page.locator('code', { hasText: 'bauta deploy remove-project' }).waitFor();
+  // New project: a dialog asking for a name and a domain, the rest under More options.
+  await page.locator('[data-action="new-project"]').click();
+  const dlg = page.locator('dialog.dialog');
+  await dlg.locator('h2', { hasText: 'New project' }).waitFor();
+  const copy = dlg.locator('button', { hasText: 'Copy command' });
+  assert.equal(await copy.isDisabled(), true);
+  await dlg.getByLabel('Name').fill('shop');
+  await dlg.getByLabel('Domain').fill('api.shop.example.com');
+  assert.equal(
+    await dlg.locator('[data-command]').textContent(),
+    'bauta deploy add-project shop --domain api.shop.example.com --dir deploy',
+  );
+  assert.equal(await copy.isDisabled(), false);
+  assert.equal(await dlg.getByLabel('App memory').isVisible(), false);
+  await dlg.locator('summary', { hasText: 'More options' }).click();
+  await dlg.getByLabel('App memory').fill('2g');
+  assert.match((await dlg.locator('[data-command]').textContent()) ?? '', /--memory 2g/);
+  await dlg.locator('button', { hasText: 'Close' }).click();
+  await dlg.waitFor({ state: 'detached' });
+});
+
+test('licence: its own entry in the Platform menu, and a header reminder while none is active', async () => {
+  await go('projects');
+  await page.locator('.rail a[data-module="licence"], .side a[href="#/licence"]').first().click();
+  await page.waitForSelector('h1:has-text("Licence")');
+  assert.match(page.url(), /#\/licence$/);
+  // Without an active licence the header says so, one click from activating one.
+  await go('projects');
+  const chip = page.locator('a.licence-chip');
+  assert.match((await chip.textContent()) ?? '', /No licence/);
+  await chip.click();
+  await page.waitForSelector('h1:has-text("Licence")');
 });
 
 test('organisation (M4.6, M4.7): label a linked project with its environment, then remove the label', async () => {

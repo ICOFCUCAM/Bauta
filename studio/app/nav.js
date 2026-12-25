@@ -583,13 +583,21 @@ export const AREAS = [
         description: 'What the project uses, against its limits.',
       },
       {
+        id: 'licence',
+        label: 'Licence',
+        icon: 'certificate',
+        perm: 'project:read',
+        href: '#/licence',
+        description: 'The licence: its plan, what it turns on, activation and updates.',
+      },
+      {
         id: 'settings',
         label: 'Project settings',
         icon: 'sliders',
         perm: 'project:read',
         href: '#/settings',
         description: 'The project, its organisation and members.',
-        match: ['settings', 'organisation', 'org-signin', 'access', 'licence'],
+        match: ['settings', 'organisation', 'org-signin', 'access'],
         sections: [
           {
             label: 'Project',
@@ -603,7 +611,6 @@ export const AREAS = [
             items: [
               { label: 'Organisation', href: '#/organisation', nav: 'organisation' },
               { label: 'Members and roles', href: '#/access', perm: 'access:manage', nav: 'access' },
-              { label: 'Licence', href: '#/licence', nav: 'licence' },
             ],
           },
         ],
