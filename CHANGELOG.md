@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Studio look
+
+- A new design system: neutral surfaces with one forest-green accent, and a dark theme designed on its own (near-black, panels stepping up in lightness, hairline borders). All text meets WCAG AA contrast in both themes.
+- Buttons with depth and a press effect; one heading row in every card; figures inside a card separated by hairlines instead of boxed; a translucent header; tighter navigation rows.
+- Pages load with a placeholder shaped like the page instead of "Loading…", and fade in (both off with reduced motion). The sign-in card is centred on the screen.
+- Overview: Project and Get started side by side, Services next to Project health, a clearer step list. Fixed: badges in tables (log levels) could be squeezed to one letter a line.
+
 ### Studio navigation
 
 - The navigation shows every workspace by name, in five groups that fold: Project, Build, Develop, Observe and Platform (36 rail icons became 23 workspaces). It still folds down to icons.
