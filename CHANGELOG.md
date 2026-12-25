@@ -28,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Studio sign-in: after a session ended (idle timeout, or signed out on another device), signing in again could fail with "This access token or session is invalid, expired or revoked" until the browser was closed, because the old session cookie was checked before the password. Sign-in, password reset, invitations and the single sign-on hand-off now ignore it, and the new sign-in replaces it.
 - Point-in-time recovery: if the archive's `key.json` went missing while WAL was being archived, Bauta wrote a new salt there while still encrypting with the old key, so recovery read the archive as garbage ("incorrect header check"), and an off-site restore kept the wrong local file instead of fetching the right one. It now puts back the salt in use.
 - Notebooks: "Saved" could show while a text cell's change was still waiting to be sent, so leaving the page then lost it. Done now saves at once.
 - The OpenAPI document now lists the SCIM endpoints (`/scim/v2` and `/admin/scim/v2`), with their own SCIM token scheme.

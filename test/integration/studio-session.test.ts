@@ -189,3 +189,44 @@ test('legacy JWT keys off: the inspector, workflows and the deploy CLI’s key s
   assert.equal(done?.status, 'succeeded', JSON.stringify(done));
   assert.deepEqual(done?.steps[0].output, { doubled: 42 });
 });
+
+test('an ended session’s cookie left in the browser does not block signing in again', async () => {
+  const studio = (cookie?: string) => ({
+    'x-bauta-studio': 'cookie',
+    'sec-fetch-site': 'same-origin',
+    ...(cookie && { cookie }),
+  });
+  // Test 3 rebuilt the database with the legacy keys off: the internal secret key invites.
+  await member(s, s.ctx.apiKeys?.internal.secret ?? service, 'stale@example.com');
+  const first = await call(s, 'POST', '/admin/v1/session', studio(), {
+    email: 'stale@example.com',
+    password: PASSWORD,
+  });
+  assert.equal(first.statusCode, 200, first.body);
+  const stale = String(first.headers['set-cookie']).split(';')[0];
+  // The session ends on the server (idle timeout, signed out elsewhere); the browser keeps the cookie.
+  await s.ctx.db.query(`DELETE FROM bauta.admin_sessions`);
+  assert.equal((await call(s, 'GET', '/admin/v1/me', studio(stale))).statusCode, 401);
+
+  const again = await call(s, 'POST', '/admin/v1/session', studio(stale), {
+    email: 'stale@example.com',
+    password: PASSWORD,
+  });
+  assert.equal(again.statusCode, 200, again.body);
+  const fresh = String(again.headers['set-cookie']).split(';')[0];
+  assert.notEqual(fresh, stale);
+  assert.equal((await call(s, 'GET', '/admin/v1/me', studio(fresh))).statusCode, 200);
+  // A wrong password is still a wrong password, not a token error.
+  const wrong = await call(s, 'POST', '/admin/v1/session', studio(stale), {
+    email: 'stale@example.com',
+    password: 'not the password',
+  });
+  assert.equal(wrong.statusCode, 400);
+  assert.notEqual(wrong.json().code, 'invalid_token');
+  // Forgotten password and the options call work with it too.
+  assert.equal(
+    (await call(s, 'POST', '/admin/v1/session/reset', studio(stale), { email: 'stale@example.com' })).statusCode,
+    202,
+  );
+  assert.equal((await call(s, 'GET', '/admin/v1/session/options', studio(stale))).statusCode, 200);
+});
