@@ -164,22 +164,28 @@ export class Database {
         ? await this.connectWithoutSecrets()
         : await this.pool.connect();
     try {
-      await client.query(opts.readOnly || owner === 'read' ? 'BEGIN READ ONLY' : 'BEGIN');
-      if (!owner) {
-        await client.query(`SET LOCAL ROLE ${role}`); // role is whitelisted above
-        await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
-      }
+      // BEGIN and every setting in one message (M6.14): one round trip instead of up to five. The
+      // simple protocol takes no parameters, so values are quoted with the driver's escapeLiteral; the
+      // role is one of the three whitelisted above. set_config(..., true) is SET LOCAL.
+      const settings: string[] = [];
+      if (!owner)
+        settings.push(
+          `set_config('role', '${role}', true)`,
+          `set_config('request.jwt.claims', ${client.escapeLiteral(JSON.stringify(claims))}, true)`,
+        );
+      settings.push(`set_config('statement_timeout', '15s', true)`);
       // The request's trace goes into application_name (pg_stat_activity, the server log's %a), so a
-      // slow or locked query can be tied to its request. Set with the timeout: no extra round trip.
+      // slow or locked query can be tied to its request.
       const tp = this.traceparent?.();
       if (tp && /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/.test(tp))
-        await client.query(
-          `SELECT set_config('statement_timeout', '15s', true), set_config('application_name', $1, true)`,
-          [`bauta ${tp}`],
-        );
-      else await client.query(`SET LOCAL statement_timeout = '15s'`);
+        settings.push(`set_config('application_name', ${client.escapeLiteral(`bauta ${tp}`)}, true)`);
       if (opts.searchPath?.length)
-        await client.query(`SET LOCAL search_path TO ${opts.searchPath.map((s) => ident(s)).join(', ')}`);
+        settings.push(
+          `set_config('search_path', ${client.escapeLiteral(opts.searchPath.map((s) => ident(s)).join(', '))}, true)`,
+        );
+      await client.query(
+        `${opts.readOnly || owner === 'read' ? 'BEGIN READ ONLY' : 'BEGIN'}; SELECT ${settings.join(', ')}`,
+      );
       const result = await fn(this.timed(client));
       await client.query('COMMIT');
       return result;

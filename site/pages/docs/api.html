@@ -343,6 +343,8 @@
 <tbody>
 <tr><td><code>Prefer: return=representation</code></td><td>Return affected rows (default: no body)</td></tr>
 <tr><td><code>Prefer: count=exact</code></td><td>Total in <code>Content-Range: 0-19/240</code></td></tr>
+<tr><td><code>Prefer: count=planned</code></td><td>The planner's estimate of the total (no scan), from <code>EXPLAIN</code> of the same filters</td></tr>
+<tr><td><code>Prefer: count=estimated</code></td><td>Exact when the estimate is under 10,000 rows, the estimate otherwise</td></tr>
 <tr><td><code>Prefer: resolution=merge-duplicates</code></td><td>Upsert on the primary key, or <code>?on_conflict=col1,col2</code></td></tr>
 <tr><td><code>Prefer: resolution=ignore-duplicates</code></td><td><code>ON CONFLICT DO NOTHING</code></td></tr>
 <tr><td><code>Accept: application/vnd.pgrst.object+json</code></td><td>Return a single object. Responds 406 unless exactly one row matches.</td></tr>
@@ -374,7 +376,7 @@ GET /rest/v1/orders?select=status,total:amount.sum(),n:count()       → one row
 GET /rest/v1/orders?select=amount.avg()::int&amp;created_at=gte.2026-01-01</code></pre>
 <p>Filters apply before grouping. Aggregates can't be combined with <code>*</code> or embedded resources, only appear at the top level, and run under row level security like any read. Counts are JSON numbers. Turn aggregates off with <code>API_AGGREGATES=false</code>.</p>
 <h3 id="pagination-with-range">Pagination with Range</h3>
-<p><code>Range: 10-19</code> returns rows 10 to 19. With <code>Prefer: count=exact</code>, a page that isn't the whole result answers <code>206 Partial Content</code> with <code>Content-Range: 10-19/240</code>. A page starting past the end answers <code>416</code> with <code>Content-Range: */240</code>.</p>
+<p><code>Range: 10-19</code> returns rows 10 to 19. With <code>Prefer: count=exact</code>, a page that isn't the whole result answers <code>206 Partial Content</code> with <code>Content-Range: 10-19/240</code>. A page starting past the end answers <code>416</code> with <code>Content-Range: */240</code> (only with an exact count: an estimate may be wrong). <code>HEAD</code> takes the same preference, and counts exactly when none is given.</p>
 <h3 id="data-api-settings">Data API settings</h3>
 <p>Project settings → API: <strong>Max rows</strong> (<code>API_MAX_ROWS</code>) caps every read; <strong>Extra search path</strong> (<code>API_EXTRA_SEARCH_PATH</code>) puts more schemas on <code>search_path</code> after the requested one, so a function that calls an unqualified extension function resolves it; turning the <strong>Data API</strong> off (<code>API_ENABLED=false</code>) answers 503 <code>data_api_disabled</code> to everyone but the service role (secret keys, Studio). All three apply at once.</p>
 <h3 id="more-than-one-schema">More than one schema</h3>

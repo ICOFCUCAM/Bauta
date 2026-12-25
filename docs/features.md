@@ -53,7 +53,8 @@ Source: `src/rest/routes.ts`, `src/rest/query.ts`, `src/rest/embed.ts`, `src/res
 - **Logic:** nested `or=(…)` and `and=(…)` groups.
 - **Select:** column lists, renaming, JSON paths (`meta->a->>b`) in select, filters and order, plus safe casts from an allow-list (`::text`, …).
 - **Ordering and paging:** `order`, `limit`, `offset`. At most **1,000 rows** per request.
-- **Counts:** `Prefer: count=exact` returns the total in `Content-Range` (for example `0-19/240`).
+- **Counts:** `Prefer: count=exact` returns the total in `Content-Range` (for example `0-19/240`); `count=planned` returns the planner's estimate without scanning, and `count=estimated` counts exactly under 10,000 rows and estimates above.
+- **Round trips:** each request sends `BEGIN` and all its settings (role, claims, timeout, trace, search path) in one message, so a read is three round trips to the database: setup, query, commit.
 - **Single object:** `Accept: application/vnd.pgrst.object+json` returns one object, or `406` if the result isn't exactly one row.
 - **Return rows from writes:** `Prefer: return=representation`, including embedded related rows.
 - **Resource embedding through foreign keys** (`select=*,author(name),comments(*)`): many-to-one, one-to-many and many-to-many. Embeds can be nested, can use `!inner`, can name a foreign key as a hint, and can have their own filters, order and limit. Limits: 4 levels deep and 20 embeds per request. RLS applies inside embeds.

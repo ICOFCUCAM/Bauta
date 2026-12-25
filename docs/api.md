@@ -197,17 +197,19 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 
 **Headers**
 
-| Header                                      | Effect                                                               |
-| ------------------------------------------- | -------------------------------------------------------------------- |
-| `Prefer: return=representation`             | Return affected rows (default: no body)                              |
-| `Prefer: count=exact`                       | Total in `Content-Range: 0-19/240`                                   |
-| `Prefer: resolution=merge-duplicates`       | Upsert on the primary key, or `?on_conflict=col1,col2`               |
-| `Prefer: resolution=ignore-duplicates`      | `ON CONFLICT DO NOTHING`                                             |
-| `Accept: application/vnd.pgrst.object+json` | Return a single object. Responds 406 unless exactly one row matches. |
-| `Accept: text/csv`                          | Return rows as CSV (RFC 4180; a header row, objects as JSON)         |
-| `Range: 0-24`                               | Page like `offset=0&limit=25` (explicit `limit`/`offset` win)        |
-| `Accept-Profile: schema`                    | Read from another exposed schema (`API_SCHEMAS`)                     |
-| `Content-Profile: schema`                   | Write to (and call functions in) another exposed schema              |
+| Header                                      | Effect                                                                            |
+| ------------------------------------------- | --------------------------------------------------------------------------------- |
+| `Prefer: return=representation`             | Return affected rows (default: no body)                                           |
+| `Prefer: count=exact`                       | Total in `Content-Range: 0-19/240`                                                |
+| `Prefer: count=planned`                     | The planner's estimate of the total (no scan), from `EXPLAIN` of the same filters |
+| `Prefer: count=estimated`                   | Exact when the estimate is under 10,000 rows, the estimate otherwise              |
+| `Prefer: resolution=merge-duplicates`       | Upsert on the primary key, or `?on_conflict=col1,col2`                            |
+| `Prefer: resolution=ignore-duplicates`      | `ON CONFLICT DO NOTHING`                                                          |
+| `Accept: application/vnd.pgrst.object+json` | Return a single object. Responds 406 unless exactly one row matches.              |
+| `Accept: text/csv`                          | Return rows as CSV (RFC 4180; a header row, objects as JSON)                      |
+| `Range: 0-24`                               | Page like `offset=0&limit=25` (explicit `limit`/`offset` win)                     |
+| `Accept-Profile: schema`                    | Read from another exposed schema (`API_SCHEMAS`)                                  |
+| `Content-Profile: schema`                   | Write to (and call functions in) another exposed schema                           |
 
 **Errors** carry PostgREST's fields as well as Bauta's: `code` (the PostgreSQL SQLSTATE, such as `23505`, or PostgREST's code, such as `PGRST116` when `.single()` finds no row), `details`, `hint`, `message` and `error`. **Numbers**: `bigint` and `numeric` values come back as JSON numbers, as in PostgREST. Integers beyond 2^53 stay strings, so no digit is lost.
 
@@ -244,7 +246,7 @@ Filters apply before grouping. Aggregates can't be combined with `*` or embedded
 
 ### Pagination with Range
 
-`Range: 10-19` returns rows 10 to 19. With `Prefer: count=exact`, a page that isn't the whole result answers `206 Partial Content` with `Content-Range: 10-19/240`. A page starting past the end answers `416` with `Content-Range: */240`.
+`Range: 10-19` returns rows 10 to 19. With `Prefer: count=exact`, a page that isn't the whole result answers `206 Partial Content` with `Content-Range: 10-19/240`. A page starting past the end answers `416` with `Content-Range: */240` (only with an exact count: an estimate may be wrong). `HEAD` takes the same preference, and counts exactly when none is given.
 
 ### Data API settings
 

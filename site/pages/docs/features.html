@@ -208,7 +208,8 @@
 <li><strong>Logic:</strong> nested <code>or=(…)</code> and <code>and=(…)</code> groups.</li>
 <li><strong>Select:</strong> column lists, renaming, JSON paths (<code>meta-&gt;a-&gt;&gt;b</code>) in select, filters and order, plus safe casts from an allow-list (<code>::text</code>, …).</li>
 <li><strong>Ordering and paging:</strong> <code>order</code>, <code>limit</code>, <code>offset</code>. At most <strong>1,000 rows</strong> per request.</li>
-<li><strong>Counts:</strong> <code>Prefer: count=exact</code> returns the total in <code>Content-Range</code> (for example <code>0-19/240</code>).</li>
+<li><strong>Counts:</strong> <code>Prefer: count=exact</code> returns the total in <code>Content-Range</code> (for example <code>0-19/240</code>); <code>count=planned</code> returns the planner's estimate without scanning, and <code>count=estimated</code> counts exactly under 10,000 rows and estimates above.</li>
+<li><strong>Round trips:</strong> each request sends <code>BEGIN</code> and all its settings (role, claims, timeout, trace, search path) in one message, so a read is three round trips to the database: setup, query, commit.</li>
 <li><strong>Single object:</strong> <code>Accept: application/vnd.pgrst.object+json</code> returns one object, or <code>406</code> if the result isn't exactly one row.</li>
 <li><strong>Return rows from writes:</strong> <code>Prefer: return=representation</code>, including embedded related rows.</li>
 <li><strong>Resource embedding through foreign keys</strong> (<code>select=*,author(name),comments(*)</code>): many-to-one, one-to-many and many-to-many. Embeds can be nested, can use <code>!inner</code>, can name a foreign key as a hint, and can have their own filters, order and limit. Limits: 4 levels deep and 20 embeds per request. RLS applies inside embeds.</li>

@@ -1,3 +1,4 @@
+import type pg from 'pg';
 import { branchSchema } from '../branches/scope.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor as resolveClaims, requireService, type Ctx } from '../context.js';
@@ -18,6 +19,12 @@ function single(q: Query, key: string): string | undefined {
   const v = q[key];
   return Array.isArray(v) ? v[v.length - 1] : v;
 }
+
+type CountMode = 'exact' | 'planned' | 'estimated';
+/** With Prefer: count=estimated, totals under this many rows (by the planner's estimate) are counted exactly. */
+export const ESTIMATE_EXACT_BELOW = 10_000;
+const countMode = (v: string | undefined): CountMode | false =>
+  v === 'exact' || v === 'planned' || v === 'estimated' ? v : false;
 
 function prefer(req: FastifyRequest): Record<string, string> {
   const out: Record<string, string> = {};
@@ -205,13 +212,17 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     return { tables: schemaNow().tables.size, functions: schemaNow().functions.size };
   });
 
-  /** Run a read plan; `count` adds an exact total computed with the same filters. */
+  /**
+   * Run a read plan; `count` adds a total computed with the same filters: exact (count(*)), planned
+   * (the planner's estimate, no scan), or estimated (exact when the estimate is under ESTIMATE_EXACT_BELOW
+   * rows, the estimate otherwise), as PostgREST's Prefer: count= does.
+   */
   async function read(
     cache: SchemaCache,
     claims: Claims,
     t: Table,
     q: Query,
-    withCount: boolean,
+    withCount: CountMode | false,
     route?: { req: FastifyRequest; reply: FastifyReply },
   ) {
     const p = new Params();
@@ -220,13 +231,30 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const from = `${qualified(t)} AS t0`;
     const sql = `SELECT ${plan.select} FROM ${from}${where}${plan.group}${plan.order}${plan.limit}`;
     // The count reuses the same select (and therefore the same bind parameters), without paging.
-    const countSql = `SELECT count(*) AS n FROM (SELECT ${plan.select} FROM ${from}${where}${plan.group}) AS counted`;
+    const inner = `SELECT ${plan.select} FROM ${from}${where}${plan.group}`;
+    const countSql = `SELECT count(*) AS n FROM (${inner}) AS counted`;
+    const planned = async (c: pg.PoolClient) =>
+      Number(
+        (
+          (await c.query(`EXPLAIN (FORMAT JSON) ${inner}`, p.values)).rows[0]['QUERY PLAN'] as {
+            Plan: { 'Plan Rows': number };
+          }[]
+        )[0].Plan['Plan Rows'],
+      );
+    const count = async (c: pg.PoolClient) => {
+      if (withCount === 'planned') return planned(c);
+      if (withCount === 'estimated') {
+        const estimate = await planned(c);
+        if (estimate >= ESTIMATE_EXACT_BELOW) return estimate;
+      }
+      return Number((await c.query(countSql, p.values)).rows[0].n);
+    };
     const run = (via: Database) =>
       via.asUser(
         claims,
         async (c) => {
           const r = await c.query({ text: sql, values: p.values, types: API_TYPES });
-          const total = withCount ? Number((await c.query(countSql, p.values)).rows[0].n) : undefined;
+          const total = withCount ? await count(c) : undefined;
           return { rows: r.rows, columns: r.fields.map((f) => f.name), total };
         },
         searchPath(t.schema),
@@ -254,9 +282,11 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
       if (q.offset === undefined) q.offset = String(range.offset);
       if (q.limit === undefined && range.limit !== undefined) q.limit = String(range.limit);
     }
-    const { rows, columns, total } = await read(cache, claims, t, q, prefer(req).count === 'exact', { req, reply });
+    const mode = countMode(prefer(req).count);
+    const { rows, columns, total } = await read(cache, claims, t, q, mode, { req, reply });
     const offset = Number(single(q, 'offset') ?? 0);
-    if (total !== undefined && offset > 0 && offset >= total) {
+    // Only an exact count can say a range is past the end; an estimate may be wrong.
+    if (mode === 'exact' && total !== undefined && offset > 0 && offset >= total) {
       reply.header('Content-Range', `*/${total}`);
       throw new ApiError(416, `Requested range starts at ${offset}, past the ${total} rows`, 'range_not_satisfiable');
     }
@@ -269,7 +299,8 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   app.head('/rest/v1/:table', async (req, reply) => {
     const [cache, claims] = await tableProfile(req, reply, false, await claimsFor(ctx, req));
     const t = await tableOr404(cache, (req.params as { table: string }).table);
-    const { total } = await read(cache, claims, t, { ...(req.query as Query), limit: '0' }, true, { req, reply });
+    const mode = countMode(prefer(req).count) || 'exact';
+    const { total } = await read(cache, claims, t, { ...(req.query as Query), limit: '0' }, mode, { req, reply });
     reply.header('Content-Range', `*/${total}`);
     return reply.code(200).send();
   });
