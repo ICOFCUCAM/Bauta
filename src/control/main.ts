@@ -9,6 +9,7 @@ import { migrateControl } from './schema.js';
  *   node dist/control/main.js migrate               bring the control database up to date
  *   node dist/control/main.js superadmin <email>    make a confirmed account a superadmin
  *   node dist/control/main.js superadmin <email> --remove
+ *   node dist/control/main.js mfa-reset <email>     remove an account's second factors (lost device)
  *
  * Superadmin is granted only here, on the server, never through the API.
  */
@@ -32,6 +33,14 @@ export function controlConfig(env: NodeJS.ProcessEnv = process.env): ControlConf
   const publicUrl = env.CONTROL_PUBLIC_URL ?? '';
   if (!/^https?:\/\//.test(publicUrl))
     throw new Error('CONTROL_PUBLIC_URL is required (for example https://control.bautabase.no).');
+  const mfaKey = env.CONTROL_MFA_KEY ?? '';
+  if (mfaKey.length < 32)
+    throw new Error('CONTROL_MFA_KEY is required (at least 32 random characters): it seals authenticator seeds.');
+  const list = (v?: string) =>
+    (v ?? '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
   const port = Number(env.CONTROL_PORT ?? 8100);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('CONTROL_PORT must be a port number.');
   return {
@@ -41,10 +50,9 @@ export function controlConfig(env: NodeJS.ProcessEnv = process.env): ControlConf
     host: env.CONTROL_HOST ?? '127.0.0.1',
     mail: { transport: env.CONTROL_SMTP_URL ?? 'log', from: env.CONTROL_MAIL_FROM ?? 'Bautabase <no-reply@localhost>' },
     sessionHours: env.CONTROL_SESSION_HOURS ? Number(env.CONTROL_SESSION_HOURS) : undefined,
-    trustProxy: (env.CONTROL_TRUSTED_PROXIES ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
+    trustProxy: list(env.CONTROL_TRUSTED_PROXIES),
+    mfaKey,
+    webauthn: { rpId: env.CONTROL_WEBAUTHN_RP_ID || undefined, origins: list(env.CONTROL_WEBAUTHN_ORIGINS) },
   };
 }
 
@@ -72,6 +80,47 @@ export async function superadminCommand(pool: pg.Pool, args: string[], out = con
   return 0;
 }
 
+/**
+ * `mfa-reset <email>`: the recovery path for someone who lost every second factor and every
+ * recovery code. Only on the server (whoever runs it has the machine), never over the API. It
+ * removes the factors and codes and ends every session; a superadmin must set up a new factor
+ * before any superadmin route answers again. Returns the exit code.
+ */
+export async function mfaResetCommand(pool: pg.Pool, args: string[], out = console): Promise<number> {
+  const email = (args[0] ?? '').trim().toLowerCase();
+  if (!email) {
+    out.error('Usage: mfa-reset <email>');
+    return 64;
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query<{ id: string }>(`SELECT id FROM control.accounts WHERE lower(email) = $1`, [
+      email,
+    ]);
+    if (!rows[0]) {
+      await client.query('ROLLBACK');
+      out.error('No account has that email.');
+      return 1;
+    }
+    const id = rows[0].id;
+    for (const t of ['mfa_totp', 'passkeys', 'recovery_codes', 'webauthn_challenges', 'sessions'])
+      await client.query(`DELETE FROM control.${t} WHERE account_id = $1`, [id]);
+    await client.query(
+      `INSERT INTO control.audit (actor, action, target, detail) VALUES ('server-command', 'admin.mfa.reset', $1, '{}')`,
+      [id],
+    );
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+  out.log(`${email}: second factors removed and every session ended. Set up a new factor after signing in.`);
+  return 0;
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   let cfg;
@@ -81,7 +130,7 @@ async function main() {
     console.error((e as Error).message);
     return 78; // EX_CONFIG
   }
-  if (command === 'migrate' || command === 'superadmin') {
+  if (command === 'migrate' || command === 'superadmin' || command === 'mfa-reset') {
     const pool = new pg.Pool({ connectionString: cfg.databaseUrl, max: 2 });
     try {
       const n = await migrateControl(pool);
@@ -89,13 +138,15 @@ async function main() {
         process.stdout.write(n ? `Applied ${n} step(s).\n` : 'The control database is up to date.\n');
         return 0;
       }
-      return await superadminCommand(pool, args);
+      return command === 'mfa-reset' ? await mfaResetCommand(pool, args) : await superadminCommand(pool, args);
     } finally {
       await pool.end();
     }
   }
   if (command) {
-    console.error('Commands: migrate, superadmin <email> [--remove]. Without one, the control API starts.');
+    console.error(
+      'Commands: migrate, superadmin <email> [--remove], mfa-reset <email>. Without one, the control API starts.',
+    );
     return 64;
   }
   const server = await createControlServer(cfg, { logger: true });

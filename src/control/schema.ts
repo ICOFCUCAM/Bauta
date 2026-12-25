@@ -149,6 +149,54 @@ const STEPS: string[] = [
   );
   CREATE INDEX audit_org ON control.audit (organization_id, at DESC);
   `,
+  // Step C2-0: two-factor sign-in (docs/roadmap/C2-AGENT-SECURITY.md, decision 7). An account's
+  // own authenticator seed is sealed (AES-256-GCM, CONTROL_MFA_KEY); passkeys keep public keys
+  // only; recovery codes are kept as hashes. A session starts at level 1 and reaches level 2 with
+  // the second factor; `verified_at` is when it last proved it, for re-authentication.
+  `
+  ALTER TABLE control.sessions
+    ADD COLUMN aal smallint NOT NULL DEFAULT 1 CHECK (aal IN (1, 2)),
+    ADD COLUMN verified_at timestamptz;
+
+  CREATE TABLE control.mfa_totp (
+    id text PRIMARY KEY DEFAULT 'totp_' || replace(gen_random_uuid()::text, '-', ''),
+    account_id text NOT NULL REFERENCES control.accounts ON DELETE CASCADE,
+    totp_sealed text NOT NULL,
+    confirmed_at timestamptz,
+    last_step bigint NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE UNIQUE INDEX mfa_totp_one ON control.mfa_totp (account_id) WHERE confirmed_at IS NOT NULL;
+
+  CREATE TABLE control.passkeys (
+    id text PRIMARY KEY DEFAULT 'pk_' || replace(gen_random_uuid()::text, '-', ''),
+    account_id text NOT NULL REFERENCES control.accounts ON DELETE CASCADE,
+    credential_id text NOT NULL UNIQUE,
+    public_key bytea NOT NULL,
+    counter bigint NOT NULL DEFAULT 0,
+    transports text[] NOT NULL DEFAULT '{}',
+    name text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
+  );
+  CREATE INDEX passkeys_account ON control.passkeys (account_id);
+
+  CREATE TABLE control.recovery_codes (
+    account_id text NOT NULL REFERENCES control.accounts ON DELETE CASCADE,
+    code_hash text NOT NULL,
+    used_at timestamptz,
+    PRIMARY KEY (account_id, code_hash)
+  );
+
+  CREATE TABLE control.webauthn_challenges (
+    id text PRIMARY KEY DEFAULT 'chal_' || replace(gen_random_uuid()::text, '-', ''),
+    account_id text NOT NULL REFERENCES control.accounts ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('register', 'assert')),
+    challenge text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz
+  );
+  `,
 ];
 
 const LOCK = 727301;

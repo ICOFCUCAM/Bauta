@@ -1,6 +1,7 @@
 # Control plane C2: regional agent security design (for owner review)
 
-Status: **design reviewed; decisions recorded in section 19; nothing built.** Decision 5 waits
+Status: **design reviewed; decisions recorded in section 19; step C2-0 (superadmin two-factor)
+built, see CONTROL-PLANE.md section 11; the agent itself is not built.** Decision 5 waits
 for the storage provider's name. This answers the owner's C2 security review brief. No C2
 code is written until the owner approves this design and the decisions in section 19.
 

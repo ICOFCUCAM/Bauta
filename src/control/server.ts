@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import pg from 'pg';
 import { Mailer } from '../auth/mailer.js';
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from '../auth/password.js';
+import { mfaRoutes } from './mfa.js';
 import { migrateControl } from './schema.js';
 
 /**
@@ -25,10 +26,16 @@ export interface ControlConfig {
   hostFreshSec?: number;
   /** Proxies whose X-Forwarded-For is believed (addresses or CIDRs); none by default. */
   trustProxy?: string[];
+  /** Seals authenticator seeds at rest (at least 32 characters; CONTROL_MFA_KEY). */
+  mfaKey: string;
+  /** Passkeys: the relying party id (default: the public URL's host) and the allowed page origins. */
+  webauthn?: { rpId?: string; origins?: string[] };
 }
 
 export interface ControlServer {
   app: FastifyInstance;
+  /** Every route, for tests that check a rule holds on all of them. */
+  routes: { method: string; url: string }[];
   pool: pg.Pool;
   mailer: Mailer;
   close(): Promise<void>;
@@ -43,7 +50,7 @@ const MIN_PASSWORD = 10;
 /** Entitlements that unlock the security products' consoles in a project (OPALAVA terms). */
 export const SECURITY_PRODUCTS = ['security.sentinel_console', 'security.opalava'] as const;
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
@@ -52,22 +59,33 @@ class HttpError extends Error {
     super(message);
   }
 }
-const fail = (status: number, code: string, message: string): never => {
+export const fail = (status: number, code: string, message: string): never => {
   throw new HttpError(status, code, message);
 };
 
-const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-interface Account {
+export interface Account {
   id: string;
   email: string;
   name: string;
   email_verified_at: Date | null;
   superadmin: boolean;
+  /** The session this request came with. */
+  token_hash: string;
+  /** 1 after the password; 2 after the second factor. */
+  aal: number;
+  /** When this session last proved the second factor. */
+  verified_at: Date | null;
+  /** Whether the account has a confirmed authenticator or a passkey. */
+  has_factors: boolean;
 }
 
+/** How long a second-factor proof counts for sensitive actions (re-authentication). */
+export const FRESH_MS = 5 * 60_000;
+
 /** A small fixed-window limiter per key (sign-up, sign-in, verification). */
-class Limiter {
+export class Limiter {
   private hits = new Map<string, { n: number; until: number }>();
   constructor(
     private max: number,
@@ -83,9 +101,24 @@ class Limiter {
     }
     if (++h.n > this.max) fail(429, 'rate_limited', 'Too many attempts. Try again later.');
   }
+  /** Refuses while `key` has used up its tries (counted with `record`, failures only). */
+  check(key: string) {
+    const h = this.hits.get(key);
+    if (h && h.until >= Date.now() && h.n >= this.max) fail(429, 'rate_limited', 'Too many attempts. Try again later.');
+  }
+  /** Counts one failed try against `key`. */
+  record(key: string) {
+    const now = Date.now();
+    const h = this.hits.get(key);
+    if (!h || h.until < now) {
+      if (this.hits.size > 50_000) this.hits.clear();
+      this.hits.set(key, { n: 1, until: now + this.windowMs });
+    } else h.n++;
+  }
 }
 
 export async function createControlServer(cfg: ControlConfig, opts: { logger?: boolean } = {}): Promise<ControlServer> {
+  if ((cfg.mfaKey ?? '').length < 32) throw new Error('The control plane needs an MFA key of at least 32 characters.');
   const pool = new pg.Pool({ connectionString: cfg.databaseUrl, max: 10 });
   await migrateControl(pool);
   const app = Fastify({
@@ -94,6 +127,10 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
     trustProxy: cfg.trustProxy?.length ? cfg.trustProxy : false,
   });
   const mailer = new Mailer(cfg.mail, app.log);
+  const routes: { method: string; url: string }[] = [];
+  app.addHook('onRoute', (r) => {
+    for (const method of [r.method].flat()) if (method !== 'HEAD') routes.push({ method, url: r.url });
+  });
   const sessionHours = cfg.sessionHours ?? 12;
   const hostFreshSec = cfg.hostFreshSec ?? 300;
   const signupLimit = new Limiter(5, 60 * 60_000);
@@ -131,29 +168,53 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
 
   // ---- sessions --------------------------------------------------------------------------------
 
-  async function account(req: FastifyRequest): Promise<Account> {
+  /**
+   * The signed-in account. An account with a second factor must have proved it in this session
+   * (level 2) for everything except the few routes that get it there (`partial`).
+   */
+  async function account(req: FastifyRequest, opts: { partial?: boolean } = {}): Promise<Account> {
     const h = req.headers.authorization ?? '';
     const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
     if (!token) fail(401, 'unauthenticated', 'Sign in first.');
     const { rows } = await q<Account>(
-      `SELECT a.id, a.email, a.name, a.email_verified_at, a.superadmin
+      `SELECT a.id, a.email, a.name, a.email_verified_at, a.superadmin, s.token_hash, s.aal, s.verified_at,
+              (EXISTS (SELECT 1 FROM control.mfa_totp t WHERE t.account_id = a.id AND t.confirmed_at IS NOT NULL)
+                OR EXISTS (SELECT 1 FROM control.passkeys p WHERE p.account_id = a.id)) AS has_factors
          FROM control.sessions s JOIN control.accounts a ON a.id = s.account_id
         WHERE s.token_hash = $1 AND s.expires_at > now()`,
       [sha256(token)],
     );
-    if (!rows[0]) fail(401, 'unauthenticated', 'Your session has ended. Sign in again.');
-    return rows[0];
+    const a = rows[0];
+    if (!a) return fail(401, 'unauthenticated', 'Your session has ended. Sign in again.');
+    if (!opts.partial && a.has_factors && a.aal < 2)
+      fail(403, 'mfa_required', 'Confirm it is you with your authenticator app or passkey first.');
+    return a;
   }
   async function verified(req: FastifyRequest) {
     const a = await account(req);
     if (!a.email_verified_at) fail(403, 'email_not_verified', 'Verify your email address first.');
     return a;
   }
+  /**
+   * Superadmins always use a second factor (decision 7): without one set up, no superadmin route
+   * answers. There is no other way in through the API.
+   */
   async function superadmin(req: FastifyRequest) {
     const a = await verified(req);
     // Not found rather than forbidden: the superadmin routes are not advertised to customers.
     if (!a.superadmin) fail(404, 'not_found', 'Not found.');
+    if (!a.has_factors || a.aal < 2)
+      fail(
+        403,
+        'mfa_enrollment_required',
+        'Superadmins must set up two-factor sign-in (an authenticator app or a passkey) first.',
+      );
     return a;
+  }
+  /** Sensitive actions need a second-factor proof from the last five minutes. */
+  function fresh(a: Account) {
+    if (!a.verified_at || Date.now() - a.verified_at.getTime() > FRESH_MS)
+      fail(403, 'reauthentication_required', 'Confirm it is you again with your second factor.');
   }
   async function membership(accountId: string, orgId: string): Promise<Role> {
     const { rows } = await q<{ role: Role }>(
@@ -258,11 +319,18 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
     );
     await q(`DELETE FROM control.sessions WHERE account_id = $1 AND expires_at < now()`, [rows[0].id]);
     await audit(req, rows[0].id, 'session.create', rows[0].id, null);
-    return reply.code(201).send({ token, expires_in: sessionHours * 3600 });
+    const { rows: f } = await q<{ totp: boolean; passkey: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM control.mfa_totp WHERE account_id = $1 AND confirmed_at IS NOT NULL) AS totp,
+              EXISTS (SELECT 1 FROM control.passkeys WHERE account_id = $1) AS passkey`,
+      [rows[0].id],
+    );
+    const factors = [f[0].totp && 'totp', f[0].passkey && 'passkey'].filter(Boolean);
+    // With a second factor the session can do nothing but prove it (POST /v1/sessions/mfa).
+    return reply.code(201).send({ token, expires_in: sessionHours * 3600, mfa_required: factors.length > 0, factors });
   });
 
   app.delete('/v1/sessions', async (req, reply) => {
-    const a = await account(req);
+    const a = await account(req, { partial: true });
     const token = (req.headers.authorization ?? '').slice(7).trim();
     await q(`DELETE FROM control.sessions WHERE token_hash = $1`, [sha256(token)]);
     await audit(req, a.id, 'session.end', a.id, null);
@@ -270,9 +338,17 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
   });
 
   app.get('/v1/me', async (req) => {
-    const a = await account(req);
-    return { id: a.id, email: a.email, name: a.name, email_verified: !!a.email_verified_at };
+    const a = await account(req, { partial: true });
+    return {
+      id: a.id,
+      email: a.email,
+      name: a.name,
+      email_verified: !!a.email_verified_at,
+      mfa: { enabled: a.has_factors, aal: a.aal },
+    };
   });
+
+  mfaRoutes(app, { cfg, q, audit, account, verified, fresh, mailer, sessionHours });
 
   app.post('/v1/me/verification', async (req, reply) => {
     const a = await account(req);
@@ -786,6 +862,7 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
     '/v1/admin/organizations/:id',
     async (req, reply) => {
       const a = await superadmin(req);
+      fresh(a);
       const org = await loadOrg(req.params.id);
       ifMatch(req, org.version);
       const plan = String(req.body?.plan ?? org.plan);
@@ -830,6 +907,7 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
     '/v1/admin/regions/:id',
     async (req) => {
       const a = await superadmin(req);
+      fresh(a);
       const status = req.body?.status;
       if (status !== undefined && !['open', 'planned', 'closed'].includes(status))
         fail(400, 'bad_status', 'Status must be open, planned or closed.');
@@ -848,6 +926,17 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
     },
   );
 
+  // Ending another account's sessions (a stolen laptop, a departing colleague).
+  app.delete<{ Params: { id: string } }>('/v1/admin/accounts/:id/sessions', async (req, reply) => {
+    const a = await superadmin(req);
+    fresh(a);
+    const { rows } = await q(`SELECT 1 FROM control.accounts WHERE id = $1`, [req.params.id]);
+    if (!rows[0]) fail(404, 'not_found', 'Account not found.');
+    const r = await q(`DELETE FROM control.sessions WHERE account_id = $1`, [req.params.id]);
+    await audit(req, a.id, 'admin.sessions.revoke', req.params.id, null, { sessions: r.rowCount });
+    return reply.code(204).send();
+  });
+
   app.get<{ Querystring: { limit?: string } }>('/v1/admin/audit', async (req) => {
     await superadmin(req);
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 1000);
@@ -862,6 +951,7 @@ export async function createControlServer(cfg: ControlConfig, opts: { logger?: b
 
   return {
     app,
+    routes,
     pool,
     mailer,
     async close() {

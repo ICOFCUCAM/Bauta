@@ -235,6 +235,7 @@ address. **Nothing is deployed**: running it on bautabase.no is a separate owner
 node dist/control/main.js                       serve the control API (port 8100, 127.0.0.1)
 node dist/control/main.js migrate               create or update the control database
 node dist/control/main.js superadmin <email>    make a confirmed account a superadmin (--remove)
+node dist/control/main.js mfa-reset <email>     remove an account's second factors (lost device, C2-0)
 ```
 
 | Setting                                 | Meaning                                                                       |
@@ -288,3 +289,46 @@ Not in C1, and where it goes: two-factor sign-in and password reset (before the 
 to customers; required for superadmins before C5), organisation access tokens for CI and
 Terraform (C3), emailed invitations for people without an account (C3), the region agent and
 signed jobs (C2, needs the owner's security review), signed entitlements in projects (C4).
+
+## 11. Step C2-0 as built: two-factor sign-in
+
+The owner made superadmin two-factor sign-in a release-blocking requirement before C2
+([C2-AGENT-SECURITY.md](C2-AGENT-SECURITY.md), decision 7). Code: `src/control/mfa.ts` and the
+session checks in `src/control/server.ts`; tests: `test/integration/control.test.ts`.
+
+| Setting                    | Meaning                                                                                 |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| `CONTROL_MFA_KEY`          | Required, at least 32 random characters. Seals authenticator seeds (AES-256-GCM).       |
+| `CONTROL_WEBAUTHN_RP_ID`   | Passkey relying party; default the host of `CONTROL_PUBLIC_URL`.                        |
+| `CONTROL_WEBAUTHN_ORIGINS` | Page origins allowed to use passkeys (comma-separated); default `CONTROL_PUBLIC_URL`'s. |
+
+| Route                                                            | What it does                                                              |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `GET /v1/me/mfa`                                                 | What is set up, recovery codes left, the session's level                  |
+| `POST /v1/me/mfa/totp`, `POST /v1/me/mfa/totp/confirm`           | Authenticator app (TOTP); the first factor also returns 10 recovery codes |
+| `POST /v1/me/mfa/passkeys/options`, `POST /v1/me/mfa/passkeys`   | Add a passkey (WebAuthn, user verification required)                      |
+| `DELETE /v1/me/mfa/totp`, `DELETE /v1/me/mfa/passkeys/{id}`      | Remove a factor (fresh proof; a superadmin cannot remove the last one)    |
+| `POST /v1/me/mfa/recovery-codes`                                 | New recovery codes (fresh proof); the old ones stop working               |
+| `POST /v1/sessions/mfa/passkey-options`, `POST /v1/sessions/mfa` | Prove the second factor: code, recovery code or passkey                   |
+| `DELETE /v1/me/sessions`                                         | End every session of the account                                          |
+| `DELETE /v1/admin/accounts/{id}/sessions`                        | Superadmin: end another account's sessions (fresh proof)                  |
+
+Behaviour:
+
+- After the password, a session of an account with a second factor is at level 1 and can only
+  read `/v1/me`, prove the factor, or sign out. Proving it raises the session to level 2.
+- **Superadmins:** no superadmin route answers without a factor set up (`mfa_enrollment_required`)
+  or from a level-1 session (`mfa_required`); customers still get 404. A test calls every
+  `/v1/admin` route in all three cases, so a new route cannot skip the check.
+- **Re-authentication:** changes made by superadmins (organisations, regions, ending sessions),
+  removing factors and new recovery codes need a proof from the last five minutes
+  (`reauthentication_required`); the same `POST /v1/sessions/mfa` refreshes it.
+- A TOTP code works once (a code at or before the last used time step is refused). A recovery
+  code works once, in any case or spacing. Passkeys are checked against the configured origins,
+  so a look-alike page cannot use them. Five failed tries per account in five minutes, then 429.
+- Seeds are sealed, recovery codes and session tokens are hashes, passkeys keep public keys only.
+- Every change and every failed try is in `control.audit`; adding or removing a factor, using a
+  recovery code and ending all sessions are also emailed to the account.
+- **Recovery:** someone who lost every factor and every code is reset on the server with
+  `mfa-reset <email>` (audited, ends all sessions). There is no API that removes another
+  person's factors or skips them.
