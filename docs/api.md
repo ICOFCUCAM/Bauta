@@ -417,6 +417,8 @@ Connect with `?apikey=<key>` and, for a signed-in user, `&access_token=<jwt>`.
 
 `event` is `INSERT`, `UPDATE`, `DELETE` or `*`, or pass `events: [...]` for several. Close code `4001` means the token is invalid or expired; reconnect with a fresh token.
 
+**Order and cost.** Each server delivers changes one at a time, in the order the database committed them, so an `UPDATE` never arrives before the `INSERT` it follows. Every server on the same database receives every change and delivers it to its own clients, so a client sees the same order whichever server it is connected to. Each change costs one RLS check per group of subscribers with the same claims (role, user and the rest of the token, apart from its times), not one per subscription; the row is read once for the group and each subscription's filter is applied to that read. `GET /admin/v1/realtime` reports `rlsChecks` and `changesQueued` (the longest wait seen on this server).
+
 **Quotas** (configurable, see [configuration.md](configuration.md#realtime)): connections per server, per IP and per signed-in user; channels and table subscriptions per connection. A refused connection gets `{"type":"error","code":"too_many_connections"}` and close code `4029`.
 
 **Slow clients:** when more than `REALTIME_MAX_BUFFER_BYTES` (4 MB) is waiting to be sent to one client, further messages to it are dropped; at twice that it is disconnected with close code `4008`. One slow consumer can't exhaust the server's memory; it reconnects and resubscribes.
