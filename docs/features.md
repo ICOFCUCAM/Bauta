@@ -460,6 +460,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 ### Rate limits and IP blocks
 
 - Per-IP limit: `SENTINEL_RATE_LIMIT_PER_MIN` (default 600). `/auth/*` endpoints get a tenth of it (minimum 10).
+- Limits by caller (off unless set): `RATE_LIMIT_PER_KEY` per publishable or anon key, `RATE_LIMIT_PER_USER` per signed-in user, and `RATE_LIMIT_GROUPS` per route group (for example `rest:600,storage:120`). They count across addresses and servers (the shared counters), answer `429` with `code: rate_limited`, `Retry-After` and the `RateLimit-*` headers of the limit closest to running out, and record an `identity_rate_limited` security event. Server credentials (secret and service keys, admin access tokens) are limited per address only.
 - Standard `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers on every response, and an accurate `Retry-After`.
 - Reputation: matches, permission errors and suspicious behaviour add points to an IP. Reaching 3× the block score within 10 minutes blocks the IP for `SENTINEL_BLOCK_SECONDS` (default 15 minutes).
 - Manual blocks and unblocks (`/sentinel/v1/blocks`). Blocks are stored in Postgres and reach every server within a second (`LISTEN`/`NOTIFY`), with a 30-second resync as a safety net.

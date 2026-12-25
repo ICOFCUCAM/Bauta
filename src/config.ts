@@ -4,6 +4,7 @@ import { isIP } from 'node:net';
 import { parseCron } from './functions/cron.js';
 import { cidrProblem } from './net/allowlist.js';
 import { adoptLegacyEnv } from './legacy-name.js';
+import { parseGroupLimits } from './sentinel/identity-limits.js';
 
 /** Built-in sign-in providers (names as in Supabase where it has them). */
 export const BUILTIN_PROVIDERS = [
@@ -366,6 +367,8 @@ export interface Config {
     blockScore: number;
     /** Requests per IP per minute before throttling. */
     rateLimitPerMin: number;
+    /** Limits by caller (M6.8): per API key, per signed-in user, per route group; 0 is off. */
+    identityLimits: import('./sentinel/identity-limits.js').IdentityLimits;
     /** Failed logins per account within 15 minutes before lockout (3x per IP). */
     bruteForceThreshold: number;
     /** Seconds an IP stays blocked after automatic blocking. */
@@ -1874,6 +1877,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       enabled: bool('SENTINEL_ENABLED', true),
       blockScore: int('SENTINEL_BLOCK_SCORE', 5, 1, 100),
       rateLimitPerMin: int('SENTINEL_RATE_LIMIT_PER_MIN', byProfile(600, { 'high-risk': 300 }), 1),
+      identityLimits: {
+        perKeyPerMin: int('RATE_LIMIT_PER_KEY', 0, 0, 100_000_000),
+        perUserPerMin: int('RATE_LIMIT_PER_USER', 0, 0, 100_000_000),
+        groups: (() => {
+          try {
+            return parseGroupLimits(source.RATE_LIMIT_GROUPS ?? '');
+          } catch (e) {
+            problems.push((e as Error).message);
+            return {};
+          }
+        })(),
+      },
       bruteForceThreshold: int(
         'SENTINEL_BRUTE_FORCE_THRESHOLD',
         byProfile(10, { enterprise: 5, 'high-risk': 5 }),

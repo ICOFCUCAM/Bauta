@@ -604,6 +604,7 @@
 <h3 id="rate-limits-and-ip-blocks">Rate limits and IP blocks</h3>
 <ul>
 <li>Per-IP limit: <code>SENTINEL_RATE_LIMIT_PER_MIN</code> (default 600). <code>/auth/*</code> endpoints get a tenth of it (minimum 10).</li>
+<li>Limits by caller (off unless set): <code>RATE_LIMIT_PER_KEY</code> per publishable or anon key, <code>RATE_LIMIT_PER_USER</code> per signed-in user, and <code>RATE_LIMIT_GROUPS</code> per route group (for example <code>rest:600,storage:120</code>). They count across addresses and servers (the shared counters), answer <code>429</code> with <code>code: rate_limited</code>, <code>Retry-After</code> and the <code>RateLimit-*</code> headers of the limit closest to running out, and record an <code>identity_rate_limited</code> security event. Server credentials (secret and service keys, admin access tokens) are limited per address only.</li>
 <li>Standard <code>RateLimit-Limit</code>, <code>RateLimit-Remaining</code> and <code>RateLimit-Reset</code> headers on every response, and an accurate <code>Retry-After</code>.</li>
 <li>Reputation: matches, permission errors and suspicious behaviour add points to an IP. Reaching 3× the block score within 10 minutes blocks the IP for <code>SENTINEL_BLOCK_SECONDS</code> (default 15 minutes).</li>
 <li>Manual blocks and unblocks (<code>/sentinel/v1/blocks</code>). Blocks are stored in Postgres and reach every server within a second (<code>LISTEN</code>/<code>NOTIFY</code>), with a 30-second resync as a safety net.</li>

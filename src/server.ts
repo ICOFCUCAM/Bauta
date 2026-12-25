@@ -77,6 +77,7 @@ import { sentinelRoutes } from './sentinel/routes.js';
 import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
 import { claimsFor, requireService, type Ctx } from './context.js';
+import { registerIdentityLimits } from './sentinel/identity-limits.js';
 import { AccessService, adminTokenOf, claimsForActor, isAdminToken, policyFor } from './admin/access.js';
 import { useStudioCookie } from './admin/studio-cookie.js';
 import { MemberService } from './admin/members.js';
@@ -811,6 +812,22 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
 
   sentinel.register(app);
+  // Limits by caller (M6.8): per API key, per user, per route group. Off unless configured.
+  registerIdentityLimits(app, {
+    limits: () => cfg.sentinel.identityLimits,
+    counters,
+    verify: (token) => jwt.verify(token).catch(() => null) as Promise<{ role?: string; sub?: string } | null>,
+    isAdminToken,
+    onLimited: (req, scope) =>
+      sentinel.record({
+        ip: req.ip,
+        kind: 'identity_rate_limited',
+        severity: 2,
+        method: req.method,
+        path: req.url,
+        detail: { scope },
+      }),
+  });
   // Restrictions from OPALAVA decisions (address blocks, rate limits, suspended exports): held in
   // memory on every server, nothing to check while there are none.
   const opalavaEnforcer = new Enforcer(db, counters, warn);

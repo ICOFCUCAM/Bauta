@@ -578,6 +578,9 @@
 <tr><td><code>SENTINEL_ENABLED</code></td><td><code>true</code></td><td>Can't be disabled in production</td></tr>
 <tr><td><code>SENTINEL_BLOCK_SCORE</code></td><td><code>5</code></td><td>Per-request score that rejects. IPs are blocked at 3× this within 10 min.</td></tr>
 <tr><td><code>SENTINEL_RATE_LIMIT_PER_MIN</code></td><td><code>600</code></td><td>Per IP. <code>/auth/*</code> endpoints get a tenth of this (minimum 10).</td></tr>
+<tr><td><code>RATE_LIMIT_PER_KEY</code></td><td><code>0</code> (off)</td><td>Requests a minute per publishable or anon key, from all addresses together. Secret and service keys and admin access tokens are not limited by key.</td></tr>
+<tr><td><code>RATE_LIMIT_PER_USER</code></td><td><code>0</code> (off)</td><td>Requests a minute per signed-in user (the verified token's <code>sub</code>), from all addresses together. A token that doesn't verify counts for nobody.</td></tr>
+<tr><td><code>RATE_LIMIT_GROUPS</code></td><td>(none)</td><td>Limits per route group and caller, for example <code>rest:600,storage:120</code>. Groups: <code>rest</code>, <code>graphql</code>, <code>storage</code>, <code>functions</code>, <code>realtime</code>, <code>auth</code>. The caller is the user, else the key, else the address.</td></tr>
 <tr><td><code>SENTINEL_BRUTE_FORCE_THRESHOLD</code></td><td><code>10</code></td><td>Failed logins per account per 15 min before lockout. Per IP the limit is 3×.</td></tr>
 <tr><td><code>SENTINEL_BLOCK_SECONDS</code></td><td><code>900</code></td><td>Duration of automatic blocks</td></tr>
 <tr><td><code>SENTINEL_ALLOWLIST</code></td><td>—</td><td>Comma-separated IPs that are never limited or blocked</td></tr>
