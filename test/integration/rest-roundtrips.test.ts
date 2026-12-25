@@ -104,3 +104,27 @@ test('Prefer: count=exact, planned and estimated', async () => {
     true,
   );
 });
+
+test('claims with quotes and backslashes reach SQL intact (quoted, not interpolated)', async () => {
+  const hostile = `O'Brien\\'); DROP TABLE public.events; -- \\x00 $$ "quoted"`;
+  const r = await s.app.inject({
+    method: 'POST',
+    url: '/auth/v1/signup',
+    remoteAddress: newIp(),
+    headers: { apikey: anon },
+    payload: { email: 'quote@example.com', password: 'correct horse battery staple', data: { name: hostile } },
+  });
+  assert.equal(r.statusCode, 200, r.body);
+  const token = r.json().access_token as string;
+  await s.ctx.db.query(`CREATE FUNCTION public.my_name() RETURNS text LANGUAGE sql STABLE AS
+    $f$ SELECT auth.jwt() -> 'user_metadata' ->> 'name' $f$; GRANT EXECUTE ON FUNCTION public.my_name() TO authenticated;`);
+  await s.ctx.schema.load();
+  const me = await s.app.inject({
+    url: '/rest/v1/rpc/my_name',
+    headers: { apikey: anon, authorization: `Bearer ${token}` },
+    remoteAddress: newIp(),
+  });
+  assert.equal(me.statusCode, 200, me.body);
+  assert.equal(me.json(), hostile);
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.events`)).rows[0].n, 50000);
+});
