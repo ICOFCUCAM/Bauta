@@ -485,6 +485,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/rest/v1/_reload') return 'data:write';
   if (route.startsWith('/rest/v1/rpc/')) return 'data:write';
   if (route.startsWith('/rest/v1/')) return rw('data:read', 'data:write');
+  // Semantic search reads rows with the caller's role, like a REST select.
+  if (route === '/search/v1/:name') return 'data:read';
 
   if (route.startsWith('/storage/v1/object/public/') || route.startsWith('/storage/v1/render/image/public/'))
     return 'open';
