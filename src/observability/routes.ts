@@ -123,16 +123,25 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     });
 
   // Workload index advisor (phase C1): measured index suggestions.
+  // A GET never builds an index (M6.2): it measures with hypopg's hypothetical indexes when the
+  // extension is installed, and otherwise suggests without measuring. Trial indexes, which lock
+  // writes to the table while they build, are only built for a POST.
+  const hypopg = async () =>
+    (await db.query(`SELECT 1 FROM pg_extension WHERE extname = 'hypopg'`).catch(() => ({ rowCount: 0 }))).rowCount ===
+    1;
   app.get('/admin/v1/advisors/indexes', async (req) => {
     await requireService(ctx, req);
-    return indexAdvisor(db);
+    return indexAdvisor(db, { measure: (await hypopg()) ? 'hypothetical' : 'none' });
   });
   app.post('/admin/v1/advisors/indexes', async (req) => {
     await requireService(ctx, req);
-    const q = (req.body as { query?: unknown } | undefined)?.query;
+    const b = (req.body ?? {}) as { query?: unknown; measure?: unknown };
+    const q = b.query;
+    if (q === undefined && b.measure === true)
+      return indexAdvisor(db, { measure: (await hypopg()) ? 'hypothetical' : 'trial' });
     if (typeof q !== 'string' || !q.trim() || q.length > 100_000)
-      throw new ApiError(400, 'query must be the SELECT statement to analyse');
-    return indexAdvisor(db, { query: q });
+      throw new ApiError(400, 'query must be the SELECT statement to analyse, or send measure: true for the workload');
+    return indexAdvisor(db, { query: q, measure: (await hypopg()) ? 'hypothetical' : 'trial' });
   });
   app.get('/admin/v1/observability/performance', async (req) => {
     await requireService(ctx, req);

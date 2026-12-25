@@ -259,11 +259,11 @@ A part Bauta cannot measure says **Not measured** (for example the free space of
 
 ## Index advisor
 
-Advisors → **Indexes**, or `GET /admin/v1/advisors/indexes` (the workload) and `POST /admin/v1/advisors/indexes {"query": "SELECT ..."}` (one query; needs `sql:read`).
+Advisors → **Indexes**, or `GET /admin/v1/advisors/indexes` (the workload), `POST /admin/v1/advisors/indexes {"measure": true}` (the workload, measured) and `POST /admin/v1/advisors/indexes {"query": "SELECT ..."}` (one query; needs `sql:read`).
 
 Bauta plans the 50 statements that take the most time in `pg_stat_statements` (statements with `$1` parameters are planned generically, which needs PostgreSQL 16). Where a plan reads a table of 1,000 rows or more by a full scan with a filter, it proposes an index on the filtered columns: equality columns first, then one range column. Tables whose leading column is already indexed are skipped.
 
-The gain is measured, not guessed: the index is built inside a transaction that is always rolled back, the planner is asked again, and the costs before and after are shown. Suggestions under a 10% gain are left out. The trial build locks writes to that table while it runs (it gives up after 2 seconds of waiting for a lock), so it is skipped on tables over 256 MB, which are proposed without a measured gain. Each suggestion comes with `CREATE INDEX CONCURRENTLY` to run by hand, and **Review and apply** for a plain `CREATE INDEX`. Only `SELECT` statements are analysed; nothing else is planned.
+The gain is measured, not guessed. When the `hypopg` extension is installed, each index is created as a hypothetical index, which the planner considers but nothing builds, and every request is measured that way (`"method": "hypothetical"`). Without it, a `GET` never builds anything: its suggestions say they are not measured, and **Measure with trial indexes** (a `POST`) measures them. A trial index is built inside a transaction that is always rolled back (`"method": "trial"`), the planner is asked again, and the costs before and after are shown. The response's `measure` says which was used. Suggestions under a 10% gain are left out. The trial build locks writes to that table while it runs (it gives up after 2 seconds of waiting for a lock), so it is skipped on tables over 256 MB, which are proposed without a measured gain. Each suggestion comes with `CREATE INDEX CONCURRENTLY` to run by hand, and **Review and apply** for a plain `CREATE INDEX`. Only `SELECT` statements are analysed; nothing else is planned.
 
 ## Behavioural baselines
 

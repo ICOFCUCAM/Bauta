@@ -4803,13 +4803,27 @@ export function openApiSpec(): Record<string, unknown> {
         ),
       },
       '/admin/v1/advisors/indexes': {
-        get: op('Advisors', 'Index suggestions for the slowest statements, measured on a rolled-back copy', SERVICE, {
-          responses: { 200: ok('Suggestions') },
-        }),
-        post: op('Advisors', 'Index suggestions for one query', SERVICE, {
-          requestBody: body({ type: 'object', required: ['query'], properties: { query: { type: 'string' } } }),
-          responses: { 200: ok('Suggestions'), ...errors(400) },
-        }),
+        get: op(
+          'Advisors',
+          'Index suggestions for the slowest statements; never builds an index (measured with hypopg when installed, otherwise not measured)',
+          SERVICE,
+          { responses: { 200: ok('Suggestions') } },
+        ),
+        post: op(
+          'Advisors',
+          'Index suggestions for one query, or for the workload with measure: true; without hypopg each index is tried in a rolled-back transaction',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: {
+                query: { type: 'string', description: 'The SELECT to analyse' },
+                measure: { type: 'boolean', description: 'With no query: measure the workload’s suggestions' },
+              },
+            }),
+            responses: { 200: ok('Suggestions'), ...errors(400) },
+          },
+        ),
       },
       '/sentinel/v1/baselines': {
         get: op('Sentinel', 'Behavioural baselines per credential and the anomalies found', SERVICE, {
