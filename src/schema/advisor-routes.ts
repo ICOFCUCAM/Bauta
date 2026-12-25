@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { SERVICE_KEY_ACTOR } from '../admin/access.js';
 import { ApiError } from '../rest/query.js';
 import type { Advisor } from './advisor.js';
 import { DB_UNREACHABLE } from './health-lints.js';
@@ -282,12 +283,16 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
         });
     }
     const rank = { critical: 0, high: 1, medium: 2, low: 3 };
-    const sorted = issues.sort(
-      (a, b) =>
-        Number(Boolean(a.resolved_at)) - Number(Boolean(b.resolved_at)) ||
-        rank[a.severity] - rank[b.severity] ||
-        String(a.title).localeCompare(String(b.title)),
-    );
+    // Sentinel's audit and incidents are for people with Sentinel access (owner, admin, security).
+    const seesSentinel = (req.adminActor ?? SERVICE_KEY_ACTOR).permissions.has('sentinel:read');
+    const sorted = issues
+      .filter((i) => seesSentinel || !i.source.startsWith('sentinel_'))
+      .sort(
+        (a, b) =>
+          Number(Boolean(a.resolved_at)) - Number(Boolean(b.resolved_at)) ||
+          rank[a.severity] - rank[b.severity] ||
+          String(a.title).localeCompare(String(b.title)),
+      );
     const want = String((req.query as { category?: string }).category ?? '');
     if (want && !TYPES.includes(want as AdvisorType))
       throw new ApiError(400, 'category must be security, performance or health');
@@ -325,6 +330,8 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
     if (sep < 1 || !ref) throw new ApiError(404, 'No such issue', 'not_found');
     type Event = { at: Date | string; event: string; detail?: string | null };
     const notFound = () => new ApiError(404, 'No such issue', 'not_found');
+    if (source.startsWith('sentinel_') && !(req.adminActor ?? SERVICE_KEY_ACTOR).permissions.has('sentinel:read'))
+      throw notFound();
 
     if (source === 'advisor') {
       const [f] = await q(`SELECT * FROM bauta.advisor_findings WHERE key = $1`, [ref]);

@@ -179,6 +179,12 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
+<h3 id="sentinel-and-opalava-for-security-staff-only">Sentinel and OPALAVA for security staff only</h3>
+<ul>
+<li>Sentinel and OPALAVA have their own permissions: <code>sentinel:read</code> / <code>sentinel:write</code> and <code>opalava:read</code> / <code>opalava:write</code>. Owners, admins and the <code>security</code> role have them; developers, read-only and billing members don't. Before, every role with <code>security:read</code> (including developers and read-only members) could view both.</li>
+<li>Studio hides Sentinel's pages, Security decisions and OPALAVA without them (Privileged access stays under Security for everyone who had it). The server leaves Sentinel's figures out of the Overview (<code>security: null</code>), the Sentinel and OPALAVA parts out of the topology map, and Sentinel's audit findings and incidents out of the Issues inbox.</li>
+<li><code>security:read</code> / <code>security:write</code> still cover security settings, signing keys, diagnostics and deployment gates. Access tokens and custom roles that should keep Sentinel or OPALAVA need the new permissions added.</li>
+</ul>
 <h3 id="sentinel-needs-a-licence-on-self-hosted-installations">Sentinel needs a licence on self-hosted installations</h3>
 <ul>
 <li>Sentinel (signature rules, behavioural detection, IP blocks, upload inspection and virus scanning, the posture audit and its workspace) runs on a self-hosted installation only while a licence is active, expiring or in its grace period. The check is on the server: the Sentinel API answers <code>403 sentinel_unlicensed</code> without one.</li>

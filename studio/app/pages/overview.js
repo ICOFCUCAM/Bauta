@@ -21,7 +21,7 @@ export async function overviewPage() {
     metrics ? api.get('/admin/v1/observability/kpis', { range: '24h' }).catch(() => null) : null,
     api.get('/admin/v1/deployments', { limit: 5 }).catch(() => null),
   ]);
-  const f = o.security.findings;
+  const f = o.security?.findings ?? {};
   const postureTone = f.critical || f.high ? 'bad' : f.medium ? 'warn' : 'good';
   const postureText = f.critical
     ? `${f.critical} critical`
@@ -81,20 +81,22 @@ export async function overviewPage() {
       h(
         'section',
         { class: 'grid-2' },
-        h(
-          'div',
-          { class: 'card' },
-          h('h2', null, 'Security'),
+        // Sentinel's figures only for people with Sentinel access; the server leaves them out otherwise.
+        o.security &&
           h(
             'div',
-            { class: 'stats compact' },
-            stat('Posture', postureText, postureTone),
-            stat('Security events (24h)', o.security.events_24h, o.security.serious_events_24h ? 'warn' : ''),
-            stat('Blocked IPs', o.security.active_blocks, o.security.active_blocks ? 'warn' : ''),
+            { class: 'card' },
+            h('h2', null, 'Security'),
+            h(
+              'div',
+              { class: 'stats compact' },
+              stat('Posture', postureText, postureTone),
+              stat('Security events (24h)', o.security.events_24h, o.security.serious_events_24h ? 'warn' : ''),
+              stat('Blocked IPs', o.security.active_blocks, o.security.active_blocks ? 'warn' : ''),
+            ),
+            h('p', { class: 'muted' }, `Last audit: ${when(o.security.last_audit)}`),
+            h('a', { class: 'button secondary', href: '#/security' }, 'Open security center'),
           ),
-          h('p', { class: 'muted' }, `Last audit: ${when(o.security.last_audit)}`),
-          h('a', { class: 'button secondary', href: '#/security' }, 'Open security center'),
-        ),
         h(
           'div',
           { class: 'card' },

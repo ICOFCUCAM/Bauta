@@ -573,7 +573,7 @@ Owners and admins only (the service key, an owner or admin member, or a token be
 
 ## OPALAVA connector (`/admin/v1/opalava`)
 
-`security:read` to look, `security:write` to apply and dismiss; connecting, confirming, disconnecting, rotating the key and choosing automatic classes are for owners. See [OPALAVA connector](security.md#opalava-connector).
+`opalava:read` to look, `opalava:write` to apply and dismiss; connecting, confirming, disconnecting, rotating the key and choosing automatic classes are for owners. See [OPALAVA connector](security.md#opalava-connector).
 
 | Method & path                                                   | Description                                                                                                                                 |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |

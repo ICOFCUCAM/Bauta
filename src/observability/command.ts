@@ -77,7 +77,13 @@ async function safely<T>(f: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-export async function topology(db: Database, cfg: Config, probes: TopologyProbes) {
+export async function topology(
+  db: Database,
+  cfg: Config,
+  probes: TopologyProbes,
+  /** Which security consoles the caller may see (owners, admins and the security role). */
+  sees: { sentinel: boolean; opalava: boolean } = { sentinel: true, opalava: true },
+) {
   const nodes: TopologyNode[] = [];
   const edges: TopologyEdge[] = [];
   const add = (n: TopologyNode) => nodes.push(n);
@@ -396,34 +402,37 @@ export async function topology(db: Database, cfg: Config, probes: TopologyProbes
           .rows[0].n,
     )) ?? null;
   const sentinelOff = probes.sentinelActive ? !probes.sentinelActive() : false;
-  add({
-    id: 'sentinel',
-    label: 'Sentinel',
-    layer: 'security',
-    status: sentinelOff ? 'off' : crit ? 'fail' : high ? 'warn' : 'ok',
-    detail: sentinelOff
-      ? 'Off: needs a licence'
-      : crit
-        ? `${crit} critical findings`
-        : high
-          ? `${high} high findings`
-          : 'No critical or high findings',
-    metrics: [
-      { label: 'Findings', value: f.length },
-      { label: 'Blocked IPs', value: blocks },
-    ],
-    link: sentinelOff ? '#/licence' : '#/security',
-  });
-  const o = (await safely(() => probes.opalava())) ?? null;
-  add({
-    id: 'opalava',
-    label: 'OPALAVA',
-    layer: 'security',
-    status: o === null ? 'unknown' : !o.connected ? 'off' : o.status === 'active' ? 'ok' : 'warn',
-    detail: o === null ? 'Status unavailable' : !o.connected ? 'Not connected' : `Connected · ${o.status ?? 'unknown'}`,
-    metrics: [],
-    link: '#/opalava',
-  });
+  if (sees.sentinel)
+    add({
+      id: 'sentinel',
+      label: 'Sentinel',
+      layer: 'security',
+      status: sentinelOff ? 'off' : crit ? 'fail' : high ? 'warn' : 'ok',
+      detail: sentinelOff
+        ? 'Off: needs a licence'
+        : crit
+          ? `${crit} critical findings`
+          : high
+            ? `${high} high findings`
+            : 'No critical or high findings',
+      metrics: [
+        { label: 'Findings', value: f.length },
+        { label: 'Blocked IPs', value: blocks },
+      ],
+      link: sentinelOff ? '#/licence' : '#/security',
+    });
+  const o = sees.opalava ? ((await safely(() => probes.opalava())) ?? null) : null;
+  if (sees.opalava)
+    add({
+      id: 'opalava',
+      label: 'OPALAVA',
+      layer: 'security',
+      status: o === null ? 'unknown' : !o.connected ? 'off' : o.status === 'active' ? 'ok' : 'warn',
+      detail:
+        o === null ? 'Status unavailable' : !o.connected ? 'Not connected' : `Connected · ${o.status ?? 'unknown'}`,
+      metrics: [],
+      link: '#/opalava',
+    });
 
   // ---------------------------------------------------------------- servers
   const servers =

@@ -4,7 +4,7 @@ import { ApiError } from '../rest/query.js';
 import type { OpalavaConnector } from './connector.js';
 
 /**
- * The OPALAVA connector's admin API (security:read to look, security:write to act). Connecting,
+ * The OPALAVA connector's admin API (opalava:read to look, opalava:write to act). Connecting,
  * confirming fingerprints, disconnecting, rotating Bauta's key and choosing what applies
  * automatically are for owners (the service key, or a member with the owner role).
  */

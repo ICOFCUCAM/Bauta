@@ -384,3 +384,63 @@ test('function variables follow the functions permissions (M6.12)', async () => 
   assert.equal((await call('GET', '/admin/v1/function-variables', (await token(['data:read'])).token)).statusCode, 403);
   assert.equal((await call('DELETE', '/admin/v1/function-variables/ACCESS_VAR', writer.token)).statusCode, 204);
 });
+
+test('Sentinel and OPALAVA are for owners, admins and the security role only', async () => {
+  const { ROLES } = await import('../../src/admin/access.js');
+  for (const role of ['developer', 'read_only', 'billing'] as const)
+    for (const p of ['sentinel:read', 'sentinel:write', 'opalava:read', 'opalava:write'] as const)
+      assert.ok(!(ROLES[role] as readonly string[]).includes(p), `${role} must not have ${p}`);
+  for (const role of ['owner', 'admin', 'security'] as const)
+    for (const p of ['sentinel:read', 'sentinel:write', 'opalava:read', 'opalava:write'] as const)
+      assert.ok((ROLES[role] as readonly string[]).includes(p), `${role} has ${p}`);
+  // The general security permission no longer opens Sentinel or OPALAVA.
+  const general = await token(['project:read', 'security:read', 'security:write']);
+  for (const [m, url] of [
+    ['GET', '/sentinel/v1/report'],
+    ['GET', '/sentinel/v1/events'],
+    ['POST', '/sentinel/v1/test'],
+    ['GET', '/admin/v1/opalava'],
+    ['GET', '/admin/v1/opalava/decisions'],
+  ]) {
+    const r = await call(m, url, general.token, m === 'POST' ? { path: '/x' } : undefined);
+    assert.equal(r.statusCode, 403, `${m} ${url}: ${r.body}`);
+    assert.match(JSON.parse(r.body).message, /sentinel:|opalava:/);
+  }
+  assert.equal(
+    (await call('GET', '/admin/v1/gates', general.token)).statusCode,
+    200,
+    'other security pages still work',
+  );
+  // The Issues inbox leaves Sentinel's audit and incidents out for them, and keeps them for Sentinel staff.
+  await s.ctx.db.query(
+    `INSERT INTO sentinel.incidents (title, severity, status, summary) VALUES ('Credential stuffing', 2, 'open', 'x')`,
+  );
+  const ids = async (key: string) => {
+    const r = await call('GET', '/admin/v1/issues', key);
+    assert.equal(r.statusCode, 200, r.body);
+    return (JSON.parse(r.body).open as { id: string; source: string }[]).map((i) => i.source);
+  };
+  assert.ok(!(await ids(general.token)).some((x) => x.startsWith('sentinel_')));
+  const staff = await token({ role: 'security' });
+  assert.ok((await ids(staff.token)).includes('sentinel_incident'));
+  const [{ id }] = (await s.ctx.db.query(`SELECT id FROM sentinel.incidents ORDER BY id DESC LIMIT 1`)).rows;
+  assert.equal((await call('GET', `/admin/v1/issues/sentinel_incident:${id}`, general.token)).statusCode, 404);
+  assert.equal((await call('GET', `/admin/v1/issues/sentinel_incident:${id}`, staff.token)).statusCode, 200);
+  for (const [m, url] of [
+    ['GET', '/sentinel/v1/report'],
+    ['GET', '/admin/v1/opalava'],
+  ])
+    assert.equal((await call(m, url, staff.token)).statusCode, 200, `${m} ${url}`);
+  // The Overview and the topology map leave Sentinel and OPALAVA out for a developer, not for staff.
+  const dev = await token({ role: 'developer' });
+  const overview = async (key: string) => JSON.parse((await call('GET', '/admin/v1/overview', key)).body);
+  const nodes = async (key: string) => {
+    const r = await call('GET', '/admin/v1/topology', key);
+    assert.equal(r.statusCode, 200, r.body);
+    return (JSON.parse(r.body).nodes as { id: string }[]).map((n) => n.id);
+  };
+  assert.equal((await overview(dev.token)).security, null);
+  assert.notEqual((await overview(staff.token)).security, null);
+  assert.ok(!(await nodes(dev.token)).some((n) => n === 'sentinel' || n === 'opalava'));
+  assert.ok((await nodes(staff.token)).includes('sentinel'));
+});

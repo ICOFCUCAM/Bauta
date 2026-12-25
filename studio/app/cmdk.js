@@ -79,7 +79,7 @@ async function entries() {
   ];
   for (const [label, hash, perm] of NEW)
     if (canSee(perm)) out.push({ group: 'Actions', label, icon: 'plus', run: go(hash) });
-  if (canSee('security:read'))
+  if (canSee('sentinel:read'))
     out.push({
       group: 'Actions',
       label: 'Review security events',
@@ -96,7 +96,7 @@ async function entries() {
     ['Suggest indexes for slow queries', '#/advisors/~indexes', 'index', 'metrics:read', 'Index advisor'],
     ['Forecast capacity', '#/capacity', 'gauge', 'metrics:read', 'Days left before limits'],
     ['See how the installation fits together', '#/topology', 'topology', 'metrics:read', 'Topology'],
-    ['Unusual activity by credential', '#/baselines', 'gauge', 'security:read', 'Behavioural baselines'],
+    ['Unusual activity by credential', '#/baselines', 'gauge', 'sentinel:read', 'Behavioural baselines'],
     ['Ask for approval or break glass', '#/privileged', 'key', 'project:read', 'Privileged access'],
     ['Manage custom roles', '#/access', 'lock', 'access:manage', 'Access'],
     ['Run a workflow', '#/workflows', 'refresh', 'functions:read', 'Workflows'],

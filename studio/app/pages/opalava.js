@@ -58,7 +58,7 @@ const fingerprint = (display, confirmed) =>
 
 export async function opalavaPage() {
   const s = await api.get('/admin/v1/opalava');
-  const write = canSee('security:write');
+  const write = canSee('opalava:write');
   const act = /** @param {() => Promise<unknown>} fn @param {string} done */ (fn, done) => async () => {
     try {
       await fn();
@@ -379,7 +379,7 @@ export async function decisionsPage(params) {
 /** @param {string} id */
 async function decisionPage(id) {
   const d = await api.get(`/admin/v1/opalava/decisions/${encodeURIComponent(id)}`);
-  const write = canSee('security:write');
+  const write = canSee('opalava:write');
   const run = /** @param {'apply' | 'dismiss'} what */ (what) => async () => {
     if (
       what === 'apply' &&

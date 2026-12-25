@@ -1202,7 +1202,8 @@ function moduleFacts(id) {
           : fact('No failed deliveries'),
       ];
     case 'security': {
-      const f = o.security?.findings ?? {};
+      if (!o.security) return [];
+      const f = o.security.findings ?? {};
       const urgent = (f.critical ?? 0) + (f.high ?? 0);
       return [
         urgent

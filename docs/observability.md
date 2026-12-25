@@ -267,7 +267,7 @@ The gain is measured, not guessed. When the `hypopg` extension is installed, eac
 
 ## Behavioural baselines
 
-Studio → **Baselines**, or `GET /sentinel/v1/baselines` (`security:read`).
+Studio → **Baselines**, or `GET /sentinel/v1/baselines` (`sentinel:read`).
 
 Bauta counts requests and failed requests per credential every minute: each admin token, member, API key and the service key, and end users by role (`credential_stats`). From the last 7 days in 15-minute windows (quiet windows count as zero), it learns each route's and each credential's usual volume, its spread and its usual error share, and compares the last 15 minutes with them:
 

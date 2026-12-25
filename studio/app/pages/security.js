@@ -254,7 +254,7 @@ export async function securityPage() {
                     { class: 'row-actions' },
                     e.false_positive
                       ? h('span', { class: 'badge' }, 'false positive')
-                      : e.rule_id && api.can('security:write')
+                      : e.rule_id && api.can('sentinel:write')
                         ? h('button', { class: 'ghost small', onclick: () => falsePositive(e) }, 'Not an attack')
                         : null,
                   ),
@@ -417,7 +417,7 @@ function configCard(c) {
  * @param {any} r
  */
 function retentionCard(r) {
-  const canWrite = api.can('security:write');
+  const canWrite = api.can('sentinel:write');
   const run = async () => {
     if (
       !(await confirmDialog(

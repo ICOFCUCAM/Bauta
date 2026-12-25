@@ -101,7 +101,7 @@ async function rulesPage() {
     api.get('/sentinel/v1/exceptions'),
     api.get('/sentinel/v1/coverage'),
   ]);
-  const canWrite = api.can('security:write');
+  const canWrite = api.can('sentinel:write');
   /** @param {string} id @param {string} mode */
   const setMode = async (id, mode) => {
     if (
@@ -440,7 +440,7 @@ async function simulate(body, id, proposed) {
         'footer',
         null,
         h('button', { type: 'button', class: 'secondary', onclick: () => close() }, 'Close'),
-        proposed && api.can('security:write')
+        proposed && api.can('sentinel:write')
           ? h(
               'button',
               {
@@ -496,7 +496,7 @@ async function incidentsPage() {
     null,
     pageHeader(
       'Security',
-      api.can('security:write') ? h('button', { onclick: open }, icon('plus'), 'Open incident') : null,
+      api.can('sentinel:write') ? h('button', { onclick: open }, icon('plus'), 'Open incident') : null,
       'Investigate attacks: evidence, notes, containment and closure',
     ),
     securityTabs('incidents'),
@@ -550,7 +550,7 @@ async function incidentsPage() {
 /** @param {string} id */
 async function incidentPage(id) {
   const inc = await api.get(`/sentinel/v1/incidents/${id}`);
-  const canWrite = api.can('security:write');
+  const canWrite = api.can('sentinel:write');
   const setStatus = async (/** @type {string} */ status) => {
     try {
       await api.patch(`/sentinel/v1/incidents/${id}`, { status });
@@ -778,7 +778,7 @@ async function historyPage() {
     null,
     pageHeader(
       'Security',
-      api.can('security:write') ? h('button', { onclick: run }, icon('refresh'), 'Run audit') : null,
+      api.can('sentinel:write') ? h('button', { onclick: run }, icon('refresh'), 'Run audit') : null,
       `The posture audit runs every ${Math.round(hist.interval_seconds / 60)} minutes; each run is kept`,
     ),
     securityTabs('history'),

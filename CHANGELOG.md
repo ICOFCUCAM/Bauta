@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Sentinel and OPALAVA for security staff only
+
+- Sentinel and OPALAVA have their own permissions: `sentinel:read` / `sentinel:write` and `opalava:read` / `opalava:write`. Owners, admins and the `security` role have them; developers, read-only and billing members don't. Before, every role with `security:read` (including developers and read-only members) could view both.
+- Studio hides Sentinel's pages, Security decisions and OPALAVA without them (Privileged access stays under Security for everyone who had it). The server leaves Sentinel's figures out of the Overview (`security: null`), the Sentinel and OPALAVA parts out of the topology map, and Sentinel's audit findings and incidents out of the Issues inbox.
+- `security:read` / `security:write` still cover security settings, signing keys, diagnostics and deployment gates. Access tokens and custom roles that should keep Sentinel or OPALAVA need the new permissions added.
+
 ### Sentinel needs a licence on self-hosted installations
 
 - Sentinel (signature rules, behavioural detection, IP blocks, upload inspection and virus scanning, the posture audit and its workspace) runs on a self-hosted installation only while a licence is active, expiring or in its grace period. The check is on the server: the Sentinel API answers `403 sentinel_unlicensed` without one.
