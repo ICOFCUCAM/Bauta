@@ -455,6 +455,10 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Custom roles: everyone may see them; owners and admins make them.
   if (route.startsWith('/admin/v1/roles')) return read ? 'project:read' : 'access:manage';
   if (route.startsWith('/admin/v1/members')) return 'access:manage';
+  // SCIM (M6.15): provisioning endpoints check their own bearer tokens; making those tokens and
+  // mapping groups to roles is access control.
+  if (route.startsWith('/scim/v2/') || route.startsWith('/admin/scim/v2/')) return 'open';
+  if (route.startsWith('/admin/v1/scim/')) return 'access:manage';
   if (route.startsWith('/admin/v1/backups')) {
     if (read) return 'backups:read';
     if (route.endsWith('/restore') || route.endsWith('/pitr/recover')) return 'backups:restore';

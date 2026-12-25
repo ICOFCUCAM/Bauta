@@ -3224,3 +3224,26 @@ test('functions: plain variables are added, shown in clear, edited and deleted (
     .click();
   await page.getByText('No variables.').waitFor();
 });
+
+test('access: SCIM provisioning token and group → role mappings', async () => {
+  await go('access');
+  const section = page.locator('[data-section=scim]');
+  await section.getByRole('button', { name: 'New SCIM token' }).click();
+  await fillDialog({ Name: 'Okta e2e', Provisions: 'members' }, 'Create token');
+  const token = (await page.locator('dialog[open] [data-scim-token]').innerText()).trim();
+  assert.match(token, /^bauta_scim_/);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await section.locator('[data-scim-tokens] td', { hasText: 'Okta e2e' }).waitFor();
+  // The token works against the members base.
+  const res = await fetch(`${base}/admin/scim/v2/Users`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(res.status, 200);
+  await section.getByRole('button', { name: 'Edit mappings' }).click();
+  await page.locator('dialog[open] textarea').fill('Engineers, developer, 10\n*, read_only');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Save mappings' }).click();
+  await section.locator('[data-scim-mappings] td', { hasText: 'Engineers' }).waitFor();
+  await section.locator('[data-scim-mappings] td', { hasText: 'Everyone else (*)' }).waitFor();
+  await shot('access-scim');
+  await section.getByRole('button', { name: 'Revoke Okta e2e' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Revoke' }).click();
+  await section.getByText('No SCIM tokens yet.').waitFor();
+});

@@ -4,6 +4,7 @@ import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, w
 import { refresh, reportError } from '../main.js';
 import { oauthAppsSection } from './oauth-apps.js';
 import { tokensSection } from './tokens.js';
+import { scimSection } from './scim.js';
 
 /** @param {string} text */
 const copy = (text) => void copyText(text);
@@ -13,12 +14,13 @@ const copy = (text) => void copyText(text);
  */
 export async function accessPage() {
   const manage = api.can('access:manage');
-  const [{ roles, permissions }, tokens, members, apps, custom] = await Promise.all([
+  const [{ roles, permissions }, tokens, members, apps, custom, scim] = await Promise.all([
     api.get('/admin/v1/tokens'),
     tokensSection({ title: manage ? 'Access tokens' : 'Your access tokens' }),
     manage ? api.get('/admin/v1/members') : Promise.resolve(null),
     manage ? oauthAppsSection() : Promise.resolve(null),
     api.get('/admin/v1/roles'),
+    manage ? scimSection() : Promise.resolve(null),
   ]);
 
   const invite = async () => {
@@ -260,6 +262,7 @@ export async function accessPage() {
     ),
     members ? membersSection(members, roles) : null,
     rolesSection(custom, permissions, manage),
+    scim,
     tokens,
     apps,
   );

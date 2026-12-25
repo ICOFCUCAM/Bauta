@@ -148,6 +148,7 @@
             <ol>
               <li><a href="#team-members">Team members</a></li>
               <li><a href="#access-tokens">Access tokens</a></li>
+              <li><a href="#provisioning-scim">Provisioning (SCIM)</a></li>
               <li><a href="#privileged-access">Privileged access</a></li>
               <li><a href="#organisation">Organisation</a></li>
               <li><a href="#create-a-token">Create a token</a></li>
@@ -233,6 +234,23 @@
 <li><strong>Named:</strong> the audit log records <code>token:&lt;name&gt; (stp_pat_abcd…)</code>.</li>
 </ul>
 <p>Keep the service key for emergencies and server-side code that truly needs everything.</p>
+<h2 id="provisioning-scim">Provisioning (SCIM)</h2>
+<p>An identity provider (Okta, Entra ID, OneLogin, JumpCloud…) can keep Bauta's people in step with its directory over SCIM 2.0 (RFC 7643 and 7644). There are two bases, each with its own tokens:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Base</th><th>Provisions</th><th>Groups become</th></tr></thead>
+<tbody>
+<tr><td><code>/scim/v2</code></td><td>The project's users (<code>auth.users</code>)</td><td><code>app_metadata.groups</code>: in every access token, so RLS policies can use them</td></tr>
+<tr><td><code>/admin/scim/v2</code></td><td>Studio members</td><td>A role, through the mappings an owner sets in Studio</td></tr>
+</tbody>
+</table></div>
+<p>In Studio, <strong>Members and roles → Provisioning (SCIM) → New SCIM token</strong>. Give the provider the base URL and the token (<code>bauta_scim_…</code>, shown once, kept only as a hash). A token works on its own base only, and revoking it stops provisioning at once.</p>
+<ul>
+<li><strong>Users and Groups:</strong> list (with <code>filter=userName eq &quot;…&quot;</code>, <code>externalId eq &quot;…&quot;</code> or, for groups, <code>displayName eq &quot;…&quot;</code>, and <code>startIndex</code>/<code>count</code> paging), get, create, replace (PUT), change (PATCH, including the filtered <code>members[value eq &quot;…&quot;]</code> path) and delete. <code>ServiceProviderConfig</code>, <code>ResourceTypes</code> and <code>Schemas</code> describe what is supported. Bulk operations, sorting, ETags and password changes are not.</li>
+<li><strong>Deactivating</strong> (<code>active: false</code>) a user bans them for good and ends their sessions everywhere; activating lifts only that ban, never one an administrator set for a while. A member is disabled and their Studio sessions end.</li>
+<li><strong>Members</strong> the provider creates are invited until their first single sign-on (see <a href="/docs/studio">Team access</a>), then active. Their role comes from <strong>Member roles from groups</strong>: one line per group, <code>group, role, precedence</code>. The lowest precedence among a member's groups wins; <code>*</code> is the role of a member in no mapped group (read only when unset). A change of role ends the member's sessions. The provider never chooses a role directly.</li>
+<li><strong>Owners</strong> are never set, changed, disabled or removed by SCIM: a group can't map to owner, and changing an owner over SCIM is refused (403). Owners are chosen in Studio.</li>
+<li>Every change is in the audit log (<code>scim.users.*</code>, <code>scim.members.*</code>, <code>scim.token.*</code>, <code>scim.role_mappings.update</code>).</li>
+</ul>
 <h2 id="privileged-access">Privileged access</h2>
 <p>Studio → <strong>Privileged access</strong> (<code>#/privileged</code>). Three controls for the operations that are hard to undo; every step is in the tamper-evident audit log (<code>privileged.*</code> actions).</p>
 <h3 id="protected-operations-two-person-rule">Protected operations (two-person rule)</h3>

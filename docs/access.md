@@ -82,6 +82,23 @@ The service key can do anything, never expires, and the audit log can only call 
 
 Keep the service key for emergencies and server-side code that truly needs everything.
 
+## Provisioning (SCIM)
+
+An identity provider (Okta, Entra ID, OneLogin, JumpCloud…) can keep Bauta's people in step with its directory over SCIM 2.0 (RFC 7643 and 7644). There are two bases, each with its own tokens:
+
+| Base             | Provisions                         | Groups become                                                              |
+| ---------------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| `/scim/v2`       | The project's users (`auth.users`) | `app_metadata.groups`: in every access token, so RLS policies can use them |
+| `/admin/scim/v2` | Studio members                     | A role, through the mappings an owner sets in Studio                       |
+
+In Studio, **Members and roles → Provisioning (SCIM) → New SCIM token**. Give the provider the base URL and the token (`bauta_scim_…`, shown once, kept only as a hash). A token works on its own base only, and revoking it stops provisioning at once.
+
+- **Users and Groups:** list (with `filter=userName eq "…"`, `externalId eq "…"` or, for groups, `displayName eq "…"`, and `startIndex`/`count` paging), get, create, replace (PUT), change (PATCH, including the filtered `members[value eq "…"]` path) and delete. `ServiceProviderConfig`, `ResourceTypes` and `Schemas` describe what is supported. Bulk operations, sorting, ETags and password changes are not.
+- **Deactivating** (`active: false`) a user bans them for good and ends their sessions everywhere; activating lifts only that ban, never one an administrator set for a while. A member is disabled and their Studio sessions end.
+- **Members** the provider creates are invited until their first single sign-on (see [Team access](studio.md)), then active. Their role comes from **Member roles from groups**: one line per group, `group, role, precedence`. The lowest precedence among a member's groups wins; `*` is the role of a member in no mapped group (read only when unset). A change of role ends the member's sessions. The provider never chooses a role directly.
+- **Owners** are never set, changed, disabled or removed by SCIM: a group can't map to owner, and changing an owner over SCIM is refused (403). Owners are chosen in Studio.
+- Every change is in the audit log (`scim.users.*`, `scim.members.*`, `scim.token.*`, `scim.role_mappings.update`).
+
 ## Privileged access
 
 Studio → **Privileged access** (`#/privileged`). Three controls for the operations that are hard to undo; every step is in the tamper-evident audit log (`privileged.*` actions).

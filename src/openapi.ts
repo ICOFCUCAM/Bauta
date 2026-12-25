@@ -3694,6 +3694,51 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 204: ok('Ended'), ...errors(404) },
         }),
       },
+      '/admin/v1/scim/tokens': {
+        get: op('Access', 'SCIM tokens (access:manage); never their values', SERVICE, {
+          responses: { 200: ok('Tokens'), ...errors(403) },
+        }),
+        post: op('Access', 'Make a SCIM token for /scim/v2 (users) or /admin/scim/v2 (members); shown once', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'target'],
+            properties: { name: { type: 'string' }, target: { type: 'string', enum: ['users', 'members'] } },
+          }),
+          responses: { 201: ok('Token'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/scim/tokens/{id}': {
+        delete: op('Access', 'Revoke a SCIM token', SERVICE, {
+          parameters: [path('id', 'Token id')],
+          responses: { 204: { description: 'Revoked' }, ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/scim/role-mappings': {
+        get: op('Access', 'Group → role mappings for SCIM-provisioned members, and the groups seen', SERVICE, {
+          responses: { 200: ok('Mappings'), ...errors(403) },
+        }),
+        put: op('Access', 'Replace the group → role mappings (never owner); members’ roles follow at once', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['mappings'],
+            properties: {
+              mappings: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['group_name', 'role'],
+                  properties: {
+                    group_name: { type: 'string', description: '"*" for members in no mapped group' },
+                    role: { type: 'string' },
+                    precedence: { type: 'integer', description: 'Lowest wins (default 100)' },
+                  },
+                },
+              },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
       '/admin/v1/members': {
         get: op('Access', 'Team members (access:manage)', SERVICE, {
           responses: { 200: ok('Members'), ...errors(403) },

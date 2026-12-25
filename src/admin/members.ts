@@ -678,6 +678,12 @@ export class MemberService {
     return r.rowCount ?? 0;
   }
 
+  /** After a change from outside Studio (SCIM): end the member's sessions, forget cached access. */
+  async externalChange(memberId: string) {
+    await this.revokeSessions(memberId);
+    this.access.forgetAll();
+  }
+
   async endSession(sessionId: string, token: string) {
     await this.db.query(`UPDATE bauta.admin_sessions SET revoked_at = now() WHERE id = $1`, [sessionId]);
     this.access.forget(hashToken(token));

@@ -131,6 +131,7 @@ import {
 import { memberRoutes } from './admin/member-routes.js';
 import { secretScanningRoutes } from './admin/secret-scanning.js';
 import { memberSsoRoutes } from './admin/member-sso.js';
+import { scimRoutes } from './admin/scim.js';
 import { cliLoginRoutes } from './admin/cli-login.js';
 import { mcpOAuthRoutes } from './mcp/oauth.js';
 import { LicenceService } from './licensing/service.js';
@@ -1111,6 +1112,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   authChainTimer.unref();
   secretScanningRoutes(app, ctx);
   memberSsoRoutes(app, ctx, members);
+  scimRoutes(app, ctx, members);
   cliLoginRoutes(app, ctx);
   mcpOAuthRoutes(app, ctx);
   const functions = new FunctionRuntime(ctx, {
