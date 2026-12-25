@@ -89,17 +89,22 @@ export class Auditor {
     return { id: Number(rows[0].id), at: rows[0].at, score, findings };
   }
 
+  /** The licence: the posture audit is part of Sentinel. Unset: licensed. */
+  licensed?: () => boolean;
+
   start() {
     const run = () =>
-      (this.runsHere() ? this.runAndRecord() : this.audit().then((findings) => ({ findings })))
-        .then(({ findings: f }) => {
-          const serious = f.filter((x) => x.level === 'critical' || x.level === 'high');
-          if (serious.length)
-            this.log(
-              `sentinel audit: ${serious.length} critical/high finding(s): ${serious.map((x) => x.id).join(', ')}`,
-            );
-        })
-        .catch((e) => this.log(`sentinel audit failed: ${e.message}`));
+      this.licensed && !this.licensed()
+        ? Promise.resolve()
+        : (this.runsHere() ? this.runAndRecord() : this.audit().then((findings) => ({ findings })))
+            .then(({ findings: f }) => {
+              const serious = f.filter((x) => x.level === 'critical' || x.level === 'high');
+              if (serious.length)
+                this.log(
+                  `sentinel audit: ${serious.length} critical/high finding(s): ${serious.map((x) => x.id).join(', ')}`,
+                );
+            })
+            .catch((e) => this.log(`sentinel audit failed: ${e.message}`));
     void run();
     this.timer = setInterval(run, this.cfg.sentinel.auditIntervalSec * 1000);
     this.timer.unref();

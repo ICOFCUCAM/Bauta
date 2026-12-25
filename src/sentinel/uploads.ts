@@ -293,6 +293,7 @@ export class UploadInspector {
    * signature), or an error when the scan still can't run; never throws.
    */
   async rescan(body: AsyncIterable<Buffer | string>, size: number): Promise<ScanResult> {
+    if (this.licensed && !this.licensed()) return { clean: false, error: 'Sentinel needs a licence' };
     if (!this.cfg.clamav) return { clean: false, error: 'no virus scanner is configured (SENTINEL_CLAMAV)' };
     if (size > this.cfg.clamavMaxBytes)
       return { clean: false, error: `file is larger than the ${this.cfg.clamavMaxBytes}-byte virus-scan limit` };
@@ -309,7 +310,11 @@ export class UploadInspector {
     }
   }
 
+  /** The licence: upload inspection and virus scanning are part of Sentinel. Unset: licensed. */
+  licensed?: () => boolean;
+
   begin(ctx: UploadContext, size?: number): UploadScan | null {
+    if (this.licensed && !this.licensed()) return null;
     const checks = this.cfg.checks !== 'off';
     let av: ClamScan | null = null;
     let avSkipped: string | null = null;

@@ -23,6 +23,8 @@ export interface Ctx {
   jwt: Jwt;
   schema: SchemaCache;
   sentinel: Sentinel;
+  /** Whether Sentinel may run here (src/licensing/sentinel.ts). */
+  sentinelLicence?: import('./licensing/sentinel.js').SentinelLicence;
   auditor: Auditor;
   metrics: Metrics;
   /** The unified log, request statistics and traces (design 07). */

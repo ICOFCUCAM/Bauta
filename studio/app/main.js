@@ -1,6 +1,6 @@
 // @ts-check
 import { api, ApiError } from './api.js';
-import { append, bytes, formDialog, h, icon, replace, toast, when } from './dom.js';
+import { append, bytes, formDialog, h, icon, pageHeader, replace, toast, when } from './dom.js';
 import { openPalette, installPalette } from './cmdk.js';
 import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
 import {
@@ -1450,6 +1450,12 @@ async function route() {
       loginScreen('Your session ended or the token was revoked. Sign in again.');
       return;
     }
+    // Sentinel without a licence (self-hosted): the server refuses its workspace; say why and how.
+    if (e instanceof ApiError && e.code === 'sentinel_unlicensed' && seq === renderSeq) {
+      content.classList.remove('sentinel');
+      replace(content, sentinelUnlicensed(e.message));
+      return;
+    }
     if (e instanceof ApiError && e.status === 403 && seq === renderSeq) {
       replace(
         content,
@@ -1476,6 +1482,59 @@ async function route() {
       );
     }
   }
+}
+
+/**
+ * Shown in place of a Sentinel page on a self-hosted installation without an active licence. The
+ * server refused the data; this only explains it. Bauta's built-in protections are listed so that
+ * nobody concludes the backend is unprotected.
+ * @param {string} message
+ */
+function sentinelUnlicensed(message) {
+  const builtIn = [
+    'Rate limits per address and on sign-in',
+    'Account lockout after repeated failed sign-ins',
+    'Limits per API key and per signed-in user',
+    'Row level security and API key checks',
+    'Upload size and type limits',
+    'Outbound request guard (SSRF) for webhooks and functions',
+    'The audit log',
+  ];
+  return h(
+    'div',
+    { class: 'licence-gate' },
+    pageHeader('Sentinel', [], 'Threat detection and response for this installation.'),
+    h(
+      'div',
+      { class: 'card licence-gate-card' },
+      h(
+        'div',
+        { class: 'row-between' },
+        h('h2', null, 'Sentinel needs a licence'),
+        h('span', { class: 'badge warn' }, 'Off'),
+      ),
+      h('p', null, message),
+      h(
+        'p',
+        { class: 'muted' },
+        'With a licence, Sentinel adds signature rules against known attacks, detection of scanning and token guessing, automatic and manual IP blocks, upload inspection and virus scanning, the security posture audit, incidents, and this workspace.',
+      ),
+      h(
+        'div',
+        { class: 'actions' },
+        canSee('licence:manage')
+          ? h('button', { class: 'primary', onclick: () => (location.hash = '#/licence') }, 'Activate a licence')
+          : h('p', { class: 'fine' }, 'Ask an administrator who manages the licence to activate one.'),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h('h2', null, 'Still protecting this installation'),
+      h('p', { class: 'muted' }, 'These are part of Bauta and never depend on a licence:'),
+      h('ul', { class: 'check-list' }, ...builtIn.map((t) => h('li', null, icon('check'), h('span', null, t)))),
+    ),
+  );
 }
 
 /** While a page loads: its shape (a header, a row of figures, two cards), not a line of text. */

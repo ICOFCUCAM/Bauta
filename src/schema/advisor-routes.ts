@@ -136,7 +136,7 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
     await requireService(ctx, req);
     type Issue = {
       id: string;
-      source: 'advisor' | 'alert' | 'sentinel_audit' | 'sentinel_incident';
+      source: 'advisor' | 'alert' | 'sentinel_audit' | 'sentinel_incident' | 'licence';
       /** Which kind of problem (gap batch 9): the advisor's type; alerts are health; Sentinel is security. */
       category: AdvisorType;
       severity: 'critical' | 'high' | 'medium' | 'low';
@@ -259,6 +259,28 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
         resolved_at: i.status === 'resolved' ? i.resolved_at : null,
         link: `#/security/~incidents/${i.id}`,
       });
+    // Sentinel and the licence (administrator notification): off without a licence, running on the
+    // upgrade bridge or in the licence's grace period, or a licence about to expire.
+    const sl = ctx.sentinelLicence?.current;
+    if (sl && ctx.cfg.sentinel.enabled && (!sl.active || sl.reason === 'transition' || sl.stops_at)) {
+      const daysLeft = sl.stops_at ? Math.ceil((Date.parse(sl.stops_at) - Date.now()) / 86_400_000) : null;
+      const soon = daysLeft !== null && daysLeft <= 30;
+      if (!sl.active || sl.reason === 'transition' || soon)
+        issues.push({
+          id: `licence:sentinel_${sl.reason}`,
+          source: 'licence',
+          category: 'security',
+          severity: !sl.active ? 'high' : soon && daysLeft! <= 7 ? 'high' : 'medium',
+          title: !sl.active
+            ? 'Sentinel is off: no active licence'
+            : `Sentinel stops in ${daysLeft} day${daysLeft === 1 ? '' : 's'} without a licence`,
+          detail: sl.message,
+          fix: 'Activate or renew the licence in Settings → Licence.',
+          since: null,
+          resolved_at: null,
+          link: '#/licence',
+        });
+    }
     const rank = { critical: 0, high: 1, medium: 2, low: 3 };
     const sorted = issues.sort(
       (a, b) =>

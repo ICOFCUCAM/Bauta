@@ -146,6 +146,7 @@
           <nav class="docs-toc" aria-label="On this page">
             <p class="docs-group">On this page</p>
             <ol>
+              <li><a href="#sentinel-and-the-licence">Sentinel and the licence</a></li>
               <li><a href="#your-installation-id">Your installation id</a></li>
               <li><a href="#activate-a-licence">Activate a licence</a></li>
               <li><a href="#status">Status</a></li>
@@ -168,6 +169,39 @@ users or your application, and gives no one access to your servers.</li>
 serving requests. When a licence expires you have a grace period (normally 30 days). After it,
 updates, security patches and support need a renewed licence; your backend keeps running and
 your data stays where it is.</li>
+<li><strong>Sentinel needs an active licence.</strong> Sentinel, Bauta's threat detection and response, runs
+on a self-hosted installation only while a licence is active, expiring or in its grace period.
+Bauta's built-in protections never depend on a licence (see below).</li>
+</ul>
+<h2 id="sentinel-and-the-licence">Sentinel and the licence</h2>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Without an active licence, off</th><th>Always on, licence or not</th></tr></thead>
+<tbody>
+<tr><td>Signature rules against known attacks (the WAF)</td><td>Rate limits per address and on sign-in</td></tr>
+<tr><td>Detection of scanning and token guessing</td><td>Account lockout after repeated failed sign-ins</td></tr>
+<tr><td>Automatic and manual IP blocks</td><td>Limits per API key, per signed-in user and per route group</td></tr>
+<tr><td>Upload inspection and virus scanning</td><td>Row level security and API key checks</td></tr>
+<tr><td>The security posture audit</td><td>Upload size and type limits</td></tr>
+<tr><td>The Sentinel workspace and its API (<code>/sentinel/v1/…</code>), incidents</td><td>The outbound request guard (SSRF)</td></tr>
+<tr><td></td><td>The audit log (<code>/sentinel/v1/audit-log…</code>)</td></tr>
+</tbody>
+</table></div>
+<p>The check is on the server: without a licence the Sentinel API answers <code>403 sentinel_unlicensed</code>
+(to administrators only; others get the usual 401 or 403), and Studio shows why in place of the
+Sentinel pages. <strong>Advanced Sentinel</strong> (the <code>advanced_sentinel</code> feature: Professional plans and
+up) adds the signed remote rule feed and custom rules; without it they answer
+<code>403 sentinel_advanced_unlicensed</code>.</p>
+<ul>
+<li><strong>Expiry.</strong> Sentinel keeps running through the licence's grace period and stops when it ends.</li>
+<li><strong>Upgrading from an earlier version.</strong> An installation that ran a version before this rule keeps
+Sentinel for 30 days after the upgrade, so that it is never switched off without warning.
+Activate a licence within that time. A new installation has no such period.</li>
+<li><strong>Notifications.</strong> While Sentinel is off, or will stop within 30 days, the issues inbox (the
+bell in Studio) says so, as do the release gates (a warning) and the server log. Every change
+is recorded in the licence history (<code>Sentinel turned on</code>, <code>Sentinel turned off</code>).</li>
+<li><strong>Several servers</strong> follow a change within a minute; the one that handled the activation at once.</li>
+<li><strong>The Bautabase cloud</strong> runs on a licence of the cloud edition, issued and signed like any other;
+there is no setting that turns Sentinel on without a licence.</li>
 </ul>
 <h2 id="your-installation-id">Your installation id</h2>
 <p>Each installation has a random id, created once and stored in its database. It survives restores,

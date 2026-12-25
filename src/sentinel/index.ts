@@ -143,6 +143,18 @@ export class Sentinel {
   private events: SecurityEvent[] = [];
   private droppedEvents = 0;
   private timers: NodeJS.Timeout[] = [];
+  /**
+   * The licence (src/licensing/sentinel.ts). Without an active one, Sentinel's own protections
+   * (rules, behavioural detection, IP blocks) stand down; the rate limits and sign-in lockout here
+   * are Bauta's built-in protections and always run. Unset (unit tests, tools): licensed.
+   */
+  licence?: { readonly active: boolean; readonly advanced: boolean };
+  private get licensed() {
+    return this.licence?.active ?? true;
+  }
+  private get advancedLicensed() {
+    return this.licence?.advanced ?? true;
+  }
 
   constructor(
     private db: Database,
@@ -209,10 +221,12 @@ export class Sentinel {
     await this.flush();
   }
 
-  private rebuildRules() {
+  /** Called again when the licence changes: feed and custom rules need Advanced Sentinel. */
+  rebuildRules() {
     // Later sources override earlier ones by id: core < feed < custom.
     const byId = new Map<string, CompiledRule>();
-    for (const r of [...this.coreRules, ...this.feedRules, ...this.customRules]) byId.set(r.id, r);
+    const extra = this.advancedLicensed ? [...this.feedRules, ...this.customRules] : [];
+    for (const r of [...this.coreRules, ...extra]) byId.set(r.id, r);
     this.allRules = [...byId.values()];
     // Rules switched off are not evaluated at all.
     this.rules = this.allRules.filter((r) => this.modes.get(r.id) !== 'off');
@@ -315,6 +329,8 @@ export class Sentinel {
    */
   async updateFeed(): Promise<{ updated: boolean; version?: string; error?: string }> {
     const url = this.cfg.ruleFeedUrl;
+    if (!this.advancedLicensed)
+      return { updated: false, error: 'The rule feed needs a licence with Advanced Sentinel' };
     this.feedCheckedAt = new Date();
     try {
       if (!url) throw new Error('SENTINEL_RULE_FEED_URL is not set');
@@ -412,6 +428,7 @@ export class Sentinel {
   }
 
   blockedReason(ip: string): string | null {
+    if (!this.licensed) return null;
     const b = this.blocks.get(ip);
     if (!b) return null;
     if (b.expiresAt < Date.now()) {
@@ -422,7 +439,7 @@ export class Sentinel {
   }
 
   async block(ip: string, reason: string, seconds = this.cfg.blockSeconds) {
-    if (this.isAllowlisted(ip) || ip === '-') return;
+    if (this.isAllowlisted(ip) || ip === '-' || !this.licensed) return;
     const expiresAt = Date.now() + seconds * 1000;
     this.blocks.set(ip, { reason, expiresAt });
     this.record({ ip, kind: 'ip_blocked', severity: 4, detail: { reason, seconds } });
@@ -473,7 +490,7 @@ export class Sentinel {
 
   /** Add suspicion to an IP; enough suspicion in a short window gets it blocked. */
   addReputation(ip: string, points: number, reason: string) {
-    if (this.isAllowlisted(ip)) return;
+    if (this.isAllowlisted(ip) || !this.licensed) return;
     const { count: score } = this.counters.hit(`rep:${ip}`, REPUTATION_WINDOW, points);
     if (score >= this.cfg.blockScore * 3 && !this.blockedReason(ip)) {
       void this.block(ip, `reputation threshold reached (last: ${reason})`);
@@ -605,6 +622,7 @@ export class Sentinel {
         if (n === limit + 1) {
           this.record({ ip, kind: 'rate_limited', severity: 2, method: req.method, path: req.url });
         }
+        // Blocking a flooding address is Sentinel's (block() does nothing without a licence).
         if (n > limit * 3) void this.block(ip, 'request flood');
         reply.header('Retry-After', String(resetSec));
         return deny(reply, 429, 'Too many requests', 'rate_limited');
@@ -623,12 +641,13 @@ export class Sentinel {
         }
       }
       // Path / query / header rules run before the body is parsed so probes are
-      // rejected as cheaply as possible.
+      // rejected as cheaply as possible. The rules are Sentinel's: licensed only.
+      if (!this.licensed) return;
       return this.waf(req, reply, false);
     });
 
     app.addHook('preHandler', async (req, reply) => {
-      if (this.isAllowlisted(req.ip) || req.body === undefined || req.body === null) return;
+      if (!this.licensed || this.isAllowlisted(req.ip) || req.body === undefined || req.body === null) return;
       // Admin APIs legitimately carry SQL, attack samples and rule patterns in bodies. Skip body
       // inspection there, but only for requests that prove they hold the service-role key.
       if (/^\/(sentinel|admin)\/v1\//.test(req.routeOptions.url ?? '') && (await this.isTrustedAdmin?.(req))) return;
@@ -637,7 +656,8 @@ export class Sentinel {
 
     app.addHook('onResponse', async (req, reply) => {
       const ip = req.ip;
-      if (this.isAllowlisted(ip) || this.blockedReason(ip)) return;
+      // Behavioural detection (scanning, token guessing) is Sentinel's: licensed only.
+      if (!this.licensed || this.isAllowlisted(ip) || this.blockedReason(ip)) return;
       const status = reply.statusCode;
       if (status === 404) {
         // Behavioural: many distinct missing paths = content discovery / scanning,

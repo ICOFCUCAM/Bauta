@@ -179,6 +179,14 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
+<h3 id="sentinel-needs-a-licence-on-self-hosted-installations">Sentinel needs a licence on self-hosted installations</h3>
+<ul>
+<li>Sentinel (signature rules, behavioural detection, IP blocks, upload inspection and virus scanning, the posture audit and its workspace) runs on a self-hosted installation only while a licence is active, expiring or in its grace period. The check is on the server: the Sentinel API answers <code>403 sentinel_unlicensed</code> without one.</li>
+<li>Bauta's built-in protections never depend on a licence: rate limits per address and on sign-in, account lockout, limits per key and user, row level security, API key checks, upload limits, the SSRF guard and the audit log.</li>
+<li>Advanced Sentinel (<code>advanced_sentinel</code>) adds the signed rule feed and custom rules. Licences of the new cloud edition get full Sentinel.</li>
+<li>An installation upgraded from an earlier version keeps Sentinel for 30 days after the upgrade; new installations have no such period.</li>
+<li>Administrators are told in the issues inbox, the release gates and the server log; every change is recorded in the licence history. Studio shows the reason and the built-in protections in place of the Sentinel pages, and Settings → Licence shows Sentinel's status.</li>
+</ul>
 <h3 id="semantic-search-master-mandate-m616">Semantic search (master mandate, M6.16)</h3>
 <ul>
 <li><strong>Search indexes</strong> (Database → Semantic search, <code>/admin/v1/embeddings</code>): pick a table and a text column, and every row gets an embedding from a local model. A trigger queues new and changed rows in the same transaction; a deleted row loses its vector at once. Inserts, updates and deletes never wait for or depend on the model.</li>

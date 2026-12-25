@@ -40,6 +40,10 @@
 
 ## Sentinel detection layers
 
+On a self-hosted installation Sentinel runs only with an active licence; the rate limits, sign-in
+lockout and other built-in protections below always run. See
+[Sentinel and the licence](licence.md#sentinel-and-the-licence).
+
 ![Sentinel in the request path](images/architecture/sentinel.svg)
 
 1. **Signatures.** `rules/core.json` holds 51 rules across SQL injection (UNION, stacked, time-based, boolean and error-based blind, PostgreSQL catalog probing and file or program primitives), XSS (script tags, any event-handler attribute, `javascript:` and `data:text/html` URLs), path traversal, local and remote file inclusion, command injection and Shellshock, SSRF, JNDI/Log4Shell, SSTI, PHP, Java, .NET and Node deserialization, XXE and XInclude, prototype pollution, NoSQL operators, LDAP and XPath injection, server-side includes, CRLF and header injection, request smuggling markers, session fixation, protocol violations (null bytes, overlong UTF-8 and `%u` encoding), scanner user-agents, vulnerable-software probes and JWT forgery. The patterns are Bauta's own, written for the attack classes the OWASP Core Rule Set covers; no CRS rule text is copied. Before matching, inputs are normalized against evasion tricks: up to three layers of URL encoding, HTML and `\u` escapes, full-width Unicode (NFKC), null bytes and SQL inline comments. Null bytes are removed for every rule (so `UN%00ION` still reads as `UNION`) except those whose pattern looks for one (`\x00`). Each match adds its severity to the request's score. A score of `SENTINEL_BLOCK_SCORE` (default 5) or more is rejected with 403; lower scores are logged.

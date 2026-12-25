@@ -5993,3 +5993,15 @@ dialog[open]::backdrop {
 .search-results:empty {
   display: none;
 }
+
+/* Sentinel without a licence (self-hosted): the explanation shown in place of its workspace. */
+.licence-gate {
+  max-width: 880px;
+}
+.licence-gate-card {
+  border-left: 3px solid var(--warn, #b7791f);
+}
+.licence-gate .check-list svg {
+  color: var(--good, #2f855a);
+  margin-top: 3px;
+}

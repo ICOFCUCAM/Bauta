@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Sentinel needs a licence on self-hosted installations
+
+- Sentinel (signature rules, behavioural detection, IP blocks, upload inspection and virus scanning, the posture audit and its workspace) runs on a self-hosted installation only while a licence is active, expiring or in its grace period. The check is on the server: the Sentinel API answers `403 sentinel_unlicensed` without one.
+- Bauta's built-in protections never depend on a licence: rate limits per address and on sign-in, account lockout, limits per key and user, row level security, API key checks, upload limits, the SSRF guard and the audit log.
+- Advanced Sentinel (`advanced_sentinel`) adds the signed rule feed and custom rules. Licences of the new cloud edition get full Sentinel.
+- An installation upgraded from an earlier version keeps Sentinel for 30 days after the upgrade; new installations have no such period.
+- Administrators are told in the issues inbox, the release gates and the server log; every change is recorded in the licence history. Studio shows the reason and the built-in protections in place of the Sentinel pages, and Settings → Licence shows Sentinel's status.
+
 ### Semantic search (master mandate, M6.16)
 
 - **Search indexes** (Database → Semantic search, `/admin/v1/embeddings`): pick a table and a text column, and every row gets an embedding from a local model. A trigger queues new and changed rows in the same transaction; a deleted row loses its vector at once. Inserts, updates and deletes never wait for or depend on the model.

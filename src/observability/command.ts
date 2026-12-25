@@ -38,6 +38,8 @@ export interface TopologyProbes {
   backups: () => { enabled: boolean; lastSuccessAt?: number | null; lastVerifyStatus?: string | null };
   pitr: () => { enabled: boolean; lastWalAt: number; slotActive: boolean };
   findings: () => { level: string }[];
+  /** Whether Sentinel runs here (licence); unset means it does. */
+  sentinelActive?: () => boolean;
   opalava: () => Promise<{ connected: boolean; status?: string }>;
 }
 
@@ -393,17 +395,24 @@ export async function topology(db: Database, cfg: Config, probes: TopologyProbes
         (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM sentinel.blocks WHERE expires_at > now()`))
           .rows[0].n,
     )) ?? null;
+  const sentinelOff = probes.sentinelActive ? !probes.sentinelActive() : false;
   add({
     id: 'sentinel',
     label: 'Sentinel',
     layer: 'security',
-    status: crit ? 'fail' : high ? 'warn' : 'ok',
-    detail: crit ? `${crit} critical findings` : high ? `${high} high findings` : 'No critical or high findings',
+    status: sentinelOff ? 'off' : crit ? 'fail' : high ? 'warn' : 'ok',
+    detail: sentinelOff
+      ? 'Off: needs a licence'
+      : crit
+        ? `${crit} critical findings`
+        : high
+          ? `${high} high findings`
+          : 'No critical or high findings',
     metrics: [
       { label: 'Findings', value: f.length },
       { label: 'Blocked IPs', value: blocks },
     ],
-    link: '#/security',
+    link: sentinelOff ? '#/licence' : '#/security',
   });
   const o = (await safely(() => probes.opalava())) ?? null;
   add({

@@ -587,6 +587,11 @@ async function backupsGate(ctx: Ctx): Promise<Gate> {
 async function sentinelGate(ctx: Ctx): Promise<Gate> {
   const fix = 'Unset SENTINEL_ENABLED=false and restart; the posture audit runs every SENTINEL_AUDIT_INTERVAL seconds.';
   if (!ctx.cfg.sentinel.enabled) return gate('sentinel', '', 'fail', ['SENTINEL_ENABLED is false.'], fix);
+  // Without a licence Sentinel is off on a self-hosted installation; that is allowed (the built-in
+  // protections run), so it is a warning, not a failure.
+  const lic = ctx.sentinelLicence?.current;
+  if (lic && !lic.active)
+    return gate('sentinel', '', 'warn', [lic.message], 'Activate a licence in Studio → Settings → Licence.');
   const rules = ctx.sentinel.allRules.length;
   const ev = [`Sentinel is enabled with ${rules} rules loaded.`];
   if (!rules) return gate('sentinel', '', 'fail', [...ev, 'No rules are loaded.'], fix);
