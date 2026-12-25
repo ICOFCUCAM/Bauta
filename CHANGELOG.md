@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Studio navigation
+
+- The navigation shows every workspace by name, in five groups that fold: Project, Build, Develop, Observe and Platform (36 rail icons became 23 workspaces). It still folds down to icons.
+- **Database** is one workspace: the table and SQL editors, notebooks, schema, migrations, branches, performance, operations, backups, security and configuration. Every workspace menu opens with its icon, name, purpose and live figures; Edge Functions has Secrets, Variables and its report.
+- **Connect** is a full-width integration centre with five large tabs: Framework, Server, Direct, ORM and MCP. Client libraries and the CLI are under API.
+- Addresses are unchanged. Fixed: a chart tooltip could stay on screen after leaving a page, and breadcrumbs repeated a tab's name.
+
 ### Fixed
 
 - Bauta no longer refuses to start, with `DATABASE_SQL_URL` set, when a table belongs to a role it can't grant for: it grants table by table and logs the tables it left out.

@@ -338,15 +338,6 @@ export const AREAS = [
         perm: 'functions:read',
         href: '#/workflows',
         description: 'Steps that run on a schedule, a table change or a queue.',
-        sections: [
-          {
-            label: 'Workflows',
-            items: [
-              { label: 'Workflows', href: '#/workflows', nav: 'workflows' },
-              { label: 'New workflow', href: '#/workflows?new=true' },
-            ],
-          },
-        ],
       },
     ],
   },
@@ -376,7 +367,7 @@ export const AREAS = [
           {
             label: 'Tools',
             items: [
-              { label: 'Client libraries', href: '#/api/~libraries' },
+              { label: 'Client libraries', href: '#/api/~libraries', nav: 'libraries' },
               { label: 'CLI', href: '#/cli', nav: 'cli' },
             ],
           },
