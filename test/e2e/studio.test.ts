@@ -1302,9 +1302,24 @@ test('navigation: module rail and contextual sidebars, every entry renders, old 
     ),
     1,
   );
-  // The breadcrumb follows the hashchange event, which fires after location.hash changes: wait for it.
-  await page.waitForFunction(() => /Password policies/.test(document.getElementById('crumbs')?.textContent ?? ''));
-  assert.match(await page.locator('#crumbs').innerText(), /Build.*Authentication.*Password policies/s);
+  // The breadcrumb says where you are (area / module); the menu marks the page. The page's name
+  // is in the window title, which follows the hashchange event: wait for it.
+  await page.waitForFunction(() => /^Password policies · /.test(document.title));
+  assert.equal((await page.locator('#crumbs').innerText()).replace(/\s+/g, ' ').trim(), 'Build / Authentication');
+  await page.locator('#context a.ctx-link.active', { hasText: 'Password policies' }).waitFor();
+  assert.equal(await page.locator('.rail a.active').getAttribute('data-module'), 'auth');
+  // Moving between the pages of Security keeps the module and marks each page in turn.
+  for (const [hash, label] of [
+    ['security', 'Overview'],
+    ['security/~rules', 'Rules'],
+    ['security/~incidents', 'Incidents'],
+  ]) {
+    await go(hash);
+    await page.locator('#context a.ctx-link.active', { hasText: label }).waitFor();
+    assert.equal(await page.locator('.rail a.active').getAttribute('data-module'), 'security');
+    assert.equal((await page.locator('#crumbs').innerText()).replace(/\s+/g, ' ').trim(), 'Platform / Security');
+  }
+  await go('auth');
   // Each module's header names what it manages, from the database's own counts.
   // (A reload, so the figures are fetched now and not up to 15 seconds ago.)
   await page.reload();

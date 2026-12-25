@@ -1410,36 +1410,34 @@ function markActive(routeNav) {
 }
 
 /**
- * The breadcrumb: project › area › module › page › item, from the navigation definition.
+ * The breadcrumb says where you are: area › module, then the object you opened (a user, a
+ * bucket) if any. The project is in the header and the page is marked in the module's menu, so
+ * neither is repeated here.
  * @param {RegExpExecArray | null} m @param {string} routeNav
  * @param {import('./nav.js').NavModule | null} mod @param {import('./nav.js').NavItem | null} item
  */
 function renderCrumbs(m, routeNav, mod, item) {
   const el = document.getElementById('crumbs');
   if (!el) return;
-  const parts = [h('a', { href: '#/overview' }, projectName ?? location.host)];
-  const area = mod ? areaOf(mod) : null;
-  if (area) parts.push(h('span', null, area.label));
   const label = mod?.label ?? navLabel(routeNav);
   const page = item && item.label !== label ? item.label : null;
   const raw = m?.[1] ? decodeURIComponent(m[1]) : '';
-  // A ~tab is the page itself (already named by its entry); anything else is an object (a user, a bucket).
-  // Some routes capture the tab without its ~ (database/~indexes gives "indexes"): that is the entry too.
+  // A ~tab is the page itself (already marked in the menu); anything else is an object.
+  // Some routes capture the tab without its ~ (database/~indexes gives "indexes"): that is the page too.
   const tabOfItem = !!item && !!raw && item.href.split('?')[0].endsWith(`/~${raw}`);
-  const param = raw.startsWith('~') || tabOfItem ? (page ? '' : raw.replace(/^~/, '')) : raw;
-  const trail = [label, page, param].filter(Boolean);
-  trail.forEach((t, i) => {
-    const last = i === trail.length - 1;
-    if (last) parts.push(h('span', { 'aria-current': 'page' }, t));
-    else if (i === 0 && mod) parts.push(h('a', { href: visible(mod, canSeeNav)?.href ?? mod.href }, t));
-    else if (t === page && item) parts.push(h('a', { href: item.href }, t));
-    else parts.push(h('span', null, t));
-  });
+  const object = raw && !raw.startsWith('~') && !tabOfItem ? raw : '';
+  const area = mod ? areaOf(mod) : null;
+  const parts = [];
+  if (area) parts.push(h('span', null, area.label));
+  if (object && mod) parts.push(h('a', { href: visible(mod, canSeeNav)?.href ?? mod.href }, label));
+  else parts.push(h('span', { 'aria-current': 'page' }, label));
+  if (object) parts.push(h('span', { 'aria-current': 'page' }, object));
   replace(
     el,
     parts.flatMap((p, i) => (i ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '/'), p] : [p])),
   );
-  document.title = `${trail.at(-1) ?? label} · ${projectName ?? 'Bauta Studio'}`;
+  // The browser tab still names the page, so tabs and history stay telling apart.
+  document.title = `${object || page || label} · ${projectName ?? 'Bauta Studio'}`;
 }
 
 async function route() {
