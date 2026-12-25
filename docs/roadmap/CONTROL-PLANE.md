@@ -1,6 +1,6 @@
 # Bautabase cloud: control-plane design (M6.17, for owner review)
 
-Status: **design for review. Nothing here is built yet.** It covers master-mandate item M6.17
+Status: **architecture approved; step C1 built (December 2026), see section 10.** Later steps are not built yet. It covers master-mandate item M6.17
 (D-1, the control plane), the multi-region architecture (owner decision N4: architecture only)
 and the Terraform-shaped API (owner decision N5: design the API, not the provider). Billing is
 designed here and built after Stripe (see [AFTER-STRIPE.md](AFTER-STRIPE.md)).
@@ -204,7 +204,7 @@ so CI and Terraform never use a person's session.
 
 | Step | What                                                                                                                             | Depends on                       |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| C1   | Control API and database: accounts, organisations, members, regions (Germany), projects                                          | this design approved             |
+| C1   | **Built.** Control API and database: accounts, organisations, members, regions (Germany), projects                               | this design approved             |
 | C2   | Region agent with the closed job list; provisioning with rollback; capacity reports                                              | C1, security review              |
 | C3   | Customer Studio home: organisation's projects (grid, status, region), New project with the region selector                       | C1, C2                           |
 | C4   | Entitlements: signed into each project, enforced on the API, Studio hides what is off; Sentinel and OPALAVA consoles behind them | C1                               |
@@ -224,3 +224,67 @@ explicit go-ahead (mandate section 13).
 3. Plan names, limits and prices (until then: Free only, paid plans assigned by hand).
 4. The Superadmin Console's address (proposed `admin.bautabase.no`).
 5. Which host provider for each future region, when the time comes.
+
+## 10. Step C1 as built
+
+Code: `src/control/` (schema, server, entry point); tests: `test/integration/control.test.ts`.
+It ships in the same image as Bauta but runs as its own process, on its own database and
+address. **Nothing is deployed**: running it on bautabase.no is a separate owner decision.
+
+```
+node dist/control/main.js                       serve the control API (port 8100, 127.0.0.1)
+node dist/control/main.js migrate               create or update the control database
+node dist/control/main.js superadmin <email>    make a confirmed account a superadmin (--remove)
+```
+
+| Setting                                 | Meaning                                                                       |
+| --------------------------------------- | ----------------------------------------------------------------------------- |
+| `CONTROL_DATABASE_URL`                  | Its own database. Refused if it is the same as `DATABASE_URL`.                |
+| `CONTROL_PUBLIC_URL`                    | Public address, used in verification links (proposed `control.bautabase.no`). |
+| `CONTROL_PORT`, `CONTROL_HOST`          | Listen address; default `127.0.0.1:8100`, behind Caddy.                       |
+| `CONTROL_SMTP_URL`, `CONTROL_MAIL_FROM` | Email for verification links; default writes them to the log.                 |
+| `CONTROL_TRUSTED_PROXIES`               | Proxies whose `X-Forwarded-For` is believed (comma-separated).                |
+| `CONTROL_SESSION_HOURS`                 | Session lifetime, default 12.                                                 |
+
+**Database** (`control` schema, metadata only; a test checks it has no column for secrets, keys
+or database URLs): accounts, one-use tokens and sessions (both stored as SHA-256 hashes), plans
+(only `free`: 2 projects, size small), sizes (small, medium, large with their memory), organisations
+(plan, activated products, version), memberships (owner, admin, developer, read_only), regions
+(Germany open; Finland, Netherlands, Norway, Sweden planned), hosts (capacity reports), projects
+(desired state), operations, audit.
+
+**API** (`/v1`, bearer session token; every change is in `control.audit`):
+
+| Route                                                                            | Who                                                                   |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `POST /signup`, `POST /verify`, `POST /sessions`                                 | anyone (rate limited per address and email)                           |
+| `GET /me`, `POST /me/verification`, `DELETE /sessions`                           | signed in                                                             |
+| `GET /regions`                                                                   | signed in                                                             |
+| `GET/POST /organizations`, `GET/PATCH/DELETE /organizations/{id}`                | members; changes owner/admin; delete owner, only without projects     |
+| `GET/POST /organizations/{id}/members`, `PATCH/DELETE …/{account}`               | members; changes owner/admin; owners only by owners; last owner stays |
+| `GET/POST /projects`, `GET/PATCH/DELETE /projects/{id}`                          | members; create owner/admin; delete owner                             |
+| `GET /operations/{id}`                                                           | members                                                               |
+| `GET/PATCH /admin/organizations`, `GET/PATCH /admin/regions`, `GET /admin/audit` | superadmins; 404 for everyone else                                    |
+
+Behaviour worth knowing:
+
+- Sign-up answers the same whether or not the address has an account; sign-in answers the same
+  for an unknown address and a wrong password, with equal hashing time. Creating anything needs
+  a confirmed email.
+- Another organisation's ids read as not found, never forbidden.
+- Changes take `If-Match` with the `etag` and answer 412 when the resource changed.
+- A region is offered only when it is open and a host reported, within five minutes, enough free
+  memory for the size after the region's headroom. **No host reports yet** (the agent is C2), so
+  today no region is selectable and no project can be created outside tests. This is deliberate:
+  nothing pretends to provision.
+- Creating a project records it as `queued` with a `pending` create operation; the plan's project
+  limit is checked under a lock so two requests cannot pass it together. Deleting a never-built
+  project is immediate; any other waits as `deleting` for the agent.
+- Customers never see which host runs a project.
+- Products a superadmin may activate are a closed list: `security.sentinel_console`,
+  `security.opalava`. Plans other than Free and prices come with billing (C6).
+
+Not in C1, and where it goes: two-factor sign-in and password reset (before the console is opened
+to customers; required for superadmins before C5), organisation access tokens for CI and
+Terraform (C3), emailed invitations for people without an account (C3), the region agent and
+signed jobs (C2, needs the owner's security review), signed entitlements in projects (C4).
