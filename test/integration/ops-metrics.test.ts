@@ -66,8 +66,9 @@ test('database server metrics: WAL, checkpoints, I/O, temporary files, transacti
   assert.equal(typeof v('db_checkpoints_requested_per_min'), 'number');
   assert.ok((v('db_temp_bytes_per_min') ?? 0) > 0, `temp ${v('db_temp_bytes_per_min')}`);
   assert.ok((v('db_temp_files_per_min') ?? 0) >= 1);
-  // pg_stat_io is Postgres 16+ (the test server is 16).
-  assert.equal(typeof v('db_io_write_bytes_per_min'), 'number');
+  // pg_stat_io is Postgres 16+: on an older server the I/O metrics are left out, not zero.
+  const pgVersion = Number((await s.ctx.db.query(`SHOW server_version_num`)).rows[0].server_version_num);
+  assert.equal(typeof v('db_io_write_bytes_per_min'), pgVersion >= 160000 ? 'number' : 'undefined');
   const xid = v('db_xid_age')!;
   assert.ok(xid > 0 && xid < 2_000_000_000);
   assert.ok(v('db_xid_wraparound_percent')! >= 0 && v('db_xid_wraparound_percent')! < 100);
