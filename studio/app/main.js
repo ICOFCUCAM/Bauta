@@ -1090,7 +1090,7 @@ async function route() {
     return;
   }
   const seq = ++renderSeq;
-  replace(content, h('div', { class: 'loading', 'aria-busy': 'true' }, 'Loading…'));
+  replace(content, pageSkeleton());
   try {
     const page = await match.r.render((match.m ?? []).slice(1).map((p) => decodeURIComponent(p ?? '')));
     if (seq === renderSeq) {
@@ -1129,6 +1129,28 @@ async function route() {
       );
     }
   }
+}
+
+/** While a page loads: its shape (a header, a row of figures, two cards), not a line of text. */
+function pageSkeleton() {
+  const bar = (/** @type {string} */ w, /** @type {string} */ hgt = '12px') =>
+    h('span', { class: 'sk', style: { width: w, height: hgt } });
+  return h(
+    'div',
+    { class: 'loading skeleton', 'aria-busy': 'true' },
+    h('span', { class: 'sr-only' }, 'Loading…'),
+    h('div', { class: 'sk-head', 'aria-hidden': 'true' }, bar('220px', '22px'), bar('360px')),
+    h(
+      'div',
+      { class: 'sk-tiles', 'aria-hidden': 'true' },
+      [1, 2, 3, 4].map(() => h('div', { class: 'sk-tile' }, bar('40%', '20px'), bar('70%'))),
+    ),
+    h(
+      'div',
+      { class: 'sk-cards', 'aria-hidden': 'true' },
+      [1, 2].map(() => h('div', { class: 'sk-card' }, bar('30%', '14px'), bar('90%'), bar('80%'), bar('60%'))),
+    ),
+  );
 }
 
 /**
