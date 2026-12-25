@@ -34,8 +34,10 @@ What keeps it from looking premium:
 6. **The engine behind Studio.** Studio is hand-written DOM code (about 47 000 lines of JavaScript
    with `h()` helpers): no components with state, no virtualised lists, a full re-render on each
    route and no shared data cache. It works, but it limits how smooth and fast it can feel at scale.
-7. **The public site** is static HTML; it is clean but has no product imagery that moves, no
-   interactive demo and no customer proof.
+7. **Studio and the website don't match.** The public site is already close to premium: a serif
+   headline, a layered architecture picture with depth and soft shadows, and generous but deliberate
+   spacing. Studio, which people use every day, has none of that care yet. What the site still lacks
+   is motion, an interactive demo and customer proof.
 
 ## How to read the list
 
