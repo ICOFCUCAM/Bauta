@@ -6,7 +6,10 @@
  * key never enters this repository. Until a key is listed, no licence verifies and every
  * installation reports "unlicensed", which never stops it from running.
  */
-export const LICENSOR_KEYS: Readonly<Record<string, string>> = Object.freeze({});
+export const LICENSOR_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  // Wankong LLC, first signing key (December 2026).
+  'wankong-2026-12': 'gHpztdtBdiu2qS09u4sFsDT-1P1TvZhN336TLjZ39gQ',
+});
 
 const extra: Record<string, string> = {};
 
