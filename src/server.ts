@@ -88,7 +88,7 @@ import { TUS_HEADERS, tusRoutes } from './storage/tus.js';
 import { s3KeyRoutes, s3Routes } from './storage/s3-api.js';
 import { StorageKeyRing, storageKeyRoutes } from './storage/signing-keys.js';
 import { VectorStore, vectorRoutes } from './storage/vectors.js';
-import { EmbeddingWorker, embeddingRoutes } from './search/embeddings.js';
+import { EmbeddingWorker, SearchIndexes, embeddingRoutes } from './search/embeddings.js';
 import { IcebergCatalog, icebergRoutes } from './storage/iceberg.js';
 import { CdnPurger, LifecycleRunner, ReplicationWorker, replicaBackend } from './storage/workers.js';
 import { StorageLog } from './storage/logs.js';
@@ -1166,7 +1166,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   vectorRoutes(app, ctx, vectors);
   const embeddingWorker = new EmbeddingWorker(ctx, cfg.embeddings);
   ctx.embeddings = embeddingWorker;
-  embeddingRoutes(app, ctx, cfg.embeddings, embeddingWorker);
+  embeddingRoutes(app, ctx, cfg.embeddings, embeddingWorker, new SearchIndexes(ctx));
   embeddingWorker.start();
   app.addHook('onClose', async () => embeddingWorker.stop());
   const iceberg = new IcebergCatalog(ctx, storage);

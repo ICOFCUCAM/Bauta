@@ -373,7 +373,7 @@ mutation {
 
 ## Semantic search (`/search/v1`)
 
-`POST /search/v1/<index> {query, limit?}` searches one search index (see [Semantic search](database.md#semantic-search)) with any key; rows are read with the caller's role, so row level security applies as in `/rest/v1`. The answer is `{results: [{key, score, semantic_rank, text_rank, row}], semantic}`; `semantic` is `false`, with a `reason`, when the embedding model could not be reached and only full-text ranking was used. `limit` is 1 to 100 (default 10).
+`POST /search/v1/<index> {query, limit?, min_similarity?}` searches one search index (see [Semantic search](database.md#semantic-search)) with any key; rows are read with the caller's role, so row level security applies as in `/rest/v1`. The answer is `{results: [{key, score, similarity, semantic_rank, text_rank, row}], semantic, min_similarity}`; only rows at or above the close-match threshold count by meaning (rows with the words still count by words); `semantic` is `false`, with a `reason`, when the embedding model could not be reached and only full-text ranking was used. `limit` is 1 to 100 (default 10).
 
 | Admin route (`/admin/v1/embeddings`)                                            |                                                                                                                                        |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |

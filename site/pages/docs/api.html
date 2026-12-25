@@ -483,7 +483,7 @@ mutation {
 <li><strong>Not supported:</strong> subscriptions (use Realtime), and functions as fields.</li>
 </ul>
 <h2 id="semantic-search-searchv1">Semantic search (<code>/search/v1</code>)</h2>
-<p><code>POST /search/v1/&lt;index&gt; {query, limit?}</code> searches one search index (see <a href="/docs/database#semantic-search">Semantic search</a>) with any key; rows are read with the caller's role, so row level security applies as in <code>/rest/v1</code>. The answer is <code>{results: [{key, score, semantic_rank, text_rank, row}], semantic}</code>; <code>semantic</code> is <code>false</code>, with a <code>reason</code>, when the embedding model could not be reached and only full-text ranking was used. <code>limit</code> is 1 to 100 (default 10).</p>
+<p><code>POST /search/v1/&lt;index&gt; {query, limit?, min_similarity?}</code> searches one search index (see <a href="/docs/database#semantic-search">Semantic search</a>) with any key; rows are read with the caller's role, so row level security applies as in <code>/rest/v1</code>. The answer is <code>{results: [{key, score, similarity, semantic_rank, text_rank, row}], semantic, min_similarity}</code>; only rows at or above the close-match threshold count by meaning (rows with the words still count by words); <code>semantic</code> is <code>false</code>, with a <code>reason</code>, when the embedding model could not be reached and only full-text ranking was used. <code>limit</code> is 1 to 100 (default 10).</p>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Admin route (<code>/admin/v1/embeddings</code>)</th><th></th></tr></thead>
 <tbody>

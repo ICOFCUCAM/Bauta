@@ -566,9 +566,24 @@ The two are merged with Reciprocal Rank Fusion: each row scores 1 / (60 + rank) 
 appears in. e5 models are given <code>query: </code> before the search text and <code>passage: </code> before each row,
 as they were trained. When the model cannot be reached, search still answers with full-text
 ranking alone and says so (<code>semantic: false</code>).</p>
-<p><strong>Limits in this version.</strong> The table needs a one-column primary key. Vector ranking compares the
-query with every vector of the index, which is fine up to a few hundred thousand rows; changing
-the model or its dimensions needs the index to be created again.</p>
+<p><strong>Only close matches.</strong> A row counts as a match by meaning only when its similarity to the
+search (cosine, 0 to 1) is at least the index's close-match threshold; rows that contain the
+search words still count by words. Each result shows its <code>similarity</code>. A new index starts at
+<code>EMBEDDINGS_MIN_SIMILARITY</code> (0.8, a starting point for multilingual-e5-small, whose scores sit
+high: unrelated texts often score 0.7 to 0.8). Try a few searches in Studio, look at the
+similarity of good and poor matches, and set the threshold between them (<strong>Change threshold</strong>,
+or <code>min_similarity</code> per request).</p>
+<p><strong>Any primary key.</strong> A key of one column is stored as its value; a key of several columns as a
+JSON array of the values (for example <code>[&quot;no&quot;, 2]</code>). Rows are always looked up through the primary
+key's own index.</p>
+<p><strong>Large tables.</strong> Creating an index also builds, in the background and without blocking writes, a
+GIN index on the column's full-text expression (named <code>bauta_fts_…</code>, in the table's schema;
+deleting the search index drops it), so word matching reads only matching rows. When the pgvector
+extension is installed, an HNSW index (<code>bauta.embeddings_hnsw_…</code>) makes ranking by meaning an
+approximate nearest-neighbour search instead of a comparison with every row; without pgvector it is
+exact and reads every vector of the index, which is fine up to a few hundred thousand rows. Studio
+shows which one an index uses. Changing the model or its dimensions needs the index to be created
+again.</p>
 <h2 id="connection-pooler">Connection pooler</h2>
 <p>Bauta has its own connection pooler, inside the server process: no PgBouncer or Supavisor container. It speaks PostgreSQL's protocol, so any driver, ORM or <code>psql</code> connects to it as to the database, and many clients share a few database connections. Turn it on with ports:</p>
 <div class="doc-table" tabindex="0"><table>

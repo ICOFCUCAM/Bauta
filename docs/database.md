@@ -462,9 +462,26 @@ appears in. e5 models are given `query: ` before the search text and `passage: `
 as they were trained. When the model cannot be reached, search still answers with full-text
 ranking alone and says so (`semantic: false`).
 
-**Limits in this version.** The table needs a one-column primary key. Vector ranking compares the
-query with every vector of the index, which is fine up to a few hundred thousand rows; changing
-the model or its dimensions needs the index to be created again.
+**Only close matches.** A row counts as a match by meaning only when its similarity to the
+search (cosine, 0 to 1) is at least the index's close-match threshold; rows that contain the
+search words still count by words. Each result shows its `similarity`. A new index starts at
+`EMBEDDINGS_MIN_SIMILARITY` (0.8, a starting point for multilingual-e5-small, whose scores sit
+high: unrelated texts often score 0.7 to 0.8). Try a few searches in Studio, look at the
+similarity of good and poor matches, and set the threshold between them (**Change threshold**,
+or `min_similarity` per request).
+
+**Any primary key.** A key of one column is stored as its value; a key of several columns as a
+JSON array of the values (for example `["no", 2]`). Rows are always looked up through the primary
+key's own index.
+
+**Large tables.** Creating an index also builds, in the background and without blocking writes, a
+GIN index on the column's full-text expression (named `bauta_fts_…`, in the table's schema;
+deleting the search index drops it), so word matching reads only matching rows. When the pgvector
+extension is installed, an HNSW index (`bauta.embeddings_hnsw_…`) makes ranking by meaning an
+approximate nearest-neighbour search instead of a comparison with every row; without pgvector it is
+exact and reads every vector of the index, which is fine up to a few hundred thousand rows. Studio
+shows which one an index uses. Changing the model or its dimensions needs the index to be created
+again.
 
 ## Connection pooler
 

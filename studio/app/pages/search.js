@@ -20,11 +20,11 @@ export async function searchTab() {
   /** @type {{ table: string, column: string }[]} */
   const choices = [];
   for (const t of schema.tables ?? [])
-    if (t.kind === 'table' && (t.primary_key ?? []).length === 1)
+    if (t.kind === 'table' && (t.primary_key ?? []).length > 0)
       for (const c of t.columns) if (TEXT.test(c.type)) choices.push({ table: t.name, column: c.name });
 
   const create = async () => {
-    if (!choices.length) return toast('No table has a text column and a one-column primary key.', 'error');
+    if (!choices.length) return toast('No table has a text column and a primary key.', 'error');
     const v = await formDialog(
       'New search index',
       [
@@ -49,6 +49,14 @@ export async function searchTab() {
           value: 'simple',
           hint: 'simple matches words as written; a language adds stemming (bilene finds bil).',
         },
+        {
+          name: 'min_similarity',
+          label: 'Close-match threshold (0 to 1)',
+          type: 'number',
+          step: '0.01',
+          value: String(s.service.min_similarity),
+          hint: 'Rows less similar than this to the search are left out; rows that contain the words still count. Raise it if unrelated rows come back.',
+        },
       ],
       'Create and embed rows',
       {
@@ -68,6 +76,7 @@ export async function searchTab() {
         table,
         column,
         text_search_config: v.text_search_config,
+        min_similarity: Number(v.min_similarity),
       });
       toast(`Search index ${r.name} created; ${r.queued} rows queued.`);
       refresh();
@@ -94,9 +103,10 @@ export async function searchTab() {
             : h('p', { class: 'callout warn' }, `Words only: ${r.reason ?? 'the model could not be reached'}.`),
           r.results.length
             ? grid(
-                ['Score', 'By meaning', 'By words', ix.key_column, ix.column],
+                ['Score', 'Similarity', 'By meaning', 'By words', ix.key_columns.join(', '), ix.column],
                 r.results.map((/** @type {any} */ x) => [
                   x.score.toFixed(4),
+                  x.similarity === null ? '—' : x.similarity.toFixed(3),
                   x.semantic_rank ?? '—',
                   x.text_rank ?? '—',
                   code(x.key),
@@ -132,7 +142,11 @@ export async function searchTab() {
         'p',
         { class: 'muted' },
         code(`${ix.schema}.${ix.table}.${ix.column}`),
-        ` · words: ${ix.text_search_config} · ${ix.model} (${ix.dimensions}) · created ${when(ix.created_at)}`,
+        ` · words: ${ix.text_search_config} · ${ix.model} (${ix.dimensions}) · close match ≥ ${ix.min_similarity} · ${
+          ix.vector_search === 'hnsw'
+            ? 'HNSW index (pgvector)'
+            : 'exact vector scan (install pgvector for large tables)'
+        } · created ${when(ix.created_at)}`,
       ),
       h(
         'div',
@@ -148,6 +162,37 @@ export async function searchTab() {
         ? h(
             'div',
             { class: 'row' },
+            h(
+              'button',
+              {
+                class: 'ghost small',
+                onclick: async () => {
+                  const v = await formDialog(
+                    `Close-match threshold for ${ix.name}`,
+                    [
+                      {
+                        name: 'min_similarity',
+                        label: 'Threshold (0 to 1)',
+                        type: 'number',
+                        step: '0.01',
+                        value: String(ix.min_similarity),
+                        hint: 'Try a few searches above to see the similarity of good and poor matches.',
+                      },
+                    ],
+                    'Save',
+                  );
+                  if (!v) return;
+                  try {
+                    await api.patch(`/admin/v1/embeddings/${ix.id}`, { min_similarity: Number(v.min_similarity) });
+                    toast('Threshold saved.');
+                    refresh();
+                  } catch (e) {
+                    reportError(e);
+                  }
+                },
+              },
+              'Change threshold',
+            ),
             h(
               'button',
               {

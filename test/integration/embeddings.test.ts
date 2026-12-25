@@ -16,7 +16,7 @@ import { freshServer, newIp } from './helpers.js';
  * EMBEDDINGS_TEST_URL points at a Text Embeddings Inference server with multilingual-e5-small.
  */
 const DB = 'bauta_test_embeddings';
-const DIM = 64;
+const DIM = 512;
 const PAIRS: Record<string, string> = {
   bil: 'car',
   hund: 'dog',
@@ -84,6 +84,8 @@ before(async () => {
     EMBEDDINGS_URL: fakeUrl,
     EMBEDDINGS_DIMENSIONS: String(DIM),
     EMBEDDINGS_INTERVAL_MS: '600000',
+    // The stand-in model's similarities are lower than a real model's: one shared word in six.
+    EMBEDDINGS_MIN_SIMILARITY: '0.25',
   });
   await s.app.ready();
   service = await s.ctx.jwt.serviceKey;
@@ -100,6 +102,7 @@ after(async () => {
   delete process.env.EMBEDDINGS_URL;
   delete process.env.EMBEDDINGS_DIMENSIONS;
   delete process.env.EMBEDDINGS_INTERVAL_MS;
+  delete process.env.EMBEDDINGS_MIN_SIMILARITY;
   await s?.close();
   await new Promise((r) => fake.close(r));
 });
@@ -122,10 +125,17 @@ test('creating an index queues existing rows; the worker embeds them with e5 pas
   assert.equal(idx.embedded, 4, 'the row with no text gets no vector');
   assert.equal(idx.queued, 0);
   assert.equal(list.service.model, 'intfloat/multilingual-e5-small');
+  assert.equal(idx.min_similarity, 0.25, 'a new index starts with the server default');
+  assert.deepEqual(idx.key_columns, ['id']);
   assert.ok(seen.length >= 4 && seen.every((t) => t.startsWith('passage: ')), 'documents carry the passage prefix');
 });
 
-test('bad requests are refused: no primary key, a non-text column, Bauta tables, a duplicate', async () => {
+test('bad requests are refused: no primary key, a non-text column, Bauta tables, a duplicate, a bad threshold', async () => {
+  assert.equal(
+    (await call('POST', '/admin/v1/embeddings', { name: 'x0', table: 'notes', column: 'body', min_similarity: 1.5 }))
+      .statusCode,
+    400,
+  );
   await sql(`CREATE TABLE public.nopk (body text)`);
   assert.equal(
     (await call('POST', '/admin/v1/embeddings', { name: 'x1', table: 'nopk', column: 'body' })).json().code ?? '',
@@ -155,6 +165,9 @@ test('hybrid search: a Norwegian query finds the English row and an English quer
   assert.equal(dog.semantic, true);
   assert.equal(dog.results[0].key, '2', JSON.stringify(dog.results));
   assert.equal(dog.results[0].text_rank, null, 'found by meaning, not by the word');
+  assert.equal(dog.results.length, 1, 'only close matches: unrelated rows are left out');
+  assert.ok(dog.results[0].similarity >= 0.25 && dog.results[0].similarity <= 1);
+  assert.equal(dog.min_similarity, 0.25);
   const car = (await call('POST', `/admin/v1/embeddings/${jobId}/search`, { query: 'red car' })).json();
   assert.equal(car.results[0].key, '1');
   const both = (await call('POST', `/admin/v1/embeddings/${jobId}/search`, { query: 'PostgreSQL indexes' })).json();
@@ -165,6 +178,89 @@ test('hybrid search: a Norwegian query finds the English row and an English quer
   );
   assert.ok(Math.abs(both.results[0].score - 2 / 61) < 1e-9, 'score is 1/(60+1) twice');
   assert.ok(seen.includes('query: PostgreSQL indexes'), 'queries carry the query prefix');
+});
+
+test('the close-match threshold: per request, per index, and words still match below it', async () => {
+  // Above every similarity: no semantic matches, but a word match still counts.
+  const strict = (
+    await call('POST', `/admin/v1/embeddings/${jobId}/search`, { query: 'PostgreSQL', min_similarity: 0.99 })
+  ).json();
+  assert.equal(strict.results.length, 1);
+  assert.equal(strict.results[0].key, '4');
+  assert.equal(strict.results[0].similarity, null);
+  assert.equal(strict.results[0].text_rank, 1);
+  // Zero lets every row with a vector in (ranked), as before the threshold.
+  const all = (await call('POST', `/admin/v1/embeddings/${jobId}/search`, { query: 'hund', min_similarity: 0 })).json();
+  assert.equal(all.results.length, 4);
+  assert.equal(all.results[0].key, '2');
+  assert.equal(
+    (await call('PATCH', `/admin/v1/embeddings/${jobId}`, { min_similarity: 0.99 })).json().min_similarity,
+    0.99,
+  );
+  assert.equal(
+    (await call('POST', `/admin/v1/embeddings/${jobId}/search`, { query: 'hund' })).json().results.length,
+    0,
+  );
+  assert.equal((await call('PATCH', `/admin/v1/embeddings/${jobId}`, { min_similarity: -1 })).statusCode, 400);
+  await call('PATCH', `/admin/v1/embeddings/${jobId}`, { min_similarity: 0.25 });
+});
+
+test('large tables: a full-text GIN index is built on the column and the planner uses it', async () => {
+  let valid = false;
+  for (let i = 0; i < 50 && !valid; i++) {
+    const r = await sql(
+      `SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'bauta_fts_%'`,
+    );
+    valid = r.rows[0]?.indisvalid === true;
+    if (!valid) await new Promise((r2) => setTimeout(r2, 100));
+  }
+  assert.ok(valid, 'the GIN index exists and is valid');
+  const c = await s.ctx.db.pool.connect();
+  try {
+    await c.query('BEGIN; SET LOCAL enable_seqscan = off');
+    const plan = (
+      await c.query(
+        `EXPLAIN SELECT 1 FROM public.notes s WHERE to_tsvector('simple'::regconfig, (s.body)::text) @@ websearch_to_tsquery('simple'::regconfig, 'dog')`,
+      )
+    ).rows
+      .map((r) => r['QUERY PLAN'])
+      .join('\n');
+    assert.match(plan, /bauta_fts_/, plan);
+    await c.query('ROLLBACK');
+  } finally {
+    c.release();
+  }
+  const list = (await call('GET', '/admin/v1/embeddings')).json();
+  const hasPgvector = list.service.pgvector;
+  assert.equal(list.indexes[0].vector_search, hasPgvector ? 'hnsw' : 'exact');
+});
+
+test('a table whose primary key has two columns', async () => {
+  await sql(`CREATE TABLE public.pairs (region text, n int, body text, PRIMARY KEY (region, n))`);
+  await sql(
+    `INSERT INTO public.pairs VALUES ('no', 1, 'Hunden løper'), ('no', 2, 'Snø i dag'), ('se', 1, 'The dog runs')`,
+  );
+  const r = await call('POST', '/admin/v1/embeddings', { name: 'pairs', table: 'pairs', column: 'body' });
+  assert.equal(r.statusCode, 201, r.body);
+  const id = r.json().id;
+  await drain();
+  const keys = (await sql(`SELECT row_key FROM bauta.embeddings WHERE job_id = $1 ORDER BY row_key`, [id])).rows.map(
+    (x) => x.row_key,
+  );
+  assert.deepEqual(keys, ['["no", 1]', '["no", 2]', '["se", 1]']);
+  const hit = (await call('POST', `/admin/v1/embeddings/${id}/search`, { query: 'dog', min_similarity: 0.3 })).json();
+  assert.deepEqual(hit.results.map((x: { key: string }) => x.key).sort(), ['["se", 1]']);
+  assert.equal(hit.results[0].row.region, 'se');
+  await sql(`UPDATE public.pairs SET body = 'En hund' WHERE region = 'no' AND n = 2`);
+  await drain();
+  const two = (await call('POST', `/admin/v1/embeddings/${id}/search`, { query: 'dog', min_similarity: 0.3 })).json();
+  assert.ok(
+    two.results.some((x: { key: string }) => x.key === '["no", 2]'),
+    'the changed row is re-embedded',
+  );
+  await sql(`DELETE FROM public.pairs WHERE region = 'se'`);
+  assert.equal((await sql(`SELECT count(*)::int AS n FROM bauta.embeddings WHERE job_id = $1`, [id])).rows[0].n, 2);
+  assert.equal((await call('DELETE', `/admin/v1/embeddings/${id}`)).statusCode, 204);
 });
 
 test('changed rows are re-embedded, unchanged updates are not, deleted rows lose their vector', async () => {
@@ -274,9 +370,15 @@ test('deleting an index removes its trigger and vectors and leaves the table alo
 
 test('the audit log records index changes', async () => {
   const actions = (
-    await sql(`SELECT action FROM bauta.audit_log WHERE action LIKE 'embeddings.%' ORDER BY id`)
+    await sql(`SELECT action FROM bauta.audit_log WHERE action LIKE 'embeddings.%' AND target = 'notes' ORDER BY id`)
   ).rows.map((r) => r.action);
-  assert.deepEqual(actions, ['embeddings.create', 'embeddings.reembed', 'embeddings.delete']);
+  assert.deepEqual(actions, [
+    'embeddings.create',
+    'embeddings.update',
+    'embeddings.update',
+    'embeddings.reembed',
+    'embeddings.delete',
+  ]);
 });
 
 test(
@@ -291,6 +393,7 @@ test(
       batch: 8,
       intervalMs: 1000,
       timeoutMs: 60_000,
+      minSimilarity: 0.8,
     };
     const docs = [
       'passage: Hunden løper i parken',
