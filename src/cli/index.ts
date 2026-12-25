@@ -69,6 +69,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'allow-danger': { type: 'boolean' },
         'allow-breaking': { type: 'boolean' },
         pull: { type: 'boolean' },
+        'refresh-scripts': { type: 'boolean' },
         unset: { type: 'boolean' },
         'with-data': { type: 'boolean' },
         template: { type: 'string' },
@@ -414,7 +415,12 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         }
         if (sub === 'add-standby') {
           const { addStandby } = await import('./deploy-standby.js');
-          await addStandby(io, { dir: o.dir ?? 'deploy', primaryIp: o['primary-ip'], standbyIp: o['standby-ip'] });
+          await addStandby(io, {
+            dir: o.dir ?? 'deploy',
+            primaryIp: o['primary-ip'],
+            standbyIp: o['standby-ip'],
+            refreshScripts: o['refresh-scripts'],
+          });
           break;
         }
         if (sub === 'add-app-server') {

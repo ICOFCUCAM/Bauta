@@ -224,3 +224,36 @@ test(
     }
   },
 );
+
+test('--refresh-scripts rewrites only the standby scripts, here and for the second server', async () => {
+  const dir = path.join(work, 'refresh');
+  assert.equal((await run('deploy', 'init', dir, '--domain', 'api.example.com', '--yes')).code, 0);
+  assert.equal((await run('deploy', 'add-standby', '--dir', dir, '--refresh-scripts')).code, 1, 'no standby yet');
+  const added = await run(
+    'deploy',
+    'add-standby',
+    '--dir',
+    dir,
+    '--primary-ip',
+    '10.0.0.2',
+    '--standby-ip',
+    '10.0.0.3',
+  );
+  assert.equal(added.code, 0, added.text);
+  const files = ['docker-compose.yml', '.env', 'bauta.env', 'standby-server/.env'];
+  const before = await Promise.all(files.map((f) => readFile(path.join(dir, f), 'utf8')));
+  const fresh = await readFile(path.join(dir, 'standby/start.sh'), 'utf8');
+  // An older script, as written by a previous version.
+  const { writeFile } = await import('node:fs/promises');
+  for (const f of ['standby/start.sh', 'standby-server/standby/rejoin.sh'])
+    await writeFile(path.join(dir, f), 'su-exec postgres true\n');
+  const r = await run('deploy', 'add-standby', '--dir', dir, '--refresh-scripts');
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /updated\s+standby\/start\.sh/);
+  assert.match(r.text, /updated\s+standby-server\/standby\/rejoin\.sh/);
+  assert.match(r.text, /unchanged standby\/rejoin\.sh/);
+  assert.equal(await readFile(path.join(dir, 'standby/start.sh'), 'utf8'), fresh);
+  assert.match(await readFile(path.join(dir, 'standby-server/standby/rejoin.sh'), 'utf8'), /gosu/);
+  assert.equal(((await stat(path.join(dir, 'standby/start.sh'))).mode & 0o777).toString(8), '755');
+  assert.deepEqual(await Promise.all(files.map((f) => readFile(path.join(dir, f), 'utf8'))), before);
+});

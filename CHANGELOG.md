@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Bauta no longer refuses to start, with `DATABASE_SQL_URL` set, when a table belongs to a role it can't grant for: it grants table by table and logs the tables it left out.
+- The standby scripts work on Debian-based PostgreSQL images (`gosu`). `bauta deploy add-standby --refresh-scripts` rewrites an existing standby's scripts with the new version's and changes nothing else.
+
 ### Developer experience (master mandate, phase M5)
 
 Five developer-experience items (`docs/roadmap/MASTER-MANDATE.md`, M5). Every change is additive: no endpoint, response or default changed for valid requests.
