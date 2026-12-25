@@ -428,7 +428,7 @@ kbd {
   min-height: 100%;
 }
 .layout.rail-wide {
-  --rail-w: 196px;
+  --rail-w: 212px;
 }
 
 /* Header: identity, where you are (organisation, project, environment, branch), and tools. */
@@ -625,15 +625,41 @@ kbd {
   border-top: 1px solid var(--border);
 }
 .rail-area {
+  all: unset;
   display: none;
-  padding: var(--space-1) var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) 10px var(--space-1);
   font: 600 10.5px/1 var(--sans);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--side-muted);
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+.rail-area:hover {
+  color: var(--side-text);
+}
+.rail-area:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.rail-area svg {
+  width: 12px;
+  height: 12px;
+  transform: rotate(90deg);
+  transition: transform 0.15s;
 }
 .rail-wide .rail-area {
-  display: block;
+  display: flex;
+}
+/* A folded group keeps its icons when the navigation is narrow; with names, it folds away. */
+.rail-wide .rail-group.collapsed ul {
+  display: none;
+}
+.rail-wide .rail-group.collapsed .rail-area svg {
+  transform: none;
 }
 .rail ul,
 .context ul {
@@ -647,7 +673,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  height: 36px;
+  height: 34px;
   padding: 0 10px;
   border-radius: var(--radius);
   color: var(--side-muted);
@@ -718,9 +744,43 @@ kbd {
   display: none;
 }
 .context-head {
-  padding: var(--space-4) var(--space-4) var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-3);
   display: grid;
-  gap: 2px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-1);
+}
+/* The workspace's own mark, title and what it is for. */
+.context-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius);
+  background: var(--side-active);
+  color: var(--accent);
+}
+.context-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.context-title {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.context-desc,
+.context-head .context-facts {
+  grid-column: 1 / -1;
+}
+.context-desc {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+  color: var(--side-muted);
 }
 .context-area {
   font: 600 10.5px/1 var(--sans);
@@ -732,7 +792,6 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   gap: 2px var(--space-2);
-  margin-top: var(--space-1);
   font: 500 var(--fs-xs) / var(--lh-tight) var(--mono);
   color: var(--side-muted);
 }
@@ -4552,6 +4611,71 @@ tr.clickable {
 }
 
 /* Connect centre (M4.C4): the steps beside the generated setup. */
+/* Connect: the integration centre's ways in, as large tabs. */
+.connect-kinds {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--panel-2, var(--panel));
+}
+.connect-kind {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+.connect-kind:hover {
+  background: var(--side-hover);
+  color: var(--text);
+  text-decoration: none;
+}
+.connect-kind:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.connect-kind.active {
+  background: var(--panel);
+  border-color: var(--border);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  color: var(--text);
+}
+.connect-kind-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--side-active);
+  color: var(--accent);
+}
+.connect-kind-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+}
+.connect-kind-text strong {
+  font-size: var(--fs-sm, 14px);
+  color: var(--text);
+}
+@media (max-width: 1100px) {
+  .connect-kinds {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+  .connect-kind-text > span {
+    display: none;
+  }
+}
 .connect-flow {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
@@ -4847,4 +4971,19 @@ pre.hl .tok-v {
 }
 .deploy-report {
   margin-top: var(--space-6);
+}
+
+/* A section a menu entry opened (?section=…), shown for a moment. */
+.flash {
+  animation: flash 1.2s ease-out;
+}
+@keyframes flash {
+  from {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flash {
+    animation: none;
+  }
 }

@@ -199,7 +199,7 @@ let renderSeq = 0;
 // ---------------------------------------------------------------------------- preferences
 
 const PREFS = 'bauta.studio.prefs';
-/** @returns {{ theme?: 'light' | 'dark'; collapsed?: boolean; railExpanded?: boolean; closedGroups?: string[] }} */
+/** @returns {{ theme?: 'light' | 'dark'; collapsed?: boolean; railExpanded?: boolean; closedGroups?: string[]; closedAreas?: string[] }} */
 function prefs() {
   try {
     return JSON.parse(localStorage.getItem(PREFS) ?? '{}');
@@ -330,16 +330,36 @@ function shell() {
   }).observe(content, { childList: true, subtree: true });
 
   // ---------------------------------------------------------------- module rail (global)
+  // Groups of workspaces (Project, Build, Develop, Observe, Platform), each folding away; the open
+  // workspace's own menu is the second column. Names show unless the navigation is folded to icons.
+  const closedAreas = new Set(p.closedAreas ?? []);
   const rail = h(
     'nav',
-    { class: 'rail', 'aria-label': 'Modules' },
+    { class: 'rail', 'aria-label': 'Workspaces' },
     AREAS.map((a) => {
       const mods = a.modules.map((m) => ({ m, v: visible(m, canSeeNav) })).filter((x) => x.v);
       if (!mods.length) return null;
-      return h(
-        'div',
-        { class: 'rail-group', 'data-area': a.id },
-        h('div', { class: 'rail-area' }, a.label),
+      const group = h('div', { class: ['rail-group', closedAreas.has(a.id) && 'collapsed'], 'data-area': a.id });
+      const head = h(
+        'button',
+        {
+          type: 'button',
+          class: 'rail-area',
+          'aria-expanded': String(!closedAreas.has(a.id)),
+          onclick: () => {
+            const now = group.classList.toggle('collapsed');
+            head.setAttribute('aria-expanded', String(!now));
+            const set = new Set(prefs().closedAreas ?? []);
+            if (now) set.add(a.id);
+            else set.delete(a.id);
+            savePrefs({ closedAreas: [...set] });
+          },
+        },
+        h('span', null, a.label),
+        icon('chevron'),
+      );
+      return append(group, [
+        head,
         h(
           'ul',
           null,
@@ -356,7 +376,7 @@ function shell() {
             ),
           ),
         ),
-      );
+      ]);
     }),
   );
   const railToggle = h(
@@ -364,9 +384,9 @@ function shell() {
     {
       type: 'button',
       class: 'ghost icon-only small rail-toggle',
-      'aria-pressed': String(!!p.railExpanded),
-      title: 'Show module names',
-      'aria-label': 'Show module names',
+      'aria-pressed': String(p.railExpanded !== false),
+      title: 'Show or hide workspace names',
+      'aria-label': 'Show workspace names',
       onclick: () => {
         const on = !layout.classList.contains('rail-wide');
         layout.classList.toggle('rail-wide', on);
@@ -634,7 +654,7 @@ function shell() {
   });
 
   const layout = h('div', {
-    class: ['layout', p.collapsed && 'context-hidden', p.railExpanded && 'rail-wide'],
+    class: ['layout', p.collapsed && 'context-hidden', p.railExpanded !== false && 'rail-wide'],
   });
   const crumbs = h('nav', { class: 'crumbs-bar', 'aria-label': 'Breadcrumb', id: 'crumbs' });
   // The drawer on narrow screens: out of the tab order (inert) while closed; opening it moves focus
@@ -913,8 +933,14 @@ function renderContext(mod) {
     h(
       'div',
       { class: 'context-head' },
-      area ? h('span', { class: 'context-area' }, area.label) : null,
-      h('h2', null, mod.label),
+      h('span', { class: 'context-icon' }, icon(mod.icon)),
+      h(
+        'div',
+        { class: 'context-title' },
+        area ? h('span', { class: 'context-area' }, area.label) : null,
+        h('h2', null, mod.label),
+      ),
+      mod.description ? h('p', { class: 'context-desc' }, mod.description) : null,
       h('div', { class: 'context-facts', 'data-facts': mod.id }, moduleFacts(mod.id)),
     ),
     h(
@@ -1028,7 +1054,9 @@ function renderCrumbs(m, routeNav, mod, item) {
   const page = item && item.label !== label ? item.label : null;
   const raw = m?.[1] ? decodeURIComponent(m[1]) : '';
   // A ~tab is the page itself (already named by its entry); anything else is an object (a user, a bucket).
-  const param = raw.startsWith('~') ? (page ? '' : raw.slice(1)) : raw;
+  // Some routes capture the tab without its ~ (database/~indexes gives "indexes"): that is the entry too.
+  const tabOfItem = !!item && !!raw && item.href.split('?')[0].endsWith(`/~${raw}`);
+  const param = raw.startsWith('~') || tabOfItem ? (page ? '' : raw.replace(/^~/, '')) : raw;
   const trail = [label, page, param].filter(Boolean);
   trail.forEach((t, i) => {
     const last = i === trail.length - 1;
@@ -1065,7 +1093,10 @@ async function route() {
   replace(content, h('div', { class: 'loading', 'aria-busy': 'true' }, 'Loading…'));
   try {
     const page = await match.r.render((match.m ?? []).slice(1).map((p) => decodeURIComponent(p ?? '')));
-    if (seq === renderSeq) replace(content, page);
+    if (seq === renderSeq) {
+      replace(content, page);
+      scrollToSection(content);
+    }
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       api.clear();
@@ -1098,6 +1129,22 @@ async function route() {
       );
     }
   }
+}
+
+/**
+ * A menu entry can open a part of a page (`?section=secrets`): the card whose heading names it.
+ * @param {HTMLElement} content
+ */
+function scrollToSection(content) {
+  const want = new URLSearchParams(location.hash.split('?')[1] ?? '').get('section');
+  if (!want) return;
+  const heading = [...content.querySelectorAll('h2, h3')].find(
+    (el) => el.textContent?.trim().toLowerCase() === want.toLowerCase(),
+  );
+  const box = heading?.closest('.card, section') ?? heading;
+  box?.scrollIntoView({ block: 'start' });
+  box?.classList.add('flash');
+  setTimeout(() => box?.classList.remove('flash'), 1200);
 }
 
 /** Set up (or replace) two-factor authentication, then return to Studio. */

@@ -1390,6 +1390,8 @@ const KINDS = /** @type {const} */ ([
   ['mcp', 'MCP', 'AI coding agents, through Bauta’s MCP server.', ''],
 ]);
 /** @typedef {typeof KINDS[number][0]} Kind */
+/** @type {Record<Kind, Parameters<typeof icon>[0]>} */
+const KIND_ICONS = { framework: 'columns', server: 'topology', direct: 'database', orm: 'table', mcp: 'agent' };
 const SERVER_TARGETS = new Set(['node', 'flask', 'aspnet', 'python', 'csharp', 'javascript']);
 /** Which tab a target belongs to. @param {string} id @returns {Kind} */
 export function kindOf(id) {
@@ -1815,19 +1817,21 @@ export async function connectPage() {
   const current = TARGETS[asked] && kindOf(asked) === kind ? asked : spec[3];
   const link = (/** @type {Record<string, string>} */ p) => `#/connect?${new URLSearchParams(p)}`;
 
+  // The integration centre's five ways in, as tabs: each says what it is for.
   const tabs = h(
     'nav',
-    // While the module sidebar shows these, the shell folds this bar away.
-    { class: 'tabs connect-kinds', 'aria-label': 'How you connect' },
-    KINDS.map(([id, label]) =>
+    { class: 'connect-kinds', 'aria-label': 'How you connect' },
+    KINDS.map(([id, label, what]) =>
       h(
         'a',
         {
           href: id === 'mcp' ? '#/mcp' : link({ method: id }),
-          class: id === kind ? 'active' : '',
+          class: ['connect-kind', id === kind && 'active'],
           'aria-current': id === kind ? 'page' : undefined,
+          'data-kind': id,
         },
-        label,
+        h('span', { class: 'connect-kind-icon' }, icon(KIND_ICONS[id])),
+        h('span', { class: 'connect-kind-text' }, h('strong', null, label), h('span', null, what)),
       ),
     ),
   );
