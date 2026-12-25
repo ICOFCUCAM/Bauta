@@ -141,6 +141,18 @@ test('check and live preview: risk, changes and locks, with nothing changed', as
     p.changes.some((x: { object: string; risk: string }) => /posts\.body/.test(x.object) && x.risk === 'danger'),
   );
   assert.ok(p.changes.some((x: { object: string }) => /authors\.bio/.test(x.object)));
+  // What it does to API clients (M6.1): the dropped column breaks them, the new one is an addition.
+  assert.ok(p.api_impact.breaking >= 1);
+  assert.ok(
+    p.api_impact.changes.some(
+      (x: { level: string; object: string }) => x.level === 'breaking' && x.object === 'posts.body',
+    ),
+  );
+  assert.ok(
+    p.api_impact.changes.some(
+      (x: { level: string; object: string }) => x.level === 'addition' && x.object === 'authors.bio',
+    ),
+  );
   assert.ok(
     p.locks.some(
       (l: { relation: string; mode: string }) => /posts/.test(l.relation) && l.mode === 'AccessExclusiveLock',
@@ -168,6 +180,10 @@ test(
     assert.equal(p.mode, 'scratch');
     assert.equal(p.ok, true, JSON.stringify(p.error));
     assert.ok(p.changes.some((x: { object: string }) => /posts\.slug/.test(x.object)));
+    assert.deepEqual(
+      p.api_impact.changes.map((x: { level: string; object: string }) => `${x.level} ${x.object}`),
+      ['addition posts.slug'],
+    );
     const dbs = await s.ctx.db.query(`SELECT count(*)::int AS n FROM pg_database WHERE datname LIKE 'bauta_preview_%'`);
     assert.equal(dbs.rows[0].n, 0, 'the scratch database is dropped');
   },

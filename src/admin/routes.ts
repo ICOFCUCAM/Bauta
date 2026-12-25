@@ -680,6 +680,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
         dryRun,
         appliedBy: String(admin.actor ?? admin.sub ?? admin.role),
         recordOnly,
+        apiSchemas: ctx.cfg.apiSchemas,
       });
       if (r.applied.length) {
         await schemaNow().load();
@@ -694,6 +695,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
         would_apply: r.wouldApply,
         unchanged: r.unchanged,
         pending,
+        ...(r.apiImpact ? { api_impact: r.apiImpact } : {}),
       };
     } catch (e) {
       if (e instanceof MigrationError) {

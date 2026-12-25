@@ -186,6 +186,31 @@ test('migrations: new, list, dry run (rolled back), up, and protection of applie
     assert.equal((await c.query(`SELECT to_regclass('public.ok_table') IS NULL AS gone`)).rows[0].gone, true);
     await rm('bauta/migrations/0003_broken.sql');
 
+    // The API contract gate (M6.1): a migration that breaks API clients fails validate, and says why.
+    await writeFile(
+      'bauta/migrations/0003_rename_title.sql',
+      `ALTER TABLE public.todos RENAME COLUMN title TO heading;\n`,
+    );
+    const gate = await run('migration', 'validate');
+    assert.equal(gate.code, 1, gate.text);
+    assert.match(gate.text, /API impact: \d+ breaking/);
+    assert.match(gate.text, /todos\.title: Column removed/);
+    assert.match(gate.text, /todos\.heading: New column/);
+    assert.match(gate.text, /--allow-breaking/);
+    const allowed = await run('migration', 'validate', '--allow-breaking');
+    assert.equal(allowed.code, 0, allowed.text);
+    // Additions only: validate passes and lists them.
+    await writeFile('bauta/migrations/0003_rename_title.sql', `ALTER TABLE public.todos ADD COLUMN notes_md text;\n`);
+    const ok = await run('migration', 'validate');
+    assert.equal(ok.code, 0, ok.text);
+    assert.match(ok.text, /API impact: 0 breaking, 0 changing generated types, 1 added/);
+    assert.equal(
+      (await c.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE column_name = 'notes_md'`))
+        .rows[0].n,
+      0,
+    );
+    await rm('bauta/migrations/0003_rename_title.sql');
+
     // Editing an applied migration is refused.
     await appendFile(file, `-- edited later\n`);
     const changed = await run('migration', 'list');

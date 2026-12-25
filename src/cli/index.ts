@@ -67,6 +67,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'dry-run': { type: 'boolean' },
         sessions: { type: 'boolean' },
         'allow-danger': { type: 'boolean' },
+        'allow-breaking': { type: 'boolean' },
         unset: { type: 'boolean' },
         'with-data': { type: 'boolean' },
         template: { type: 'string' },
@@ -207,7 +208,12 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           );
         else if (sub === 'generate')
           await generateMigration(io, await project(), required(rest.join(' '), 'migration generate <description>'));
-        else if (sub === 'validate') await migrateUp(io, await target(), await migrationProject(), { dryRun: true });
+        else if (sub === 'validate')
+          // The API contract gate (M6.1): breaking changes for API clients fail unless allowed.
+          await migrateUp(io, await target(), await migrationProject(), {
+            dryRun: true,
+            failOnBreaking: !o['allow-breaking'],
+          });
         else if (sub === 'diff') {
           const d = await diffMigrations(io, await target(), await project());
           if (d.extra.length || d.missing.length) return 1;

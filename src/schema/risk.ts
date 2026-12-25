@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import pg from 'pg';
+import { apiImpact, type ApiImpact } from './api-impact.js';
 import { diff, overallRisk, type Change, type Risk } from './diff.js';
 import { snapshot } from './catalog.js';
 
@@ -168,6 +169,8 @@ export interface PreviewResult {
   changes: Change[];
   locks: { relation: string; mode: string }[];
   risk: Risk;
+  /** What the change does to REST, GraphQL and RPC clients (M6.1). */
+  api_impact: ApiImpact;
   duration_ms: number;
 }
 
@@ -204,7 +207,7 @@ async function runIn(
 export async function previewLive(
   pool: pg.Pool,
   sql: string,
-  opts: { lockTimeoutMs?: number; statementTimeoutMs?: number } = {},
+  opts: { lockTimeoutMs?: number; statementTimeoutMs?: number; apiSchemas?: string[] } = {},
 ): Promise<PreviewResult> {
   const started = performance.now();
   const checks = checkStatements(sql);
@@ -220,6 +223,7 @@ export async function previewLive(
       changes: [],
       locks: [],
       risk: overallRisk([]),
+      api_impact: { breaking: 0, types: 0, additions: 0, changes: [] },
       duration_ms: 0,
     };
   const c = await pool.connect();
@@ -243,7 +247,7 @@ export async function previewLive(
     const after = (await c.query((await import('./catalog.js')).SNAPSHOT_SQL)).rows[0].snapshot;
     await c.query('ROLLBACK');
     const changes = diff(before, after);
-    return result('live', run, changes, locks, started);
+    return result('live', run, changes, locks, started, apiImpact(before, after, opts.apiSchemas));
   } catch (e) {
     await c.query('ROLLBACK').catch(() => {});
     throw e;
@@ -258,6 +262,7 @@ function result(
   changes: Change[],
   locks: { relation: string; mode: string }[],
   started: number,
+  api_impact: ApiImpact,
 ): PreviewResult {
   const all: Risk[] = [overallRisk(changes), ...run.statements.map((s) => s.risk)];
   const risk: Risk = all.includes('danger') ? 'danger' : all.includes('caution') ? 'caution' : 'safe';
@@ -269,6 +274,7 @@ function result(
     changes,
     locks,
     risk,
+    api_impact,
     duration_ms: Math.round(performance.now() - started),
   };
 }
@@ -296,7 +302,7 @@ function exec(cmd: string, args: string[], env: NodeJS.ProcessEnv, input?: NodeJ
 export async function previewScratch(
   databaseUrl: string,
   sql: string,
-  tools: { pgDump: string; psql: string },
+  tools: { pgDump: string; psql: string; apiSchemas?: string[] },
 ): Promise<PreviewResult> {
   const started = performance.now();
   const checks = checkStatements(sql);
@@ -349,7 +355,14 @@ export async function previewScratch(
           }
         }
         const after = await snapshot(scratch);
-        return result('scratch', { statements, error }, diff(before, after), [], started);
+        return result(
+          'scratch',
+          { statements, error },
+          diff(before, after),
+          [],
+          started,
+          apiImpact(before, after, tools.apiSchemas),
+        );
       }
       await scratch.query('BEGIN');
       const run = await runIn(scratch, sql, checks);
@@ -365,7 +378,7 @@ export async function previewScratch(
       await scratch.query(`SET LOCAL search_path TO ''`);
       const after = (await scratch.query((await import('./catalog.js')).SNAPSHOT_SQL)).rows[0].snapshot;
       await scratch.query('ROLLBACK');
-      return result('scratch', run, diff(before, after), locks, started);
+      return result('scratch', run, diff(before, after), locks, started, apiImpact(before, after, tools.apiSchemas));
     } finally {
       await scratch.end().catch(() => {});
     }

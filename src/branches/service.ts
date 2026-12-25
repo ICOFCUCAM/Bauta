@@ -4,6 +4,7 @@ import type { Database } from '../db/index.js';
 import { applyMigrations, checksumOf, MIGRATION_NAME_RE } from '../db/migrate.js';
 import { ApiError } from '../rest/query.js';
 import { snapshot, type Snapshot } from '../schema/catalog.js';
+import { apiImpact } from '../schema/api-impact.js';
 import { diff, overallRisk, toMigration, type Change } from '../schema/diff.js';
 import { toolPath } from '../schema/risk.js';
 import type { BranchAssets, Fingerprints } from './assets.js';
@@ -54,6 +55,8 @@ export class Branches {
       max: number;
       defaultHours: number;
       log: (m: string) => void;
+      /** The schemas served by the API, for the API impact of a merge (M6.1). */
+      apiSchemas?: string[];
     },
   ) {}
 
@@ -423,6 +426,8 @@ export class Branches {
       main_changes: mainChanges,
       conflicts: [...conflicts, ...assets.conflicts.map((x) => ({ object: x.object, branch: x.branch, main: x.main }))],
       risk: assetDanger.length ? 'danger' : dbRisk,
+      // What merging does to API clients of main (M6.1): the branch's schema changes, as seen by the API.
+      api_impact: apiImpact(b.branch_base ?? b.base_snapshot, branchNow, this.opts.apiSchemas),
       migration: branchChanges.length ? toMigration(branchChanges, `Merge branch ${name}`) : null,
       assets,
     };

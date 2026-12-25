@@ -1012,6 +1012,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     max: cfg.branches.max,
     defaultHours: cfg.branches.defaultHours,
     log: warn,
+    apiSchemas: cfg.apiSchemas,
   });
   // Studio's branch switcher: the database routes follow x-bauta-branch for administrators.
   db.followsBranch = true;

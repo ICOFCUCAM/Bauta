@@ -5,6 +5,7 @@ import { audit, requireService, type Ctx } from '../context.js';
 import { presentedChain, tlsStatus } from '../db/tls.js';
 import { ApiError } from '../rest/query.js';
 import { PLATFORM_SCHEMAS, qi, qname, ql, snapshot, type Snapshot } from './catalog.js';
+import { apiImpact } from './api-impact.js';
 import { ddlFor, type DdlOperation } from './ddl.js';
 import { diff, overallRisk, toMigration } from './diff.js';
 import { toDbml, toMarkdown, toMermaid } from './export.js';
@@ -87,6 +88,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     return {
       changes,
       risk: overallRisk(changes),
+      api_impact: apiImpact(from, to, cfg.apiSchemas),
       migration: toMigration(changes, String(b.title ?? 'Schema changes').slice(0, 200)),
     };
   });
@@ -222,12 +224,14 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
       return previewLive(db.pool, sql, {
         lockTimeoutMs: Number(b.lock_timeout_ms) || undefined,
         statementTimeoutMs: Number(b.statement_timeout_ms) || undefined,
+        apiSchemas: cfg.apiSchemas,
       });
     const bin = cfg.backups.pgBinDir;
     try {
       return await previewScratch(cfg.databaseUrl, sql, {
         pgDump: toolPath(bin, 'pg_dump'),
         psql: toolPath(bin, 'psql'),
+        apiSchemas: cfg.apiSchemas,
       });
     } catch (e) {
       const msg = (e as Error).message;

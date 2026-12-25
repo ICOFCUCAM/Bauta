@@ -202,6 +202,36 @@ export function reviewChange(title, sql) {
               )
             : null,
         ),
+        // What the change does to REST, GraphQL and RPC clients (M6.1).
+        r.api_impact?.changes?.length
+          ? h(
+              'section',
+              { 'aria-label': 'API impact' },
+              h(
+                'h4',
+                null,
+                'API impact ',
+                badge(
+                  r.api_impact.breaking ? `${r.api_impact.breaking} breaking` : 'compatible',
+                  r.api_impact.breaking ? 'bad' : 'good',
+                ),
+              ),
+              h(
+                'ul',
+                { class: 'warnings' },
+                r.api_impact.changes.map((/** @type {any} */ c) =>
+                  h(
+                    'li',
+                    { class: c.level === 'breaking' ? 'error-text' : c.level === 'types' ? 'warn-text' : '' },
+                    badge(c.level === 'addition' ? 'added' : c.level === 'types' ? 'types' : 'breaking', ''),
+                    ' ',
+                    code(c.object),
+                    `: ${c.message}`,
+                  ),
+                ),
+              ),
+            )
+          : null,
       );
     };
     const preview = async (/** @type {'scratch' | 'live'} */ mode) => {

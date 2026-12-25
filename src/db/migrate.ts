@@ -136,6 +136,20 @@ export interface ApplyResult {
   /** Dry run: what would have been applied (all of it was rolled back). */
   wouldApply: string[];
   unchanged: number;
+  /** Dry run with apiSchemas: what the pending migrations do to API clients (M6.1). */
+  apiImpact?: import('../schema/api-impact.js').ApiImpact;
+}
+
+/** The catalog snapshot inside an open transaction, without ending it (and without leaving search_path changed). */
+async function snapshotHere(client: pg.PoolClient) {
+  const { SNAPSHOT_SQL } = await import('../schema/catalog.js');
+  await client.query('SAVEPOINT api_snapshot');
+  try {
+    await client.query(`SET LOCAL search_path TO ''`);
+    return (await client.query(SNAPSHOT_SQL)).rows[0].snapshot as import('../schema/catalog.js').Snapshot;
+  } finally {
+    await client.query('ROLLBACK TO SAVEPOINT api_snapshot');
+  }
 }
 
 /**
@@ -165,7 +179,14 @@ export function migrationLockTimeout(raw = process.env.MIGRATION_LOCK_TIMEOUT): 
 export async function applyMigrations(
   pool: pg.Pool,
   sets: { source: 'core' | 'app'; files: (MigrationFile & { down?: string })[] }[],
-  opts: { dryRun?: boolean; appliedBy?: string; recordOnly?: Set<string>; lockTimeout?: string } = {},
+  opts: {
+    dryRun?: boolean;
+    appliedBy?: string;
+    recordOnly?: Set<string>;
+    lockTimeout?: string;
+    /** With dryRun: compare the API before and after (M6.1). */
+    apiSchemas?: string[];
+  } = {},
 ): Promise<ApplyResult> {
   const client = await pool.connect();
   const result: ApplyResult = { applied: [], wouldApply: [], unchanged: 0 };
@@ -190,6 +211,7 @@ export async function applyMigrations(
         r.checksum,
       ]),
     );
+    const apiBefore = opts.dryRun && opts.apiSchemas ? await snapshotHere(client) : undefined;
     for (const { source, files } of sets) {
       for (const m of [...files].sort((a, b) => (a.name < b.name ? -1 : 1))) {
         if (!NAME_RE.test(m.name))
@@ -281,6 +303,10 @@ export async function applyMigrations(
           );
         }
       }
+    }
+    if (apiBefore) {
+      const { apiImpact } = await import('../schema/api-impact.js');
+      result.apiImpact = apiImpact(apiBefore, await snapshotHere(client), opts.apiSchemas);
     }
     if (opts.dryRun) await client.query('ROLLBACK');
     return result;

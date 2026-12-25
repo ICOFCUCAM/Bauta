@@ -24,7 +24,8 @@ ${bold('Migrations')}  (local stack, or the linked project with --remote)
                [--allow-danger]  ...including ones that drop data (refused otherwise)
                [--dir folder]    ...from another folder, e.g. a Supabase project's supabase/migrations
   migration down --yes           Roll back the last migration with its NNNN_name.down.sql
-  migration validate             Same as up --dry-run
+  migration validate             Same as up --dry-run, and fails when the migrations break API clients
+                                 (--allow-breaking to accept that)
   migration diff                 Drift: differences between the database and your migrations
   migration drift                The same, as changes with their risk (what migration pull writes)
   migration pull <description>   Write changes made in Studio or SQL as a migration (+ down)
