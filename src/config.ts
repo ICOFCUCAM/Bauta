@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { isIP } from 'node:net';
 import { parseCron } from './functions/cron.js';
 import { cidrProblem } from './net/allowlist.js';
@@ -551,8 +552,11 @@ export interface AuthConfig {
   risk: RiskConfig;
   /** Bauta as an OAuth 2.1 / OpenID Connect provider for other apps. */
   oauthServer: { enabled: boolean; authorizationPath: string; dynamicRegistration: boolean };
-  /** SAML 2.0 single sign-on with organizations' identity providers. */
-  saml: { enabled: boolean };
+  /**
+   * SAML 2.0 single sign-on with organizations' identity providers. With the service provider's
+   * key and certificate (M6.15), assertions can be encrypted to Bauta and requests are signed.
+   */
+  saml: { enabled: boolean; spPrivateKey?: string; spCertificate?: string };
   /** Sign-in with a crypto wallet (Sign in with Ethereum / Solana). */
   web3: { ethereum: boolean; solana: boolean };
 }
@@ -762,6 +766,26 @@ export function secretsFromFiles(source: NodeJS.ProcessEnv, problems: string[]):
     delete out[fileVar];
   }
   return out;
+}
+
+/** The SAML service provider's key pair: both or neither, PEM (literal \n allowed), matching. */
+function samlKeys(key: string | undefined, cert: string | undefined, enabled: boolean, problems: string[]) {
+  const pem = (v: string | undefined) => v?.replace(/\\n/g, '\n').trim() || undefined;
+  const spPrivateKey = pem(key);
+  const spCertificate = pem(cert);
+  if (!spPrivateKey && !spCertificate) return { enabled };
+  if (!spPrivateKey || !spCertificate) {
+    problems.push('AUTH_SAML_SP_PRIVATE_KEY and AUTH_SAML_SP_CERTIFICATE go together: set both or neither');
+    return { enabled };
+  }
+  try {
+    const x509 = new X509Certificate(spCertificate);
+    if (!x509.checkPrivateKey(createPrivateKey(spPrivateKey)))
+      problems.push('AUTH_SAML_SP_CERTIFICATE is not the certificate of AUTH_SAML_SP_PRIVATE_KEY');
+  } catch (e) {
+    problems.push(`AUTH_SAML_SP_PRIVATE_KEY / AUTH_SAML_SP_CERTIFICATE: ${(e as Error).message}`);
+  }
+  return { enabled, spPrivateKey, spCertificate };
 }
 
 /**
@@ -1661,7 +1685,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
         authorizationPath: oauthAuthorizationPath,
         dynamicRegistration: bool('AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION', false),
       },
-      saml: { enabled: bool('AUTH_SAML_ENABLED', false) },
+      saml: samlKeys(
+        opt('AUTH_SAML_SP_PRIVATE_KEY'),
+        opt('AUTH_SAML_SP_CERTIFICATE'),
+        bool('AUTH_SAML_ENABLED', false),
+        problems,
+      ),
       web3: {
         ethereum: bool('AUTH_WEB3_ETHEREUM_ENABLED', false),
         solana: bool('AUTH_WEB3_SOLANA_ENABLED', false),

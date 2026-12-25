@@ -260,6 +260,8 @@
 <tr><td><code>AUTH_OAUTH_SERVER_AUTHORIZATION_PATH</code></td><td><code>/oauth/consent</code></td><td>Path on <code>SITE_URL</code> where your site shows the consent screen</td></tr>
 <tr><td><code>AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION</code></td><td><code>false</code></td><td>Let apps register themselves (RFC 7591), e.g. MCP clients</td></tr>
 <tr><td><code>AUTH_SAML_ENABLED</code></td><td><code>false</code></td><td>SAML 2.0 single sign-on with identity providers registered in Studio or the admin API</td></tr>
+<tr><td><code>AUTH_SAML_SP_PRIVATE_KEY</code></td><td></td><td>Bauta's own SAML key (PEM): identity providers can encrypt assertions to it, and logout messages are signed with it. Set with <code>AUTH_SAML_SP_CERTIFICATE</code></td></tr>
+<tr><td><code>AUTH_SAML_SP_CERTIFICATE</code></td><td></td><td>The certificate of that key (PEM), published in Bauta's SAML metadata</td></tr>
 <tr><td><code>AUTH_WEB3_ETHEREUM_ENABLED</code> / <code>AUTH_WEB3_SOLANA_ENABLED</code></td><td><code>false</code></td><td>Sign in with an Ethereum (EIP-4361) or Solana wallet</td></tr>
 <tr><td><code>AUTH_&lt;PROVIDER&gt;_ENABLED</code></td><td><code>true</code></td><td>Switch a configured sign-in provider off without removing its keys</td></tr>
 <tr><td><code>SETTINGS_EDITABLE</code></td><td><code>true</code></td><td><code>false</code>: settings can't be changed from Studio or the admin API; the environment is the only source</td></tr>

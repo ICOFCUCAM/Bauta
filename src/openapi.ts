@@ -729,6 +729,21 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 303: ok('To redirect_to with a code or tokens'), ...errors(400, 403) },
         }),
       },
+      '/auth/v1/sso/saml/logout': {
+        post: op('SSO', 'Sign out of Bauta and of the identity provider (SAML Single Logout)', USER, {
+          description:
+            'Ends the user’s Bauta sessions now. Returns the identity provider’s logout URL to send the browser to, or null when it has no Single Logout endpoint.',
+          requestBody: body({ type: 'object', properties: { redirect_to: { type: 'string' } } }),
+          responses: { 200: ok('{url}'), ...errors(401) },
+        }),
+      },
+      '/auth/v1/sso/saml/slo': {
+        get: op('SSO', 'Single Logout endpoint for the identity provider (HTTP-Redirect, signed messages only)', NONE, {
+          description:
+            'A LogoutRequest ends every Bauta session of that user and is answered with a LogoutResponse; a LogoutResponse to Bauta’s own request sends the browser to redirect_to.',
+          responses: { 303: ok('To the identity provider or redirect_to'), ...errors(400, 404) },
+        }),
+      },
       '/auth/v1/admin/sso/providers': {
         get: op('Auth admin', 'SAML identity providers and the details to give them', SERVICE, {
           responses: { 200: ok('OK') },
@@ -747,6 +762,10 @@ export function openApiSpec(): Record<string, unknown> {
                 metadata_url: { type: 'string' },
                 domains: { type: 'array', items: { type: 'string' } },
                 attribute_mapping: { type: 'object' },
+                want_encrypted_assertions: {
+                  type: 'boolean',
+                  description: 'Refuse assertions not encrypted to Bauta (needs AUTH_SAML_SP_PRIVATE_KEY)',
+                },
               },
             }),
             responses: { 201: ok('Created'), ...errors(400, 409) },
@@ -758,7 +777,7 @@ export function openApiSpec(): Record<string, unknown> {
           parameters: [path('id', 'Provider id')],
           responses: { 200: ok('OK'), ...errors(404) },
         }),
-        put: op('Auth admin', 'Change metadata, domains, attribute mapping, name, or disable it', SERVICE, {
+        put: op('Auth admin', 'Change metadata, domains, attribute mapping, name, encryption, or disable it', SERVICE, {
           parameters: [path('id', 'Provider id')],
           responses: { 200: ok('OK'), ...errors(400, 404, 409) },
         }),

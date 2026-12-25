@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { inflateRawSync } from 'node:zlib';
 import { DOMParser } from '@xmldom/xmldom';
 import { SAML, ValidateInResponseTo, generateServiceProviderMetadata, type CacheProvider } from '@node-saml/node-saml';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -34,6 +35,8 @@ interface ProviderRow {
   metadata_url: string | null;
   attribute_mapping: AttributeMapping;
   name_id_format: string | null;
+  slo_url: string | null;
+  want_encrypted_assertions: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -82,7 +85,12 @@ export function parseIdpMetadata(xml: string) {
   }
   if (!certificates.length) throw new ApiError(400, 'Metadata has no signing certificate', 'saml_metadata_invalid');
   const nameIdFormat = idp.getElementsByTagNameNS(MD, 'NameIDFormat')[0]?.textContent?.trim() || null;
-  return { entityId, ssoUrl, certificates: certificates.slice(0, 5), nameIdFormat };
+  // Single Logout (M6.15): the HTTP-Redirect binding, the one Bauta speaks.
+  const slo = Array.from(idp.getElementsByTagNameNS(MD, 'SingleLogoutService')).find((x) =>
+    x.getAttribute('Binding')?.endsWith('HTTP-Redirect'),
+  );
+  const sloUrl = slo?.getAttribute('Location') || null;
+  return { entityId, ssoUrl, certificates: certificates.slice(0, 5), nameIdFormat, sloUrl };
 }
 
 const DOMAIN = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -91,6 +99,10 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, cfg } = ctx;
   const spEntityId = () => `${cfg.auth.externalUrl}/auth/v1/sso/saml/metadata`;
   const acsUrl = () => `${cfg.auth.externalUrl}/auth/v1/sso/saml/acs`;
+  const sloUrl = () => `${cfg.auth.externalUrl}/auth/v1/sso/saml/slo`;
+  /** Bauta's own key: assertions encrypted to it are decrypted, and requests are signed with it. */
+  const spKey = () => cfg.auth.saml.spPrivateKey;
+  const spCert = () => cfg.auth.saml.spCertificate;
 
   const requireEnabled = () => {
     if (!cfg.auth.saml.enabled)
@@ -101,7 +113,11 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
    * Request ids and used assertions live in the database, so any server can finish a sign-in
    * another started, and a response or assertion is accepted once across all of them.
    */
-  function cacheFor(providerId: string, onSave?: (requestId: string) => Promise<void>) {
+  function cacheFor(
+    providerId: string,
+    onSave?: (requestId: string) => Promise<void>,
+    purpose: 'login' | 'logout' = 'login',
+  ) {
     let consumed: { redirect_to: string; code_challenge: string | null; code_challenge_method: string | null } | null =
       null;
     const cache: CacheProvider = {
@@ -120,16 +136,19 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
         ).rows[0]?.created_at?.toISOString() ?? null,
       removeAsync: async (key) => {
         if (!key) return null;
-        const r = await db.query(`DELETE FROM auth.saml_relay_states WHERE request_id = $1 RETURNING created_at`, [
-          key,
-        ]);
+        // Only this provider's pending messages of this kind: a failed sign-in can't retire a logout.
+        const r = await db.query(
+          `DELETE FROM auth.saml_relay_states
+            WHERE request_id = $1 AND sso_provider_id = $2 AND purpose = $3 RETURNING created_at`,
+          [key, providerId, purpose],
+        );
         return r.rows[0]?.created_at?.toISOString() ?? null;
       },
       consumeAsync: async (key) => {
         const r = await db.query(
           `DELETE FROM auth.saml_relay_states
-            WHERE request_id = $1 AND sso_provider_id = $2 AND expires_at > now() RETURNING *`,
-          [key, providerId],
+            WHERE request_id = $1 AND sso_provider_id = $2 AND purpose = $3 AND expires_at > now() RETURNING *`,
+          [key, providerId, purpose],
         );
         if (!r.rows[0]) return null;
         consumed = r.rows[0];
@@ -165,6 +184,13 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
       maxAssertionAgeMs: 10 * 60_000,
       disableRequestedAuthnContext: true,
       cacheProvider: cache,
+      logoutUrl: p.slo_url ?? p.sso_url,
+      logoutCallbackUrl: sloUrl(),
+      ...(spKey() && {
+        decryptionPvk: spKey(),
+        privateKey: spKey(),
+        signatureAlgorithm: 'sha256' as const,
+      }),
     });
   }
 
@@ -177,6 +203,9 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
       callbackUrl: acsUrl(),
       identifierFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
       wantAssertionsSigned: true,
+      logoutCallbackUrl: sloUrl(),
+      // With Bauta's key: the certificate to encrypt assertions to, and to check signed requests.
+      ...(spCert() && { decryptionPvk: spKey(), decryptionCert: spCert(), publicCerts: spCert() }),
     });
     const download = (req.query as { download?: string }).download === 'true';
     if (download) reply.header('content-disposition', 'attachment; filename="bauta-saml-metadata.xml"');
@@ -239,6 +268,127 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
     scope.post('/auth/v1/sso/saml/acs', acs);
   });
 
+  // ------------------------------------------------------------------ Single Logout (M6.15)
+
+  /** End every session of the users this provider's NameID belongs to. */
+  async function endSessionsFor(providerId: string, nameId: string) {
+    const r = await db.query<{ user_id: string }>(
+      `SELECT user_id FROM auth.identities WHERE provider = $1 AND provider_id = $2`,
+      [`sso:${providerId}`, nameId],
+    );
+    const ids = r.rows.map((x) => x.user_id);
+    if (ids.length) {
+      await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = ANY($1::uuid[]) AND NOT revoked`, [
+        ids,
+      ]);
+      await ctx.jwt.revoked?.sync().catch(() => {});
+    }
+    return ids;
+  }
+
+  /**
+   * The user signs out of Bauta and of their identity provider. Bauta's sessions end now; the
+   * answer is the provider's logout URL (a signed LogoutRequest when Bauta has its key), or null
+   * when the provider has no Single Logout endpoint.
+   */
+  app.post('/auth/v1/sso/saml/logout', async (req) => {
+    requireEnabled();
+    const claims = await claimsFor(ctx, req);
+    if (!claims.sub || claims.role !== 'authenticated') throw new ApiError(401, 'Sign in first', 'no_authorization');
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const identity = (
+      await db.query(
+        `SELECT i.provider_id, i.identity_data, p.* FROM auth.identities i
+           JOIN auth.sso_providers p ON i.provider = 'sso:' || p.id::text
+          WHERE i.user_id = $1 ORDER BY i.last_sign_in_at DESC NULLS LAST LIMIT 1`,
+        [claims.sub],
+      )
+    ).rows[0] as (ProviderRow & { provider_id: string; identity_data: Record<string, unknown> }) | undefined;
+    await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1 AND NOT revoked`, [claims.sub]);
+    await ctx.jwt.revoked?.sync().catch(() => {});
+    if (!identity || !identity.slo_url || identity.disabled) return { url: null };
+    const redirectTo = safeRedirect(cfg.auth, body.redirect_to);
+    const { cache } = cacheFor(
+      identity.id,
+      async (requestId) => {
+        await db.query(
+          `INSERT INTO auth.saml_relay_states (sso_provider_id, request_id, redirect_to, purpose, expires_at)
+         VALUES ($1, $2, $3, 'logout', now() + make_interval(secs => $4))`,
+          [identity.id, requestId, redirectTo, RELAY_TTL_SEC],
+        );
+      },
+      'logout',
+    );
+    const url = await samlFor(identity, cache).getLogoutUrlAsync(
+      {
+        issuer: identity.entity_id,
+        nameID: identity.provider_id,
+        nameIDFormat: String(identity.identity_data.name_id_format ?? identity.name_id_format ?? ''),
+        ...(identity.identity_data.session_index ? { sessionIndex: String(identity.identity_data.session_index) } : {}),
+      },
+      randomBytes(16).toString('hex'),
+      {},
+    );
+    return { url };
+  });
+
+  /**
+   * The identity provider's side, HTTP-Redirect binding: a signed LogoutRequest (the user signed
+   * out elsewhere: their Bauta sessions end, and Bauta answers with a LogoutResponse), or the
+   * signed LogoutResponse to Bauta's own request (back to where the user was going). Unsigned
+   * messages are refused.
+   */
+  app.get('/auth/v1/sso/saml/slo', async (req, reply) => {
+    const fail = (status: number, code: string, message: string) => {
+      req.log.warn({ code, message }, 'saml logout refused');
+      return reply.code(status).type('application/json').send({ code, message });
+    };
+    if (!cfg.auth.saml.enabled) return fail(404, 'saml_provider_disabled', 'SAML single sign-on is turned off');
+    const raw = req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : '';
+    const q = new URLSearchParams(raw);
+    const message = q.get('SAMLRequest') ?? q.get('SAMLResponse');
+    if (!message || raw.length > 64 * 1024)
+      return fail(400, 'saml_message_missing', 'SAMLRequest or SAMLResponse is required');
+    let xml = '';
+    try {
+      xml = inflateRawSync(Buffer.from(message, 'base64'), { maxOutputLength: 256 * 1024 }).toString('utf8');
+    } catch {
+      return fail(400, 'saml_message_invalid', 'The message is not a deflated SAML message');
+    }
+    const issuer = /<(?:\w+:)?Issuer\b[^>]*>\s*([^<\s]+)\s*<\/(?:\w+:)?Issuer>/.exec(xml)?.[1];
+    const provider: ProviderRow | undefined = issuer
+      ? (await db.query(`SELECT * FROM auth.sso_providers WHERE entity_id = $1`, [issuer])).rows[0]
+      : undefined;
+    if (!provider || provider.disabled) return fail(400, 'saml_idp_not_found', 'Unknown or disabled identity provider');
+    const { cache, consumed } = cacheFor(provider.id, undefined, 'logout');
+    const saml = samlFor(provider, cache);
+    let result;
+    try {
+      result = await saml.validateRedirectAsync(raw);
+    } catch (e) {
+      ctx.sentinel.record({
+        ip: req.ip,
+        kind: 'saml_logout_rejected',
+        category: 'sso',
+        severity: 2,
+        detail: { provider: provider.id, reason: (e as Error).message.slice(0, 200) },
+      });
+      return fail(400, 'saml_logout_invalid', (e as Error).message.slice(0, 300));
+    }
+    if (q.get('SAMLRequest')) {
+      const profile = result.profile;
+      if (!profile?.nameID) return fail(400, 'saml_logout_invalid', 'The LogoutRequest names no one');
+      const users = await endSessionsFor(provider.id, profile.nameID);
+      await audit(ctx, req, { role: 'service_role', actor: `sso:${provider.id}` }, 'auth.sso.logout', provider.id, {
+        users: users.length,
+      });
+      const url = await saml.getLogoutResponseUrlAsync(profile, result.relayState ?? '', {}, true);
+      return reply.redirect(url, 303);
+    }
+    const relay = consumed();
+    return reply.redirect(relay?.redirect_to ?? cfg.auth.siteUrl, 303);
+  });
+
   async function acs(req: FastifyRequest, reply: FastifyReply) {
     const fail = (status: number, code: string, message: string) => {
       req.log.warn({ code, message }, 'saml sign-in refused');
@@ -258,6 +408,9 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
       : undefined;
     if (!provider || provider.disabled) return fail(400, 'saml_idp_not_found', 'Unknown or disabled identity provider');
 
+    // A provider that must encrypt: a response with a readable assertion is refused, whatever else.
+    if (provider.want_encrypted_assertions && !/<(?:\w+:)?EncryptedAssertion\b/.test(xml))
+      return fail(400, 'saml_assertion_not_encrypted', 'This provider must encrypt its assertions');
     const { cache, consumed } = cacheFor(provider.id);
     let profile;
     try {
@@ -387,14 +540,38 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
       attribute_mapping: p.attribute_mapping,
       name_id_format: p.name_id_format,
       certificates: p.certificates.length,
+      slo_url: p.slo_url,
+      want_encrypted_assertions: p.want_encrypted_assertions,
     },
     domains: (
       await db.query(`SELECT domain FROM auth.sso_domains WHERE sso_provider_id = $1 ORDER BY domain`, [p.id])
     ).rows.map((r) => ({ domain: r.domain })),
-    sp: { entity_id: spEntityId(), acs_url: acsUrl(), metadata_url: spEntityId() },
+    sp: spInfo(),
     created_at: p.created_at,
     updated_at: p.updated_at,
   });
+
+  const spInfo = () => ({
+    entity_id: spEntityId(),
+    acs_url: acsUrl(),
+    slo_url: sloUrl(),
+    metadata_url: spEntityId(),
+    // Whether Bauta has its own key: needed to receive encrypted assertions.
+    encryption: Boolean(spCert()),
+  });
+
+  function encryptedFrom(v: unknown): boolean | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'boolean')
+      throw new ApiError(400, 'want_encrypted_assertions must be true or false', 'validation_failed');
+    if (v && !spCert())
+      throw new ApiError(
+        400,
+        'Encrypted assertions need Bauta’s own key: set AUTH_SAML_SP_PRIVATE_KEY and AUTH_SAML_SP_CERTIFICATE',
+        'saml_sp_key_missing',
+      );
+    return v;
+  }
 
   /** Metadata from the request: pasted XML, or fetched from a URL (outbound guard applies). */
   async function metadataFrom(body: Record<string, unknown>) {
@@ -476,11 +653,7 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/auth/v1/admin/sso/providers', async (req) => {
     await requireService(ctx, req);
     const rows = (await db.query(`SELECT * FROM auth.sso_providers ORDER BY created_at DESC`)).rows as ProviderRow[];
-    return {
-      items: await Promise.all(rows.map(view)),
-      enabled: cfg.auth.saml.enabled,
-      sp: { entity_id: spEntityId(), acs_url: acsUrl(), metadata_url: spEntityId() },
-    };
+    return { items: await Promise.all(rows.map(view)), enabled: cfg.auth.saml.enabled, sp: spInfo() };
   });
 
   app.post('/auth/v1/admin/sso/providers', async (req, reply) => {
@@ -494,13 +667,25 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
     const domains = domainsFrom(body.domains) ?? [];
     const mapping = mappingFrom(body.attribute_mapping) ?? {};
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) || null : null;
+    const encrypted = encryptedFrom(body.want_encrypted_assertions) ?? false;
     const row = await tx(async (c) => {
       const r = (
         await c.query(
           `INSERT INTO auth.sso_providers (name, entity_id, sso_url, certificates, metadata_xml, metadata_url,
-                                           attribute_mapping, name_id_format)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-          [name, parsed.entityId, parsed.ssoUrl, parsed.certificates, meta.xml, meta.url, mapping, parsed.nameIdFormat],
+                                           attribute_mapping, name_id_format, slo_url, want_encrypted_assertions)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+          [
+            name,
+            parsed.entityId,
+            parsed.ssoUrl,
+            parsed.certificates,
+            meta.xml,
+            meta.url,
+            mapping,
+            parsed.nameIdFormat,
+            parsed.sloUrl,
+            encrypted,
+          ],
         )
       ).rows[0] as ProviderRow;
       await setDomains(c, r.id, domains);
@@ -536,6 +721,7 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
     const mapping = mappingFrom(body.attribute_mapping);
     if (body.disabled !== undefined && typeof body.disabled !== 'boolean')
       throw new ApiError(400, 'disabled must be true or false', 'validation_failed');
+    const encrypted = encryptedFrom(body.want_encrypted_assertions);
     const row = await tx(async (c) => {
       const r = (
         await c.query(
@@ -543,7 +729,9 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
               SET sso_url = coalesce($2, sso_url), certificates = coalesce($3, certificates),
                   metadata_xml = coalesce($4, metadata_xml), metadata_url = CASE WHEN $4::text IS NULL THEN metadata_url ELSE $5 END,
                   attribute_mapping = coalesce($6, attribute_mapping), disabled = coalesce($7, disabled),
-                  name = CASE WHEN $8 THEN $9 ELSE name END, updated_at = now()
+                  name = CASE WHEN $8 THEN $9 ELSE name END,
+                  slo_url = CASE WHEN $4::text IS NULL THEN slo_url ELSE $10 END,
+                  want_encrypted_assertions = coalesce($11, want_encrypted_assertions), updated_at = now()
             WHERE id = $1 RETURNING *`,
           [
             p.id,
@@ -555,6 +743,8 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
             body.disabled ?? null,
             typeof body.name === 'string',
             typeof body.name === 'string' ? body.name.trim().slice(0, 100) || null : null,
+            parsed?.sloUrl ?? null,
+            encrypted ?? null,
           ],
         )
       ).rows[0] as ProviderRow;

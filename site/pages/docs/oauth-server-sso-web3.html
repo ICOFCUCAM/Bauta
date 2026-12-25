@@ -254,7 +254,8 @@
 <li><strong>Entity ID and metadata</strong>: <code>API_EXTERNAL_URL/auth/v1/sso/saml/metadata</code></li>
 <li><strong>ACS (reply) URL</strong>: <code>API_EXTERNAL_URL/auth/v1/sso/saml/acs</code></li>
 <li><strong>NameID</strong>: email address</li>
-<li><strong>Assertions</strong>: must be signed</li>
+<li><strong>Assertions</strong>: must be signed; they may be encrypted (below)</li>
+<li><strong>Single Logout URL</strong> (HTTP-Redirect binding): <code>API_EXTERNAL_URL/auth/v1/sso/saml/slo</code></li>
 </ul></li>
 <li><p>Add the identity provider in Studio, or with <code>POST /auth/v1/admin/sso/providers</code>:</p>
 <ul>
@@ -289,6 +290,17 @@ location.href = url;</code></pre>
 <li><strong>Firewall</strong>: Sentinel records rejected responses.</li>
 </ul>
 <p>Identities are named <code>sso:&lt;provider id&gt;</code>, with the NameID as their id.</p>
+<h3 id="encrypted-assertions">Encrypted assertions</h3>
+<p>Give Bauta its own key pair and identity providers can encrypt assertions to it:</p>
+<pre class="code"><code class="language-bash">openssl req -x509 -newkey rsa:3072 -nodes -days 1095 -subj &quot;/CN=bauta-saml&quot; -keyout saml.key -out saml.crt</code></pre>
+<p>Set <code>AUTH_SAML_SP_PRIVATE_KEY</code> (or <code>AUTH_SAML_SP_PRIVATE_KEY_FILE</code>) and <code>AUTH_SAML_SP_CERTIFICATE</code>. Bauta's metadata then carries the certificate for encryption, and Bauta signs its logout messages with the key. An encrypted assertion is decrypted first, then its signature is checked as usual. To refuse readable assertions from a provider, tick <strong>Require encrypted assertions</strong> (<code>want_encrypted_assertions: true</code>).</p>
+<h3 id="single-logout">Single Logout</h3>
+<ul>
+<li><strong>The user signs out in your app</strong>: call <code>POST /auth/v1/sso/saml/logout</code> with their access token (and <code>redirect_to</code>). Their Bauta sessions end at once. Send the browser to the returned <code>url</code> so they sign out of the identity provider too; it comes back to <code>redirect_to</code>. <code>url</code> is null when the provider has no Single Logout endpoint in its metadata.</li>
+<li><strong>The user signs out elsewhere</strong>: the identity provider sends a LogoutRequest to <code>/auth/v1/sso/saml/slo</code>. Every Bauta session of that user ends, and Bauta answers with a LogoutResponse.</li>
+<li>Only signed messages are accepted, in the HTTP-Redirect binding. A LogoutResponse must answer a logout Bauta started, once. A pending logout can't be used as a pending sign-in.</li>
+<li>Each logout from the identity provider is in the audit log (<code>auth.sso.logout</code>).</li>
+</ul>
 <p>Managing providers:</p>
 <ul>
 <li>Studio needs the <code>security:write</code> permission, because an identity provider vouches for every account in its domains.</li>

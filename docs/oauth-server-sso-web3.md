@@ -104,7 +104,8 @@ Company users sign in through their identity provider (Okta, Microsoft Entra ID,
    - **Entity ID and metadata**: `API_EXTERNAL_URL/auth/v1/sso/saml/metadata`
    - **ACS (reply) URL**: `API_EXTERNAL_URL/auth/v1/sso/saml/acs`
    - **NameID**: email address
-   - **Assertions**: must be signed
+   - **Assertions**: must be signed; they may be encrypted (below)
+   - **Single Logout URL** (HTTP-Redirect binding): `API_EXTERNAL_URL/auth/v1/sso/saml/slo`
 2. Add the identity provider in Studio, or with `POST /auth/v1/admin/sso/providers`:
    - Its metadata URL (fetched through the outbound guard) or the pasted metadata XML.
    - The email domains it answers for. Each domain belongs to one provider.
@@ -136,6 +137,23 @@ What is checked:
 - **Firewall**: Sentinel records rejected responses.
 
 Identities are named `sso:<provider id>`, with the NameID as their id.
+
+### Encrypted assertions
+
+Give Bauta its own key pair and identity providers can encrypt assertions to it:
+
+```bash
+openssl req -x509 -newkey rsa:3072 -nodes -days 1095 -subj "/CN=bauta-saml" -keyout saml.key -out saml.crt
+```
+
+Set `AUTH_SAML_SP_PRIVATE_KEY` (or `AUTH_SAML_SP_PRIVATE_KEY_FILE`) and `AUTH_SAML_SP_CERTIFICATE`. Bauta's metadata then carries the certificate for encryption, and Bauta signs its logout messages with the key. An encrypted assertion is decrypted first, then its signature is checked as usual. To refuse readable assertions from a provider, tick **Require encrypted assertions** (`want_encrypted_assertions: true`).
+
+### Single Logout
+
+- **The user signs out in your app**: call `POST /auth/v1/sso/saml/logout` with their access token (and `redirect_to`). Their Bauta sessions end at once. Send the browser to the returned `url` so they sign out of the identity provider too; it comes back to `redirect_to`. `url` is null when the provider has no Single Logout endpoint in its metadata.
+- **The user signs out elsewhere**: the identity provider sends a LogoutRequest to `/auth/v1/sso/saml/slo`. Every Bauta session of that user ends, and Bauta answers with a LogoutResponse.
+- Only signed messages are accepted, in the HTTP-Redirect binding. A LogoutResponse must answer a logout Bauta started, once. A pending logout can't be used as a pending sign-in.
+- Each logout from the identity provider is in the audit log (`auth.sso.logout`).
 
 Managing providers:
 
