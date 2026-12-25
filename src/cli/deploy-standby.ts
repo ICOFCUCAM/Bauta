@@ -285,9 +285,11 @@ async function refreshStandbyScripts(io: Io, dir: string) {
   for (const d of folders)
     for (const [name, text] of scripts) {
       const file = path.join(d, name);
-      const changed = !existsSync(file) || (await readFile(file, 'utf8')) !== text;
+      // Read, don't check first: a missing file is simply "updated" (no gap between check and use).
+      const before = await readFile(file, 'utf8').catch(() => null);
       await writeFile(file, text, { mode: 0o755 });
       await chmod(file, 0o755);
+      const changed = before !== text;
       io.out(`${changed ? 'updated  ' : 'unchanged'} ${path.relative(dir, file)}`);
     }
   if (folders.some((d) => d.includes('standby-server')))
