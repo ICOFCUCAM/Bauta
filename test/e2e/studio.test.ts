@@ -2610,7 +2610,13 @@ test('branches: data masking rules from a suggestion, then removed', async () =>
       has: page.locator('code:text-is("public.e2e_people.contact_email")'),
     });
     await row.getByRole('button', { name: 'Mask' }).click();
-    await page.waitForSelector('td code:text-is("public.e2e_people.contact_email")');
+    // The rules table's row, which has a Remove button: the suggestion's own row shows the same column already.
+    await page
+      .locator('tr', {
+        has: page.locator('code:text-is("public.e2e_people.contact_email")'),
+        hasText: 'Remove',
+      })
+      .waitFor();
     assert.deepEqual(await s.ctx.db.query(`SELECT strategy FROM bauta.branch_masks`).then((r) => r.rows), [
       { strategy: 'email' },
     ]);
