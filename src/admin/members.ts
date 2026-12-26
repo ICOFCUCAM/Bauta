@@ -42,7 +42,7 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const INVITE_DAYS = 7;
 const MFA_PENDING_MINUTES = 5;
 const MAX_MFA_ATTEMPTS = 5;
-const ISSUER = 'Bauta Studio';
+const ISSUER = 'BautaBase Studio';
 const RESET_MINUTES = 60;
 /** One reset email per member at most this often. */
 const RESET_RESEND_MINUTES = 2;
@@ -370,9 +370,9 @@ export class MemberService {
     const link = url.toString();
     await this.mailer.send({
       to: email,
-      subject: 'Reset your Bauta Studio password',
-      text: `Someone asked to reset the password for ${email} in Bauta Studio.\n\nChoose a new password: ${link}\n\nThe link works once, for ${RESET_MINUTES} minutes. If it wasn't you, ignore this email: your password stays as it is.`,
-      html: `<p>Someone asked to reset the password for <b>${email.replace(/[<>&"]/g, '')}</b> in Bauta Studio.</p><p><a href="${link}">Choose a new password</a></p><p>The link works once, for ${RESET_MINUTES} minutes. If it wasn't you, ignore this email: your password stays as it is.</p>`,
+      subject: 'Reset your BautaBase Studio password',
+      text: `Someone asked to reset the password for ${email} in BautaBase Studio.\n\nChoose a new password: ${link}\n\nThe link works once, for ${RESET_MINUTES} minutes. If it wasn't you, ignore this email: your password stays as it is.`,
+      html: `<p>Someone asked to reset the password for <b>${email.replace(/[<>&"]/g, '')}</b> in BautaBase Studio.</p><p><a href="${link}">Choose a new password</a></p><p>The link works once, for ${RESET_MINUTES} minutes. If it wasn't you, ignore this email: your password stays as it is.</p>`,
     });
   }
 
@@ -417,7 +417,7 @@ export class MemberService {
     if (!sso) throw new ApiError(404, 'Single sign-on is not set up', 'sso_disabled');
     const email = p.email.toLowerCase();
     const domain = email.split('@')[1] ?? '';
-    // `*`: every verified email the provider vouches for (for a Bauta organisation as the provider).
+    // `*`: every verified email the provider vouches for (for a BautaBase organisation as the provider).
     if (!sso.domains.includes('*') && !sso.domains.includes(domain))
       throw new ApiError(403, `${domain} is not a domain allowed to sign in here`, 'sso_domain_not_allowed');
     let joined = false;
@@ -599,16 +599,16 @@ export class MemberService {
     const safe = (v: string) => v.replace(/[<>&"]/g, '');
     await this.mailer.send({
       to: email,
-      subject: 'Confirm your new Bauta Studio email address',
-      text: `${m.email} asked to use this address to sign in to Bauta Studio.\n\nConfirm it: ${link}\n\nThe link works once, for ${RESET_MINUTES} minutes.`,
-      html: `<p><b>${safe(m.email)}</b> asked to use this address to sign in to Bauta Studio.</p><p><a href="${link}">Confirm the new address</a></p><p>The link works once, for ${RESET_MINUTES} minutes.</p>`,
+      subject: 'Confirm your new BautaBase Studio email address',
+      text: `${m.email} asked to use this address to sign in to BautaBase Studio.\n\nConfirm it: ${link}\n\nThe link works once, for ${RESET_MINUTES} minutes.`,
+      html: `<p><b>${safe(m.email)}</b> asked to use this address to sign in to BautaBase Studio.</p><p><a href="${link}">Confirm the new address</a></p><p>The link works once, for ${RESET_MINUTES} minutes.</p>`,
     });
     await this.mailer
       .send({
         to: m.email,
-        subject: 'Your Bauta Studio email address is changing',
-        text: `Someone signed in as you asked to change your Bauta Studio address to ${email}. It changes once the new address is confirmed. If it wasn't you, change your password and tell an owner.`,
-        html: `<p>Someone signed in as you asked to change your Bauta Studio address to <b>${safe(email)}</b>. It changes once the new address is confirmed.</p><p>If it wasn't you, change your password and tell an owner.</p>`,
+        subject: 'Your BautaBase Studio email address is changing',
+        text: `Someone signed in as you asked to change your BautaBase Studio address to ${email}. It changes once the new address is confirmed. If it wasn't you, change your password and tell an owner.`,
+        html: `<p>Someone signed in as you asked to change your BautaBase Studio address to <b>${safe(email)}</b>. It changes once the new address is confirmed.</p><p>If it wasn't you, change your password and tell an owner.</p>`,
       })
       .catch(() => {});
     return { pending_email: email };

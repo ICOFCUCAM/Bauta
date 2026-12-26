@@ -8,7 +8,7 @@ import { newSecret } from './project.js';
 
 /**
  * `bauta deploy init`: a secure single-server deployment (design 04). PostgreSQL stays private,
- * Caddy is the only public service and handles HTTPS, Bauta runs read-only as a non-superuser
+ * Caddy is the only public service and handles HTTPS, BautaBase runs read-only as a non-superuser
  * database role with daily encrypted backups and required MFA for owners and admins.
  */
 
@@ -22,9 +22,9 @@ export interface DeployOptions {
   siteUrl?: string;
   email?: string;
   pitr?: boolean;
-  /** Run ClamAV beside Bauta and scan every upload (needs about 1.5 GB more memory). */
+  /** Run ClamAV beside BautaBase and scan every upload (needs about 1.5 GB more memory). */
   clamav?: boolean;
-  /** Run a local embedding model beside Bauta for semantic search (needs about 1 GB more memory). */
+  /** Run a local embedding model beside BautaBase for semantic search (needs about 1 GB more memory). */
   embeddings?: boolean;
   version?: string;
   yes?: boolean;
@@ -82,7 +82,7 @@ ${limits('CLAMAV', '2g', '1', 256)}    restart: unless-stopped
  * its first start it downloads the model (about 470 MB) from huggingface.co into its volume.
  */
 const embeddingsService = `
-  # Semantic search (EMBEDDINGS_URL in bauta.env). Bauta works without it: rows keep changing, the
+  # Semantic search (EMBEDDINGS_URL in bauta.env). BautaBase works without it: rows keep changing, the
   # embedding queue waits, and search falls back to full-text ranking.
   embeddings:
     image: ${pinnable('EMBEDDINGS')}
@@ -110,7 +110,7 @@ ${limits('DB', '2g', '2', 1024)}    restart: unless-stopped
       BAUTA_API_DB_PASSWORD: \${BAUTA_API_DB_PASSWORD:-}
       BAUTA_SQL_DB_PASSWORD: \${BAUTA_SQL_DB_PASSWORD:-}
       BAUTA_PITR: '${o.pitr ? '1' : ''}'
-    # Not published: only Bauta reaches the database, over the private network.
+    # Not published: only BautaBase reaches the database, over the private network.
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./initdb:/docker-entrypoint-initdb.d:ro
@@ -141,7 +141,7 @@ ${limits('BAUTA', '2g', '2', 512)}    restart: unless-stopped
     tmpfs: [/tmp]
     security_opt:
       - no-new-privileges:true
-      # Docker's own profiles, unless the Bauta container profiles are installed on the host
+      # Docker's own profiles, unless the BautaBase container profiles are installed on the host
       # (docs/functions.md#os-sandbox). They apply to this container only.
       - apparmor=\${BAUTA_APPARMOR_PROFILE:-docker-default}
       - seccomp=\${BAUTA_SECCOMP_PROFILE:-builtin}
@@ -161,7 +161,7 @@ ${limits('CADDY', '512m', '1', 256)}    restart: unless-stopped
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
-    # Start serving once Bauta is healthy, so the first requests don't meet a 503.
+    # Start serving once BautaBase is healthy, so the first requests don't meet a 503.
     depends_on:
       bauta:
         condition: service_healthy
@@ -179,7 +179,7 @@ ${o.clamav ? '  clamav-data:\n' : ''}${o.embeddings ? '  embeddings-data:\n' : '
 export const caddyfile = (
   email: string,
   proxySecret: string,
-) => `# HTTPS for Bauta, with certificates from Let's Encrypt renewed automatically.
+) => `# HTTPS for BautaBase, with certificates from Let's Encrypt renewed automatically.
 ${email ? `{\n\temail ${email}\n}\n\n` : ''}{$BAUTA_DOMAIN} {
 	encode zstd gzip
 	header {
@@ -200,7 +200,7 @@ ${email ? `{\n\temail ${email}\n}\n\n` : ''}{$BAUTA_DOMAIN} {
 
 export const INITDB = `#!/bin/sh
 # Runs once, when the database volume is first created (docker-entrypoint-initdb.d).
-# Bauta connects as "bauta", a non-superuser owner, never as postgres.
+# BautaBase connects as "bauta", a non-superuser owner, never as postgres.
 set -eu
 psql -v ON_ERROR_STOP=1 --username postgres --dbname bauta <<SQL
 CREATE ROLE bauta LOGIN CREATEDB PASSWORD '$BAUTA_DB_PASSWORD';
@@ -212,14 +212,14 @@ SQL
 if [ -n "\${BAUTA_API_DB_PASSWORD:-}" ]; then
   # API requests from users log in as bauta_api: it owns nothing and can only become anon or
   # authenticated, so SQL that escapes a request's role (an injected set_config('role', ...))
-  # gains nothing. Bauta itself and service_role requests use "bauta".
+  # gains nothing. BautaBase itself and service_role requests use "bauta".
   psql -v ON_ERROR_STOP=1 --username postgres --dbname bauta <<SQL
 CREATE ROLE bauta_api LOGIN NOINHERIT PASSWORD '$BAUTA_API_DB_PASSWORD';
 GRANT anon, authenticated TO bauta_api;
 SQL
 fi
 if [ -n "\${BAUTA_SQL_DB_PASSWORD:-}" ]; then
-  # SQL from developers (members without sql:owner) logs in as bauta_sql: Bauta gives it rights on
+  # SQL from developers (members without sql:owner) logs in as bauta_sql: BautaBase gives it rights on
   # the app schemas only, never on its own tables, so it can't make anyone an owner. bauta is a
   # member, to see and manage what developers create.
   psql -v ON_ERROR_STOP=1 --username postgres --dbname bauta <<SQL
@@ -231,7 +231,7 @@ fi
 psql -v ON_ERROR_STOP=1 --username postgres --dbname bauta <<SQL
 ALTER DATABASE bauta OWNER TO bauta;
 ALTER SCHEMA public OWNER TO bauta;
--- Database failover (bauta deploy add-standby): Bauta sees replication status and can promote a
+-- Database failover (bauta deploy add-standby): BautaBase sees replication status and can promote a
 -- standby; wal_log_hints lets a failed primary rejoin with pg_rewind.
 GRANT pg_read_all_stats TO bauta;
 GRANT EXECUTE ON FUNCTION pg_promote(boolean, integer) TO bauta;
@@ -293,7 +293,7 @@ DATABASE_URL=postgres://bauta:${o.dbPassword}@db:5432/bauta
 DATABASE_API_URL=postgres://bauta_api:${o.apiDbPassword}@db:5432/bauta
 ${
   o.sqlDbPassword
-    ? `# SQL from developers runs as bauta_sql, which has no rights on Bauta's own tables.
+    ? `# SQL from developers runs as bauta_sql, which has no rights on BautaBase's own tables.
 DATABASE_SQL_URL=postgres://bauta_sql:${o.sqlDbPassword}@db:5432/bauta
 `
     : ''
@@ -335,7 +335,7 @@ EMBEDDINGS_URL=http://embeddings:80
 }
 
 function readme(o: { domain: string }): string {
-  return `# Bauta deployment for ${o.domain}
+  return `# BautaBase deployment for ${o.domain}
 
 Generated by \`bauta deploy init\`. Everything this server needs is in this folder.
 

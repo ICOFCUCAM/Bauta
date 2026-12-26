@@ -28,7 +28,7 @@ import {
  * Every step is in the tamper-evident audit log.
  */
 
-/** Text that may name Bauta's own schema (bauta.*): the word, or a Unicode-escaped identifier. */
+/** Text that may name BautaBase's own schema (bauta.*): the word, or a Unicode-escaped identifier. */
 const NAMES_BAUTA = /\bbauta\b|u&"/i;
 
 export interface CatalogEntry {
@@ -65,7 +65,7 @@ export const CATALOG: CatalogEntry[] = [
   {
     method: 'POST',
     route: '/admin/v1/sql',
-    label: "SQL that can change Bauta's own data (bauta.*)",
+    label: "SQL that can change BautaBase's own data (bauta.*)",
     when: (b) => b.read_only !== true && typeof b.query === 'string' && NAMES_BAUTA.test(b.query),
     detail: (b) => String(b.query),
   },
@@ -560,7 +560,7 @@ export class PrivilegedAccess {
         await mailer
           .send({
             to: o.email,
-            subject: 'Bauta: break-glass access started',
+            subject: 'BautaBase: break-glass access started',
             text: `${actor.label} started break-glass access for ${minutes} minutes.\n\nReason: ${reason}\n\nProtected operations need no approval until it ends. Review or end it in Studio under Access → Privileged access.`,
             html: `<p><b>${safe(actor.label)}</b> started break-glass access for ${minutes} minutes.</p><p>Reason: ${safe(reason)}</p><p>Protected operations need no approval until it ends. Review or end it in Studio under Access → Privileged access.</p>`,
           })

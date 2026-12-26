@@ -51,10 +51,10 @@ export function cliLoginRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/admin/v1/cli/device', async (req, reply) => {
     const b = (req.body ?? {}) as { client_name?: unknown };
     const name =
-      String(b.client_name ?? 'Bauta CLI')
+      String(b.client_name ?? 'BautaBase CLI')
         .replace(/[\p{Cc}<>]/gu, '')
         .trim()
-        .slice(0, 80) || 'Bauta CLI';
+        .slice(0, 80) || 'BautaBase CLI';
     await db.query(`DELETE FROM bauta.cli_device_codes WHERE expires_at < now() - interval '1 hour'`);
     const counts = (
       await db.query(

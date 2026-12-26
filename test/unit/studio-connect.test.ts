@@ -41,11 +41,11 @@ test('install lines for pnpm, yarn and bun; the build-from-clone steps stay npm'
   assert.match(js, /pnpm add \.\/bauta-client-\*\.tgz$/);
 });
 
-test('the Bauta setups install Bauta’s own client; only Refine says it uses a third-party provider', () => {
+test('the BautaBase setups install BautaBase’s own client; only Refine says it uses a third-party provider', () => {
   for (const [id, t] of Object.entries(TARGETS)) {
     if (/supabase/i.test(t.install)) {
       assert.equal(id, 'refine', `${id} installs a Supabase package`);
-      assert.match(t.note ?? '', /third-party package, not a Bauta SDK/);
+      assert.match(t.note ?? '', /third-party package, not a BautaBase SDK/);
     }
   }
   for (const id of ['nextjs', 'react', 'node', 'vue', 'svelte']) assert.equal(TARGETS[id].install, JS_INSTALL, id);

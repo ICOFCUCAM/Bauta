@@ -130,7 +130,7 @@ test('query performance reports hit rates and says whether pg_stat_statements is
   assert.equal((await call('GET', '/admin/v1/database/query-performance?sort=nope')).status, 400);
 });
 
-test('role passwords: generated, shown once, work for logging in; Bauta’s own role is refused', async () => {
+test('role passwords: generated, shown once, work for logging in; BautaBase’s own role is refused', async () => {
   // The verifier format PostgreSQL stores.
   assert.match(scramVerifier('x'.repeat(20)), /^SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
   const r = await call('POST', '/admin/v1/database/roles/reporting/password', {});

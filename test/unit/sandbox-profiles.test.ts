@@ -104,7 +104,7 @@ test("the AppArmor profile keeps Docker's rules and changes only what bubblewrap
 
 test('docs/functions.md lists every seccomp addition and holds the complete AppArmor profile', () => {
   const doc = readFileSync(new URL('../../docs/functions.md', import.meta.url), 'utf8');
-  assert.ok(doc.includes(apparmorProfile()), 'the profile in the docs is the one Bauta writes');
+  assert.ok(doc.includes(apparmorProfile()), 'the profile in the docs is the one BautaBase writes');
   for (const name of ['clone', 'unshare', 'mount', 'umount2', 'pivot_root', 'sethostname'])
     assert.match(doc, new RegExp(`\\| \`${name}\``), name);
   for (const name of FUNCTION_DENIED_SYSCALLS) assert.ok(doc.includes(`\`${name}\``), name);

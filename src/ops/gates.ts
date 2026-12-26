@@ -74,7 +74,7 @@ const gate = (id: string, title: string, status: GateStatus, evidence: string[],
 /** Run every gate. `accept` lists gate ids whose non-passing result the operator accepts. */
 export async function runGates(ctx: Ctx, opts: { accept?: string[] } = {}): Promise<GatesDocument> {
   const checks: [string, string, () => Promise<Gate>][] = [
-    ['database-role', 'Bauta logs in to the database as a non-superuser role', () => databaseRole(ctx)],
+    ['database-role', 'BautaBase logs in to the database as a non-superuser role', () => databaseRole(ctx)],
     ['database-network-exposure', 'The database is not reachable from the internet', () => networkExposure(ctx)],
     ['rls-advisor', 'No security errors from the advisor (row level security)', () => rlsAdvisor(ctx)],
     ['secrets-in-logs', 'No secrets in recent logs or in configuration dumps', () => secretsInLogs(ctx)],
@@ -213,7 +213,9 @@ async function networkExposure(ctx: Ctx): Promise<Gate> {
     .map((x) => x.trim())
     .filter(Boolean);
   const ev = [`listen_addresses = '${s.listen}'.`];
-  ev.push(s.addr ? `Bauta reaches PostgreSQL at ${s.addr}:${s.port}.` : 'Bauta reaches PostgreSQL over a Unix socket.');
+  ev.push(
+    s.addr ? `Bauta reaches PostgreSQL at ${s.addr}:${s.port}.` : 'BautaBase reaches PostgreSQL over a Unix socket.',
+  );
   const fix =
     'Keep port 5432 on a private network: do not publish it (no ports: mapping in docker-compose.yml, or bind it to a private address), firewall it, and limit pg_hba.conf host lines to private ranges. If public access is intended, accept this gate (accept=database-network-exposure).';
   if (listen.every((a) => LOOPBACK_NAMES.has(a)))
@@ -244,7 +246,7 @@ async function networkExposure(ctx: Ctx): Promise<Gate> {
     );
     if (addrPublic)
       return gate('database-network-exposure', '', 'fail', [...ev, `${s.addr} is a public address.`], fix);
-    ev.push('Only a firewall or the container network keeps it private; Bauta cannot see those.');
+    ev.push('Only a firewall or the container network keeps it private; BautaBase cannot see those.');
     return gate('database-network-exposure', '', 'warn', ev, fix);
   }
   if (pub.length) {
@@ -408,7 +410,7 @@ export function checkTls(url: string, timeoutMs = 8000): Promise<TlsResult> {
 }
 
 const TLS_FIX =
-  'Serve Bauta behind HTTPS with a certificate from a public CA (bauta deploy init sets up Caddy with Let’s Encrypt) and set API_EXTERNAL_URL to the https:// address.';
+  'Serve BautaBase behind HTTPS with a certificate from a public CA (bauta deploy init sets up Caddy with Let’s Encrypt) and set API_EXTERNAL_URL to the https:// address.';
 
 async function publicTls(ctx: Ctx): Promise<Gate> {
   const url = ctx.cfg.auth.externalUrl;

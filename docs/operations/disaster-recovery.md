@@ -1,8 +1,8 @@
 # Disaster recovery
 
-This is the plan for getting a Bauta project back after something goes wrong: what each level of protection can lose (RPO) and how long recovery takes (RTO), what to do in each kind of disaster, and how often to rehearse it.
+This is the plan for getting a BautaBase project back after something goes wrong: what each level of protection can lose (RPO) and how long recovery takes (RTO), what to do in each kind of disaster, and how often to rehearse it.
 
-**The figures here are what Bauta measures on your installation, not promises.** Studio shows them under **Backups → Point-in-time recovery → Measured recovery objectives** (`objectives` in `GET /admin/v1/backups/pitr`):
+**The figures here are what BautaBase measures on your installation, not promises.** Studio shows them under **Backups → Point-in-time recovery → Measured recovery objectives** (`objectives` in `GET /admin/v1/backups/pitr`):
 
 - **RPO on this host:** how far the WAL receiver is behind the database right now (the `flush_lag` of its replication connection). It is "stream down" while the stream is not running.
 - **RPO if this host is lost:** how long ago the last copy of the archive to the off-site bucket finished.
@@ -51,7 +51,7 @@ The database server is fine; the data in it is not.
 
 ### B. The database server crashed or its data is damaged
 
-1. With a standby (level 5): if automatic failover is on, it has already promoted the standby, and every Bauta server follows it. Otherwise, **Database → Failover → Promote**. Then rebuild a new standby from the new primary.
+1. With a standby (level 5): if automatic failover is on, it has already promoted the standby, and every BautaBase server follows it. Otherwise, **Database → Failover → Promote**. Then rebuild a new standby from the new primary.
 2. Without a standby, with PITR: recover to the latest moment (**Recover to a moment…** with the newest time). If the database server cannot start at all, use **Prepare a folder and switch over by hand** and start PostgreSQL on the recovered directory ([Recover by hand](../backups.md#recover-by-hand)).
 3. Without PITR: stop the API and run `node dist/index.js restore-backup <id>` with the newest passing backup (`docker compose run --rm bauta node dist/index.js restore-backup <id>` in the project folder). The replaced database is kept, renamed.
 4. Take a new base backup afterwards: a recovered server starts a new timeline.
@@ -64,7 +64,7 @@ The database server is fine; the data in it is not.
 ### D. The whole host is lost (one project or several)
 
 1. Make a new server: install Docker, copy the kept project folder(s) to it, and point DNS at the new address.
-2. For each project, start only the database: `docker compose up -d db` in `deploy/projects/<name>` (or `deploy/` for a single project). Start Bauta: `docker compose up -d bauta`. It creates an empty database from the migrations, with the same secrets and bucket settings.
+2. For each project, start only the database: `docker compose up -d db` in `deploy/projects/<name>` (or `deploy/` for a single project). Start BautaBase: `docker compose up -d bauta`. It creates an empty database from the migrations, with the same secrets and bucket settings.
 3. **Latest daily backup:** `GET /admin/v1/backups/offsite` lists the copies; `POST /admin/v1/backups/{id}/fetch` brings one back and checks it, then restore it in place (Studio **Restore…**), or exactly with `restore-backup <id>` with the API stopped.
 4. **With PITR off-site (level 4):** a recovery fetches the base backup and WAL it needs from the bucket by itself. Use **Recover to a moment…** with the newest time, and **Restore in place**. The result tells you what it fetched.
 5. Stored files: restore them from the same daily backup (in-place restore swaps them in), or from the storage bucket if `STORAGE_BACKEND=s3`.
@@ -81,7 +81,7 @@ The weekly check finds this (posture finding _Off-site backup copies failed thei
 
 ### F. The provider or region is down
 
-Bauta cannot move itself to another provider. If the bucket is at another provider (as recommended above), follow **D** on a server there. Otherwise, wait for the provider to come back.
+BautaBase cannot move itself to another provider. If the bucket is at another provider (as recommended above), follow **D** on a server there. Otherwise, wait for the provider to come back.
 
 ## Drills and their cadence
 

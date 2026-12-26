@@ -7,7 +7,7 @@ import { CliError } from './out.js';
 import { adoptLegacyEnv } from '../legacy-name.js';
 
 /**
- * A Bauta project in a repository: the `bauta/` folder created by `bauta init`.
+ * A BautaBase project in a repository: the `bauta/` folder created by `bauta init`.
  *
  *   bauta/config.json      name and local ports (committed)
  *   bauta/migrations/      NNNN_description.sql (committed)
@@ -59,7 +59,7 @@ export async function findProject(from = process.cwd()): Promise<Project> {
   for (;;) {
     if (existsSync(path.join(dir, DIR, 'config.json'))) break;
     const up = path.dirname(dir);
-    if (up === dir) throw new CliError('No Bauta project here.', 'Run `bauta init` to create one.');
+    if (up === dir) throw new CliError('No BautaBase project here.', 'Run `bauta init` to create one.');
     dir = up;
   }
   const pdir = path.join(dir, DIR);

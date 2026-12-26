@@ -72,7 +72,7 @@ export function operationOf(method: string, route: string, url: string): string 
 /**
  * Whether a read came from a cache. Image renders say so themselves (x-transform-cache: hit or
  * miss). A 304 means the client's copy was still good. Any other successful download was served
- * from storage itself: a miss for a CDN in front of Bauta, which is what "cache misses" counts.
+ * from storage itself: a miss for a CDN in front of BautaBase, which is what "cache misses" counts.
  */
 export function cacheOf(operation: string, status: number, transform?: string): string | null {
   if (transform === 'hit' || transform === 'miss') return transform;

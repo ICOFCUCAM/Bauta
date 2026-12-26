@@ -196,7 +196,7 @@ export async function cliPage() {
     null,
     pageHeader('CLI', null, ref.summary),
     h('h2', null, 'Install'),
-    h('p', null, 'The CLI comes with Bauta. Run it with npx in a project, or install it once:'),
+    h('p', null, 'The CLI comes with BautaBase. Run it with npx in a project, or install it once:'),
     commandLine('npx bauta init'),
     commandLine('npm install -g bauta'),
     h('h2', null, 'Sign in to this project'),

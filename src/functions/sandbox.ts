@@ -63,7 +63,7 @@ export class Sandbox {
   private prlimit: string | null;
   private uid: number | null = null;
   private gid: number | null = null;
-  /** The function's own seccomp filter (null on architectures Bauta has no syscall table for). */
+  /** The function's own seccomp filter (null on architectures BautaBase has no syscall table for). */
   readonly filter = functionSeccompFilter();
 
   constructor(private cfg: SandboxConfig) {
@@ -110,7 +110,7 @@ export class Sandbox {
     if (r.code !== 0 || !/deno \d/.test(r.out))
       return off(
         `bubblewrap could not start Deno here (${r.out.trim().split('\n')[0]?.slice(0, 200) || `exit ${r.code}`}). ` +
-          'In Docker, install the Bauta container profiles (docs/functions.md#in-docker-the-bauta-container-profiles)',
+          'In Docker, install the BautaBase container profiles (docs/functions.md#in-docker-the-bauta-container-profiles)',
       );
     this.state = {
       active: true,

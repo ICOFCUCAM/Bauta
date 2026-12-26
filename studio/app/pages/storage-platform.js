@@ -489,7 +489,7 @@ export async function analyticsBucketsPage() {
     storageTabs('analytics'),
     buckets.length === 0
       ? empty(
-          'No analytics buckets yet. An analytics bucket stores Apache Iceberg tables: engines write Parquet files to it and Bauta keeps the catalog.',
+          'No analytics buckets yet. An analytics bucket stores Apache Iceberg tables: engines write Parquet files to it and BautaBase keeps the catalog.',
         )
       : h(
           'div',

@@ -95,8 +95,8 @@ export function renderHomepage(html: string, opts: { studio: boolean; statusPage
   const strip = (s: string, tag: string, keep: boolean) =>
     s.replace(new RegExp(`<!--${tag}-->([\\s\\S]*?)<!--/${tag}-->`, 'g'), keep ? '$1' : '');
   return strip(strip(html, 'studio', opts.studio), 'status', opts.statusPage).replace(
-    '<span data-version>Bauta</span>',
-    `<span data-version>Bauta ${VERSION}</span>`,
+    '<span data-version>BautaBase</span>',
+    `<span data-version>BautaBase ${VERSION}</span>`,
   );
 }
 

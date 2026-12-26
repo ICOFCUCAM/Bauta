@@ -21,7 +21,7 @@ after(async () => {
 const req = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) =>
   s.app.inject({ method, url, headers: { apikey: service }, remoteAddress: newIp(), ...(payload ? { payload } : {}) });
 
-test('vault: secrets are encrypted at rest, readable only through Bauta, never listed or logged', async () => {
+test('vault: secrets are encrypted at rest, readable only through BautaBase, never listed or logged', async () => {
   const c = await req('POST', '/admin/v1/vault', {
     name: 'stripe_key',
     secret: 'sk_live_very_secret',
@@ -41,7 +41,7 @@ test('vault: secrets are encrypted at rest, readable only through Bauta, never l
   // Stored encrypted.
   const raw = (await s.ctx.db.query(`SELECT encode(secret, 'escape') AS v FROM vault.secrets`)).rows[0].v;
   assert.ok(!raw.includes('sk_live'));
-  // SQL on Bauta's connections can read it (e.g. a function using an API key) ...
+  // SQL on BautaBase's connections can read it (e.g. a function using an API key) ...
   const dec = (await s.ctx.db.query(`SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'stripe_key'`))
     .rows[0];
   assert.equal(dec.decrypted_secret, 'sk_live_very_secret');

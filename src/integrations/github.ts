@@ -257,7 +257,7 @@ export class GitHubConnection {
     return { webhook_url: this.webhookUrl(), secret: this.box.open(c.webhook_secret_enc).toString('utf8') };
   }
 
-  /** Make a new webhook secret (and update the webhook in GitHub when Bauta created it). */
+  /** Make a new webhook secret (and update the webhook in GitHub when BautaBase created it). */
   async rotateSecret() {
     const c = await this.need();
     const secret = randomBytes(32).toString('hex');

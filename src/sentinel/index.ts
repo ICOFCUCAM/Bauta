@@ -146,7 +146,7 @@ export class Sentinel {
   /**
    * The licence (src/licensing/sentinel.ts). Without an active one, Sentinel's own protections
    * (rules, behavioural detection, IP blocks) stand down; the rate limits and sign-in lockout here
-   * are Bauta's built-in protections and always run. Unset (unit tests, tools): licensed.
+   * are BautaBase's built-in protections and always run. Unset (unit tests, tools): licensed.
    */
   licence?: { readonly active: boolean; readonly advanced: boolean };
   private get licensed() {
@@ -609,7 +609,7 @@ export class Sentinel {
       const reason = this.blockedReason(ip);
       if (reason) {
         this.blockedHits.set(ip, (this.blockedHits.get(ip) ?? 0) + 1);
-        return deny(reply, 403, 'Your address is temporarily blocked by Bauta Sentinel', 'blocked');
+        return deny(reply, 403, 'Your address is temporarily blocked by BautaBase Sentinel', 'blocked');
       }
       // Standard rate-limit headers (IETF draft-ietf-httpapi-ratelimit-headers) on every response.
       const { count: n, resetSec } = this.hit(`rate:${ip}`, MINUTE);
@@ -694,7 +694,7 @@ export class Sentinel {
   }
 
   /**
-   * How requests reach the server, for the posture audit: through a proxy Bauta doesn't trust
+   * How requests reach the server, for the posture audit: through a proxy BautaBase doesn't trust
    * (every client then shares the proxy's address), or straight from the internet with an
    * X-Forwarded-For that TRUST_PROXY=true believes (clients choose their own address).
    */
@@ -773,7 +773,7 @@ export class Sentinel {
         return deny(
           reply,
           413,
-          `Request body is larger than the ${this.cfg.inspectBytes} bytes Bauta Sentinel inspects`,
+          `Request body is larger than the ${this.cfg.inspectBytes} bytes BautaBase Sentinel inspects`,
           'body_too_large',
         );
       }
@@ -841,7 +841,7 @@ export class Sentinel {
     }
     this.addReputation(ip, score, matches[0].ruleId);
     if (blocked) {
-      return deny(reply, 403, 'Request rejected by Bauta Sentinel', 'waf_blocked');
+      return deny(reply, 403, 'Request rejected by BautaBase Sentinel', 'waf_blocked');
     }
   }
 }

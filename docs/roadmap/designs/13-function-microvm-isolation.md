@@ -1,12 +1,12 @@
 # Design 13: MicroVM isolation for untrusted function tenants (evaluation)
 
-Status: **evaluation only, nothing built.** Adopting either option adds a new runtime to Bauta and needs the owner's approval. The guide for what exists today is [functions.md](../../functions.md#security-model).
+Status: **evaluation only, nothing built.** Adopting either option adds a new runtime to BautaBase and needs the owner's approval. The guide for what exists today is [functions.md](../../functions.md#security-model).
 
 ## What we have
 
-Every invocation is its own Deno process with no file, environment, subprocess, FFI or network permissions; outbound `fetch` goes through the egress gateway (SSRF checks, per-function [outbound policy](../../functions.md#outbound-policy)); the heap is capped (`memory_mb`), wall-clock time is capped (`timeout_ms`) and CPU time is measured and capped ([CPU limits](../../functions.md#cpu-limits)). This is strong enough for code written by the project's own team, the case Bauta is built for.
+Every invocation is its own Deno process with no file, environment, subprocess, FFI or network permissions; outbound `fetch` goes through the egress gateway (SSRF checks, per-function [outbound policy](../../functions.md#outbound-policy)); the heap is capped (`memory_mb`), wall-clock time is capped (`timeout_ms`) and CPU time is measured and capped ([CPU limits](../../functions.md#cpu-limits)). This is strong enough for code written by the project's own team, the case BautaBase is built for.
 
-What it does not give is a **separate kernel**. All functions share the host kernel with the Bauta server. A bug in V8 or in Deno's permission checks, followed by a Linux kernel exploit, would reach the server. For a deployment that runs code from **untrusted tenants** (a platform where strangers deploy functions), that is the boundary that matters, and it is where microVMs come in.
+What it does not give is a **separate kernel**. All functions share the host kernel with the BautaBase server. A bug in V8 or in Deno's permission checks, followed by a Linux kernel exploit, would reach the server. For a deployment that runs code from **untrusted tenants** (a platform where strangers deploy functions), that is the boundary that matters, and it is where microVMs come in.
 
 ## Options
 
@@ -38,11 +38,11 @@ A minimal virtual machine monitor (KVM) that boots a small Linux guest per micro
 
 ## Recommendation
 
-Keep process isolation as the default. If Bauta is offered to untrusted tenants, add **gVisor as an opt-in runtime** first (`FUNCTIONS_SANDBOX=gvisor`): it runs on the same hosts, keeps the runtime's protocol, and its cost is mostly hidden by warm instances. Firecracker gives the strongest boundary but needs KVM hosts and a guest image pipeline; consider it only for a hosted multi-tenant service on bare metal.
+Keep process isolation as the default. If BautaBase is offered to untrusted tenants, add **gVisor as an opt-in runtime** first (`FUNCTIONS_SANDBOX=gvisor`): it runs on the same hosts, keeps the runtime's protocol, and its cost is mostly hidden by warm instances. Firecracker gives the strongest boundary but needs KVM hosts and a guest image pipeline; consider it only for a hosted multi-tenant service on bare metal.
 
 ## Why this needs the owner's approval
 
 - It is a **new runtime dependency** outside npm (a system binary, and for Firecracker a kernel and root filesystem), which the project's rules don't allow without approval, and which the Docker image and `deploy init` would have to install and keep patched.
-- It changes the **host requirements** (user namespaces or KVM) and so which servers Bauta supports.
+- It changes the **host requirements** (user namespaces or KVM) and so which servers BautaBase supports.
 - It changes **performance and memory budgets** for every function, and the tests and benchmarks that document them.
-- It adds a **security-critical component** whose updates Bauta would have to follow.
+- It adds a **security-critical component** whose updates BautaBase would have to follow.

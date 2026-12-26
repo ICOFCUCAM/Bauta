@@ -573,7 +573,7 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
 
   /**
    * Give a login role a new password (generated unless one is sent), shown once. It is sent to
-   * PostgreSQL as a SCRAM verifier, never in clear text. Bauta's own role is refused: its password
+   * PostgreSQL as a SCRAM verifier, never in clear text. BautaBase's own role is refused: its password
    * lives in DATABASE_URL, which has to change with it.
    */
   app.post('/admin/v1/database/roles/:name/password', async (req) => {
@@ -586,7 +586,7 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
     if (r.own)
       throw new ApiError(
         409,
-        `${role} is the role Bauta connects as: change its password together with DATABASE_URL (ALTER ROLE, then update the environment and restart)`,
+        `${role} is the role BautaBase connects as: change its password together with DATABASE_URL (ALTER ROLE, then update the environment and restart)`,
         'own_connection',
       );
     if (!r.rolcanlogin) throw new ApiError(400, `${role} cannot log in, so it has no password`, 'not_login');
@@ -608,7 +608,7 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
   });
 
   /**
-   * Rotate the password Bauta itself connects with (Project settings → Database, gap batch 9).
+   * Rotate the password BautaBase itself connects with (Project settings → Database, gap batch 9).
    * It is kept in DATABASE_PASSWORD_FILE, which replaces the password in DATABASE_URL at start-up;
    * without that file the new password would be lost at the next restart, so rotation is refused.
    * Order: write the new file aside, change the role, prove a new connection works (else change

@@ -43,7 +43,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
   const checks: HealthCheck[] = [];
   const add = (c: HealthCheck) => checks.push(c);
 
-  // Checks that read Bauta's own tables are skipped when the database doesn't answer: the
+  // Checks that read BautaBase's own tables are skipped when the database doesn't answer: the
   // database check below then reports that, instead of the whole report failing.
   const safely = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
     try {

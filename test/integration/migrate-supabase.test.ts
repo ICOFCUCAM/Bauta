@@ -14,7 +14,7 @@ import { SUPABASE_PLATFORM_SQL } from './supabase-source.js';
 
 /**
  * `bauta migrate`, the whole flow from a database laid out like a Supabase project into a fresh
- * Bauta: inspect, plan, auth, database (stopping on what can't be reproduced, then accepting it
+ * BautaBase: inspect, plan, auth, database (stopping on what can't be reproduced, then accepting it
  * explicitly), storage (buckets, policies, files from an S3 endpoint, resumed), validate and
  * cutover. The source is checked to be unchanged by every step.
  */
@@ -66,7 +66,7 @@ before(async () => {
     CREATE POLICY "profiles are public" ON public.profiles FOR SELECT TO anon, authenticated USING (true);
     CREATE POLICY "own profile" ON public.profiles FOR UPDATE TO authenticated USING (auth.uid() = id);
     CREATE POLICY "own todos" ON public.todos FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
-    -- Reads Supabase's auth.users columns, which Bauta names differently: can't be reproduced.
+    -- Reads Supabase's auth.users columns, which BautaBase names differently: can't be reproduced.
     CREATE POLICY "admins only" ON public.admin_notes FOR SELECT TO authenticated
       USING ((SELECT u.raw_app_meta_data->>'role' FROM auth.users u WHERE u.id = auth.uid()) = 'admin');
     CREATE FUNCTION public.trim_title() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.title := btrim(NEW.title); RETURN NEW; END $$;
@@ -90,7 +90,7 @@ before(async () => {
     INSERT INTO public.todos (user_id, title) VALUES ('${ALICE}', '  milk '), ('${ALICE}', 'eggs'), ('${BOB}', 'bread');
     INSERT INTO public.admin_notes (body) VALUES ('secret');
     INSERT INTO app.settings VALUES ('theme', '"dark"');
-    -- On Supabase's own auth.users: Bauta's auth.users has other columns, so it isn't copied.
+    -- On Supabase's own auth.users: BautaBase's auth.users has other columns, so it isn't copied.
     CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
   `);
   // Storage: a private bucket with files, an empty public one, and two policies.
@@ -103,7 +103,7 @@ before(async () => {
       ('avatars', '${BOB}/b.txt', '${BOB}', '${BOB}', '{"size": 2, "mimetype": "text/plain"}');
     CREATE POLICY "own folder" ON storage.objects FOR SELECT TO authenticated
       USING (bucket_id = 'avatars' AND (storage.foldername(name))[1] = (auth.uid())::text);
-    -- owner_id is a Supabase column Bauta's storage.objects doesn't have.
+    -- owner_id is a Supabase column BautaBase's storage.objects doesn't have.
     CREATE POLICY "owner uploads" ON storage.objects FOR INSERT TO authenticated
       WITH CHECK (bucket_id = 'avatars' AND owner_id = (auth.uid())::text);
   `);
@@ -194,7 +194,7 @@ test('inspect reports the app, its policies, extensions, storage and users', asy
   const ext = Object.fromEntries(
     inv.extension_actions.map((e: { name: string; action: string }) => [e.name, e.action]),
   );
-  // uuid-ossp is used by a column default: created on Bauta in `extensions`. pgcrypto is unused here.
+  // uuid-ossp is used by a column default: created on BautaBase in `extensions`. pgcrypto is unused here.
   assert.equal(ext['uuid-ossp'], 'create');
   assert.equal(ext.plpgsql, 'skip');
   assert.deepEqual(
@@ -251,13 +251,13 @@ test('database stops on what it cannot reproduce, unless the gaps are accepted',
 
   const rehearsal = await migrate('database', { allowGaps: true, dryRun: true });
   assert.match(rehearsal.text, /Dry run: the restore of 4 table\(s\) worked and was rolled back/);
-  // The policy that reads Supabase's auth.users columns fails on Bauta: found, reported.
+  // The policy that reads Supabase's auth.users columns fails on BautaBase: found, reported.
   assert.match(rehearsal.text, /policy public\.admin_notes: admins only: .*raw_app_meta_data/);
   assert.equal((await tgt(`SELECT to_regclass('public.todos') AS t`))[0].t, null, 'a dry run writes nothing');
 
   const r = await migrate('database', { allowGaps: true });
   assert.equal(r.code, 0, r.text);
-  assert.match(r.text, /2 item\(s\) not reproduced on Bauta \(accepted with --allow-gaps\)/);
+  assert.match(r.text, /2 item\(s\) not reproduced on BautaBase \(accepted with --allow-gaps\)/);
   assert.match(r.text, /Copied 4 table\(s\) and 7 row\(s\)/);
   const pol = await tgt(`SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public' ORDER BY 1, 2`);
   assert.deepEqual(
@@ -290,7 +290,7 @@ test('database stops on what it cannot reproduce, unless the gaps are accepted',
   });
   assert.equal((await tgt(`SELECT count(*)::int AS n FROM extensions.uuid_generate_v4() x`))[0].n, 1);
 
-  // The app works on Bauta: Alice signs in with her Supabase password and sees her own todos. The
+  // The app works on BautaBase: Alice signs in with her Supabase password and sees her own todos. The
   // migration made the tables behind the server's back, so its REST schema cache is reloaded first.
   await s.ctx.schema.load();
   const anon = await s.ctx.jwt.anonKey;
@@ -318,7 +318,7 @@ test('database stops on what it cannot reproduce, unless the gaps are accepted',
   assert.deepEqual(notes.json(), [], 'without its policy, admin_notes is closed');
 });
 
-test('storage: Bauta policies the source lacks and unreproducible policies stop it', async () => {
+test('storage: BautaBase policies the source lacks and unreproducible policies stop it', async () => {
   const r1 = await migrate('storage');
   assert.equal(r1.code, 1);
   assert.match(r1.text, /Bauta has storage policies the source doesn't: .*objects_owner_all/);
@@ -405,7 +405,7 @@ test('validate reports exactly what differs, and cutover lists the final delta a
   await src.query(`INSERT INTO public.todos (user_id, title) VALUES ('${BOB}', 'late')`);
   const c = await migrate('cutover');
   assert.equal(c.code, 1);
-  assert.match(c.text, /rows public\.todos: Supabase 4, Bauta 3/);
+  assert.match(c.text, /rows public\.todos: Supabase 4, BautaBase 3/);
   assert.match(c.text, /SUPABASE_URL \(createClient URL\)/);
   assert.match(c.text, /OAuth callback at each provider .*\/auth\/v1\/callback/);
   assert.match(c.text, /Supabase is not changed/);

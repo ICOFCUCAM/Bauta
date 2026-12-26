@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * A CycloneDX 1.5 SBOM of Bauta's own runtime dependencies, read from npm's lockfile
+ * A CycloneDX 1.5 SBOM of BautaBase's own runtime dependencies, read from npm's lockfile
  * (package-lock.json, or node_modules/.package-lock.json in the container image, which keeps
  * only what is installed). Development-only packages are left out: they are not shipped.
  */
@@ -57,7 +57,7 @@ export async function readLockfile(dir = root()): Promise<{ lock: Lockfile; sour
       /* try the next */
     }
   }
-  throw new Error('No package-lock.json (or node_modules/.package-lock.json) next to the Bauta installation');
+  throw new Error('No package-lock.json (or node_modules/.package-lock.json) next to the BautaBase installation');
 }
 
 const nameOf = (key: string, p: LockPackage) => p.name ?? key.slice(key.lastIndexOf('node_modules/') + 13);
@@ -74,7 +74,7 @@ function resolve(packages: Record<string, LockPackage>, from: string, dep: strin
   }
 }
 
-/** Build the SBOM. `meta` names the application (Bauta) when the lockfile has no root entry. */
+/** Build the SBOM. `meta` names the application (BautaBase) when the lockfile has no root entry. */
 export function cycloneDx(
   lock: Lockfile,
   meta: { name: string; version: string; timestamp?: string; serialNumber?: string },

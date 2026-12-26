@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Projects (items 488, 503, 526, 460). Several Bauta projects can run on one server, each with its
- * own Bauta, database, members and secrets. This project learns about the others only from the
+ * Projects (items 488, 503, 526, 460). Several BautaBase projects can run on one server, each with its
+ * own BautaBase, database, members and secrets. This project learns about the others only from the
  * deployment's project list (names, domains, versions), which `bauta deploy add-project` mounts
  * read-only. Switching opens the other project's Studio, where you sign in with that project's own
  * account: nothing signed in here carries over. Creating and deleting projects run Docker on the

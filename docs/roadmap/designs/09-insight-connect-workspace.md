@@ -34,7 +34,7 @@ Register items: DB-35, X-09 (build order #11); ST-CONN-01 to ST-CONN-07, ST-CONN
 
 The autopilot recommends; the only change it may make by itself is `ANALYZE` (opt-in). `ANALYZE` is cheap, takes no locks that block writes, and only improves plans. Everything else goes through the reviewed change flow (design 08), because an index or a type change is a decision with costs.
 
-**Platform tables are excluded** from the checks. Building this surfaced nine unindexed foreign keys in Bauta's own tables. Migration 0018 adds those indexes, which also speeds up deleting users, factors, members and buckets.
+**Platform tables are excluded** from the checks. Building this surfaced nine unindexed foreign keys in BautaBase's own tables. Migration 0018 adds those indexes, which also speeds up deleting users, factors, members and buckets.
 
 ## 3. Connect and the home page
 

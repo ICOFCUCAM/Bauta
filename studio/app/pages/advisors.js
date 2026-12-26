@@ -218,7 +218,7 @@ async function indexesView() {
     h(
       'p',
       { class: 'muted' },
-      'Bauta plans your slowest statements and finds full scans of tables filtered on columns. The planner cost with each index is measured with a hypothetical index (hypopg) when it is installed, or, when you ask, with a trial index in a transaction that is rolled back. Nothing is changed until you apply it.',
+      'BautaBase plans your slowest statements and finds full scans of tables filtered on columns. The planner cost with each index is measured with a hypothetical index (hypopg) when it is installed, or, when you ask, with a trial index in a transaction that is rolled back. Nothing is changed until you apply it.',
     ),
     r.source === 'none'
       ? h('p', { class: 'callout' }, r.skipped[0]?.reason)

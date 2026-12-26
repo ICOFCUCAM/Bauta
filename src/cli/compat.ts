@@ -5,9 +5,9 @@ import { bold, CliError, dim, green, red, table, yellow, type Io } from './out.j
 
 /**
  * `bauta compat [dir]` (design 10): scan a Supabase project (code, SQL migrations, edge
- * functions, config) for the Supabase features it uses, and say how each works on Bauta.
+ * functions, config) for the Supabase features it uses, and say how each works on BautaBase.
  * The runtime half of the compatibility lab is the CI suite that runs @supabase/supabase-js
- * against Bauta (test/integration/supabase-compat.test.ts).
+ * against BautaBase (test/integration/supabase-compat.test.ts).
  */
 
 type Status = 'supported' | 'partial' | 'unsupported';
@@ -340,8 +340,8 @@ export async function compatCommand(io: Io, dir: string, opts: { json?: boolean 
   io.out('');
   io.out(
     missing.length
-      ? red(`${missing.length} feature(s) need changes before moving to Bauta.`)
-      : green('Everything found works on Bauta (check the notes).'),
+      ? red(`${missing.length} feature(s) need changes before moving to BautaBase.`)
+      : green('Everything found works on BautaBase (check the notes).'),
   );
   return r;
 }

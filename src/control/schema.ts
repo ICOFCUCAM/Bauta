@@ -107,7 +107,7 @@ const STEPS: string[] = [
     draining boolean NOT NULL DEFAULT false
   );
 
-  -- Projects as desired state. The stack itself (database, Bauta, keys) lives on a host.
+  -- Projects as desired state. The stack itself (database, BautaBase, keys) lives on a host.
   CREATE TABLE control.projects (
     id text PRIMARY KEY DEFAULT 'prj_' || replace(gen_random_uuid()::text, '-', ''),
     organization_id text NOT NULL REFERENCES control.organizations,

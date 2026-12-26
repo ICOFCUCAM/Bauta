@@ -9,7 +9,7 @@ import { parseEnv } from '../../src/cli/project.js';
 import type { Io } from '../../src/cli/out.js';
 import { loadConfig } from '../../src/config.js';
 
-/** `bauta deploy add-app-server`: Bauta on a second server, behind the first server's Caddy. */
+/** `bauta deploy add-app-server`: BautaBase on a second server, behind the first server's Caddy. */
 let work: string;
 const capture = (): Io & { text: () => string } => {
   const lines: string[] = [];
@@ -135,7 +135,7 @@ test('refused while files are on the local disk; then a second server behind Cad
       ),
       ['10.0.0.3:8000:8000'],
     );
-    assert.equal(Object.keys(s.services).length, 1, 'Bauta only: no database or Caddy');
+    assert.equal(Object.keys(s.services).length, 1, 'BautaBase only: no database or Caddy');
   }
 
   // A third server: the same Caddy block, one more upstream; the database is already published.
@@ -168,7 +168,7 @@ test('the hba script lets the app server in once, and reloads', async () => {
   for (let i = 0; i < 2; i++) {
     const r = spawnSync('sh', [script], { env });
     assert.equal(r.status, 0, r.stderr.toString());
-    assert.match(r.stdout.toString(), /accepts Bauta from 10\.0\.0\.3/);
+    assert.match(r.stdout.toString(), /accepts BautaBase from 10\.0\.0\.3/);
   }
   const hba = await readFile(path.join(data, 'pg_hba.conf'), 'utf8');
   assert.equal(hba.match(/^host bauta bauta,bauta_api 10\.0\.0\.3\/32 scram-sha-256$/gm)?.length, 1, 'added once');

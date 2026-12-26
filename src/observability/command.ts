@@ -4,7 +4,7 @@ import { percentile, LATENCY_BUCKETS } from './telemetry.js';
 
 /**
  * The command centre (transformation plan, phase A): a live map of this installation and capacity
- * forecasts. Every status here is computed from something Bauta measured (request statistics,
+ * forecasts. Every status here is computed from something BautaBase measured (request statistics,
  * sampled metrics, the database itself, the servers' heartbeats); a part that has no measurement
  * says "unknown" rather than "ok".
  */
@@ -28,7 +28,7 @@ export interface TopologyNode {
 export interface TopologyEdge {
   from: string;
   to: string;
-  /** Requests per minute over the window, where Bauta counts them. */
+  /** Requests per minute over the window, where BautaBase counts them. */
   per_min?: number;
 }
 
@@ -315,7 +315,7 @@ export async function topology(
               : 'ok',
     detail:
       cfg.storage.backend === 's3'
-        ? 'Files are kept in an S3-compatible bucket; Bauta does not measure its free space'
+        ? 'Files are kept in an S3-compatible bucket; BautaBase does not measure its free space'
         : diskFree === null
           ? 'No disk sample in the last 5 minutes'
           : `${Math.round(diskFree)}% of the disk is free`,
@@ -455,8 +455,8 @@ export async function topology(
       status: s.age > 120 ? 'fail' : 'ok',
       detail: s.age > 120 ? `Stopped reporting ${Math.round(s.age / 60)} min ago` : `Bauta ${s.version}`,
       metrics: [
-        { label: 'CPU (Bauta)', value: cpu ? Number(cpu.value) : null, unit: 'percent' },
-        { label: 'Memory (Bauta)', value: rss ? Number(rss.value) : null, unit: 'bytes' },
+        { label: 'CPU (BautaBase)', value: cpu ? Number(cpu.value) : null, unit: 'percent' },
+        { label: 'Memory (BautaBase)', value: rss ? Number(rss.value) : null, unit: 'bytes' },
       ],
       link: '#/observability/~infrastructure',
     });

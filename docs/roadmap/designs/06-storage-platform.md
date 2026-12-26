@@ -4,7 +4,7 @@ Register items: STO-01 to STO-23 (except STO-05's bundled service), ST-STO-01 to
 
 ## Goal
 
-> Everything a team expects from managed object storage (S3 tools, resumable uploads, versions, retention, quotas, lifecycle, encryption, CDN, replication, analytics, migration from Supabase), with the guarantees of the rest of Bauta: RLS decides access, nothing half-written is ever visible, and every rule is enforced in one place.
+> Everything a team expects from managed object storage (S3 tools, resumable uploads, versions, retention, quotas, lifecycle, encryption, CDN, replication, analytics, migration from Supabase), with the guarantees of the rest of BautaBase: RLS decides access, nothing half-written is ever visible, and every rule is enforced in one place.
 
 ## 1. One write path
 

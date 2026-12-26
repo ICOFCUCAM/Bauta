@@ -43,9 +43,9 @@ export interface MigrateOptions {
 }
 
 export interface MigrateDeps {
-  /** The Bauta API (local stack or --remote). */
+  /** The BautaBase API (local stack or --remote). */
   target: () => Promise<Target>;
-  /** The Bauta project's database URL (for the database and storage steps). */
+  /** The BautaBase project's database URL (for the database and storage steps). */
   targetDb: () => Promise<string>;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -73,7 +73,7 @@ export async function migrateCommand(io: Io, deps: MigrateDeps, sub: string | un
       try {
         facts = await targetFacts(await deps.targetDb(), sourceOf(o), inv);
       } catch {
-        facts = undefined; // inspect works without a Bauta database
+        facts = undefined; // inspect works without a BautaBase database
       }
       if (o.json) io.out(JSON.stringify({ ...inv, extension_actions: extensionActions(inv, facts) }, null, 2));
       else printInventory(io, inv, facts);
@@ -116,7 +116,7 @@ export async function migrateCommand(io: Io, deps: MigrateDeps, sub: string | un
       if (r.gaps.length) {
         io.out(
           yellow(
-            `${r.gaps.length} item(s) not reproduced on Bauta${o.allowGaps ? ' (accepted with --allow-gaps)' : ''}:`,
+            `${r.gaps.length} item(s) not reproduced on BautaBase${o.allowGaps ? ' (accepted with --allow-gaps)' : ''}:`,
           ),
         );
         for (const g of r.gaps) io.out(`  ${g.kind} ${g.name}: ${dim(g.reason)}`);
@@ -133,7 +133,9 @@ export async function migrateCommand(io: Io, deps: MigrateDeps, sub: string | un
       }
       io.err(red(`Error: ${r.error}`));
       if (r.status === 'stopped')
-        io.err(dim('Fix them on Supabase or Bauta, or pass --allow-gaps to copy without them (they stay reported).'));
+        io.err(
+          dim('Fix them on Supabase or BautaBase, or pass --allow-gaps to copy without them (they stay reported).'),
+        );
       return 1;
     }
     case 'storage':
@@ -289,7 +291,7 @@ function printInventory(io: Io, inv: Inventory, facts?: TargetFacts) {
   for (const t of inv.internal_triggers)
     io.out(
       yellow(
-        `Trigger ${t.name} on ${t.schema}.${t.table} calls ${t.function}(): not copied (Bauta has its own ${t.schema})`,
+        `Trigger ${t.name} on ${t.schema}.${t.table} calls ${t.function}(): not copied (BautaBase has its own ${t.schema})`,
       ),
     );
   io.out('');
@@ -300,7 +302,7 @@ function printInventory(io: Io, inv: Inventory, facts?: TargetFacts) {
         e.action === 'missing' ? red("can't host") : e.action === 'skip' ? dim('not copied') : green(e.action);
       return [e.name, ext.version, e.schema, String(ext.used_by), flag, dim(e.note)];
     }),
-    ['Extension', 'Version', 'Schema', 'Used by', 'Bauta', ''],
+    ['Extension', 'Version', 'Schema', 'Used by', 'BautaBase', ''],
   ))
     io.out(l);
   io.out('');
@@ -317,7 +319,7 @@ function printInventory(io: Io, inv: Inventory, facts?: TargetFacts) {
       ? `Auth: ${inv.auth.users} user(s) (${inv.auth.deleted_users} deleted), ${inv.auth.identities} identities`
       : 'No auth schema',
   );
-  if (!facts) io.out(dim('Not checked against a Bauta database (--target-db): extensions show as unchecked.'));
+  if (!facts) io.out(dim('Not checked against a BautaBase database (--target-db): extensions show as unchecked.'));
 }
 
 function printValidation(io: Io, r: Awaited<ReturnType<typeof validate>>) {
@@ -336,7 +338,7 @@ function printValidation(io: Io, r: Awaited<ReturnType<typeof validate>>) {
     io.out('');
     for (const l of table(
       bad.slice(0, 200).map((c) => [c.area, c.name, c.source, c.target]),
-      ['Area', 'Item', 'Supabase', 'Bauta'],
+      ['Area', 'Item', 'Supabase', 'BautaBase'],
     ))
       io.out(l);
   }
@@ -362,7 +364,7 @@ async function cutover(io: Io, deps: MigrateDeps, o: MigrateOptions) {
   const info = await t
     .request<{ api_url: string; anon_key: string; database?: { direct?: string } }>('GET', '/admin/v1/connect')
     .catch(() => null);
-  const api = info?.api_url ?? (t.url || '<your Bauta URL>');
+  const api = info?.api_url ?? (t.url || '<your BautaBase URL>');
   io.out(bold('Cutover checklist (this command reads only; Supabase is not changed)'));
   io.out('');
   io.out(bold('1. Final delta'));
@@ -372,7 +374,7 @@ async function cutover(io: Io, deps: MigrateDeps, o: MigrateOptions) {
   if (!bad.length) io.out(green('   Everything matches: no delta left.'));
   else {
     for (const c of bad.slice(0, 50))
-      io.out(`   ${yellow('≠')} ${c.area} ${c.name}: Supabase ${c.source}, Bauta ${c.target}`);
+      io.out(`   ${yellow('≠')} ${c.area} ${c.name}: Supabase ${c.source}, BautaBase ${c.target}`);
     if (bad.some((c) => c.area === 'auth'))
       io.out('   Users: run `bauta migrate auth` again (users already copied are skipped).');
     if (bad.some((c) => c.area === 'files' || c.area === 'bytes'))
@@ -381,7 +383,7 @@ async function cutover(io: Io, deps: MigrateDeps, o: MigrateOptions) {
       );
     if (bad.some((c) => c.area === 'rows'))
       io.out(
-        '   Rows: the database copy is not incremental; copy the changed rows yourself or repeat the copy into a fresh Bauta database.',
+        '   Rows: the database copy is not incremental; copy the changed rows yourself or repeat the copy into a fresh BautaBase database.',
       );
   }
   io.out('');
@@ -400,9 +402,11 @@ async function cutover(io: Io, deps: MigrateDeps, o: MigrateOptions) {
     io.out(`   ${l}`);
   io.out('');
   io.out(bold('3. Also'));
-  io.out('   - Site URL and redirect URLs: set them in Bauta’s auth settings (Studio → Authentication).');
-  io.out('   - Apps that verify JWTs themselves: use Bauta’s signing key, not Supabase’s JWT secret.');
+  io.out('   - Site URL and redirect URLs: set them in BautaBase’s auth settings (Studio → Authentication).');
+  io.out('   - Apps that verify JWTs themselves: use BautaBase’s signing key, not Supabase’s JWT secret.');
   io.out('   - Edge Functions: `bauta compat` lists what they use; deploy them with `bauta functions deploy`.');
-  io.out('   - Keep the Supabase project read-only until `bauta migrate validate` passes and the app works on Bauta.');
+  io.out(
+    '   - Keep the Supabase project read-only until `bauta migrate validate` passes and the app works on BautaBase.',
+  );
   return bad.length ? 1 : 0;
 }

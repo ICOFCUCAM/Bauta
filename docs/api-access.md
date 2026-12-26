@@ -1,6 +1,6 @@
 # API keys, event webhooks and team access
 
-This page covers how apps and people reach a Bauta project:
+This page covers how apps and people reach a BautaBase project:
 
 - publishable and secret API keys;
 - generated API docs and the GraphQL explorer;
@@ -11,7 +11,7 @@ This page covers how apps and people reach a Bauta project:
 
 ## API keys
 
-Bauta has two kinds of opaque API key. You manage them in **Studio → API → API keys** or at `/admin/v1/api-keys`.
+BautaBase has two kinds of opaque API key. You manage them in **Studio → API → API keys** or at `/admin/v1/api-keys`.
 
 | Kind        | Looks like                 | Acts as        | Where it belongs                                     |
 | ----------- | -------------------------- | -------------- | ---------------------------------------------------- |
@@ -21,14 +21,14 @@ Bauta has two kinds of opaque API key. You manage them in **Studio → API → A
 - **A key works anywhere the anon or service_role JWT works.** That includes REST, Storage, GraphQL, Realtime, Edge Functions and the admin API. Send it as the `apikey` header or as a Bearer token.
 - **Each key has a name and can be revoked on its own.** A revoked key stops working at once on every server. Replacing a leaked secret key doesn't sign anyone out, which changing the JWT secret would.
 - **A secret key's value is shown once, when you create it.** Only its hash is stored. Publishable keys can be shown again.
-- **Bauta refuses a secret key from a browser page on another site.** The request is refused with `401 secret_key_in_browser` when its `Origin` header isn't the server's own.
+- **BautaBase refuses a secret key from a browser page on another site.** The request is refused with `401 secret_key_in_browser` when its `Origin` header isn't the server's own.
 - **A secret key that has leaked is marked, raised and rotated.** See [Leaked secret keys](#leaked-secret-keys).
-- **Bauta records when each key was last used.** It updates this at most once a minute per key.
+- **BautaBase records when each key was last used.** It updates this at most once a minute per key.
 - **A new project gets a publishable key named `default`.**
 
 ### Leaked secret keys
 
-Bauta marks a secret key **leaked** when either of these happens:
+BautaBase marks a secret key **leaked** when either of these happens:
 
 - a browser page on another site sends it (the request is refused, as above);
 - a secret scanner reports finding it, in a repository, a paste or a log.
@@ -68,7 +68,7 @@ With **Revoke secret keys a scanner reports** (`API_KEYS_REVOKE_LEAKED=true`), a
 
 The anon and service_role JWTs keep working until you turn them off. Use the **Legacy JWT API keys** switch in Studio → Settings → API, or set `API_LEGACY_KEYS_ENABLED=false`.
 
-Once they're off, requests that use them are refused with `401 legacy_api_keys_disabled`. Tokens of signed-in users are not affected. Deployments made with `bauta deploy init` or `bauta deploy add-project` start with them off: create a secret key on the API page for your servers. Existing deployments keep theirs until you turn them off. Bauta's own callers (Edge Functions, workflow steps, Studio's channel inspector, `bauta upgrade`) use the server's own keys, so they keep working either way.
+Once they're off, requests that use them are refused with `401 legacy_api_keys_disabled`. Tokens of signed-in users are not affected. Deployments made with `bauta deploy init` or `bauta deploy add-project` start with them off: create a secret key on the API page for your servers. Existing deployments keep theirs until you turn them off. BautaBase's own callers (Edge Functions, workflow steps, Studio's channel inspector, `bauta upgrade`) use the server's own keys, so they keep working either way.
 
 While they're on, an owner who signed in with two-factor authentication can reveal the service_role JWT on the API page (`POST /admin/v1/api-keys/legacy/service-role` with `{"confirm": "reveal"}`). Admins, members without a second factor and access tokens can't, and every reveal is in the audit log (`api_key.reveal_service_role`).
 
@@ -183,7 +183,7 @@ Register the callback URL `<AUTH_EXTERNAL_URL>/admin/v1/session/sso/callback` at
 
 Owners can also set these under **Project settings → Team access**, without a restart. An incomplete set (an issuer without a client id, secret or domains) is refused. **Test identity provider…** fetches the provider's discovery document (`POST /admin/v1/settings/test-sso {issuer?}`) and shows its endpoints and the callback URL to register, before anyone depends on it.
 
-**What Bauta checks.** The flow uses PKCE, state and a nonce. The ID token's signature, issuer, audience and expiry are checked, and its email must be verified and belong to an allowed domain.
+**What BautaBase checks.** The flow uses PKCE, state and a nonce. The ID token's signature, issuer, audience and expiry are checked, and its email must be verified and belong to an allowed domain.
 
 **How people are matched to members.**
 
@@ -195,7 +195,7 @@ Owners can also set these under **Project settings → Team access**, without a 
 
 For an identity provider that speaks SAML 2.0 (Okta, Entra ID, OneLogin, JumpCloud, ADFS, Google Workspace...), set `ADMIN_SSO_SAML_METADATA` to its metadata XML instead of `ADMIN_SSO_ISSUER` (one or the other, not both), and `ADMIN_SSO_DOMAINS` to your email domains: SAML has no "email verified" claim, so an address is trusted only within the domains listed, and `*` is refused. No client id or secret is needed.
 
-Give the identity provider Bauta's metadata, `<AUTH_EXTERNAL_URL>/admin/v1/session/saml/metadata`, or these two values:
+Give the identity provider BautaBase's metadata, `<AUTH_EXTERNAL_URL>/admin/v1/session/saml/metadata`, or these two values:
 
 | At the identity provider          | Value                                                |
 | --------------------------------- | ---------------------------------------------------- |
@@ -206,9 +206,9 @@ Give the identity provider Bauta's metadata, `<AUTH_EXTERNAL_URL>/admin/v1/sessi
 
 In Studio, paste the metadata under **Project settings → Team access**. Broken metadata is refused when it is saved. **Test identity provider…** reads the saved metadata and shows the provider's sign-in page, its number of signing certificates and the two values above to copy.
 
-What Bauta checks: the sign-in starts from Studio only (a response must answer a request Bauta made in the last 10 minutes, and each request is answered once); the assertion must be signed by a certificate in the metadata, for Bauta's entity id, within its validity window; an assertion is never accepted twice. A refused response sends the browser back to the sign-in page with a general message; the reason is recorded in Sentinel. Members are matched as above, by the provider's name id or else by email.
+What BautaBase checks: the sign-in starts from Studio only (a response must answer a request BautaBase made in the last 10 minutes, and each request is answered once); the assertion must be signed by a certificate in the metadata, for BautaBase's entity id, within its validity window; an assertion is never accepted twice. A refused response sends the browser back to the sign-in page with a general message; the reason is recorded in Sentinel. Members are matched as above, by the provider's name id or else by email.
 
-**Passwords and two-factor authentication.** Members who sign in this way have no Bauta password. Members with an authenticator app still enter its code.
+**Passwords and two-factor authentication.** Members who sign in this way have no BautaBase password. Members with an authenticator app still enter its code.
 
 **How the session reaches Studio.** The browser comes back to Studio with a one-time code that is valid for 60 seconds, and Studio exchanges it for the session. The session token never appears in a URL.
 
@@ -234,7 +234,7 @@ Whether tools that change data are offered still depends on `MCP_ALLOW_WRITES`.
 
 ## OAuth apps
 
-Besides AI apps that register themselves, owners and admins can register your own applications under **Access → OAuth apps** (`access:manage`). Such an app signs a team member in to Bauta and acts with the permissions they approve: a status board, an internal tool, a deployment bot.
+Besides AI apps that register themselves, owners and admins can register your own applications under **Access → OAuth apps** (`access:manage`). Such an app signs a team member in to BautaBase and acts with the permissions they approve: a status board, an internal tool, a deployment bot.
 
 - **Registration:** name, description, website, redirect URIs (https; http only for localhost) and the **permissions it may ask for**. Confidential apps get a client secret (`stp_cs_…`), shown once; public apps (single-page or mobile) use PKCE alone.
 - **Sign-in:** the standard authorization code flow with PKCE S256 at `/admin/v1/oauth/authorize` and `/admin/v1/oauth/token`. The app asks for permission names in `scope` (for example `project:read logs:read`). Asking for anything outside its list is refused with `invalid_scope`. Confidential apps send their secret with HTTP Basic or `client_secret`.

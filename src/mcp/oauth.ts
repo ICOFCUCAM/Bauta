@@ -119,7 +119,7 @@ export function mcpOAuthRoutes(app: FastifyInstance, ctx: Ctx) {
     authorization_servers: [base()],
     scopes_supported: [...SCOPES],
     bearer_methods_supported: ['header'],
-    resource_name: 'Bauta MCP server',
+    resource_name: 'BautaBase MCP server',
     resource_documentation: `${base()}/docs/mcp`,
   });
 

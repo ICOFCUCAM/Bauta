@@ -54,7 +54,7 @@ Compare it with the fingerprint Studio shows (Settings -> Compliance) or that yo
 earlier: a pack signed with another key can be internally consistent and still not come from
 your installation.
 
-Verify with Bauta (offline, nothing is sent anywhere):
+Verify with BautaBase (offline, nothing is sent anywhere):
 
   bauta evidence verify <this archive> --fingerprint ${fp.slice(0, 32)}
 

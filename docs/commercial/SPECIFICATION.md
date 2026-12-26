@@ -10,7 +10,7 @@
 > STRATEGY.md, "Professional services").
 
 **Document type:** Product and Commercial Strategy
-**Product:** Bauta Backend Infrastructure Platform
+**Product:** BautaBase Backend Infrastructure Platform
 **Status:** Proposed commercial specification for owner approval
 **Currency:** USD
 **Pricing:** Indicative, excluding applicable taxes
@@ -19,7 +19,7 @@
 
 # 1. Executive Summary
 
-Bauta is a proprietary backend infrastructure platform designed to provide developers, businesses and institutions with the backend services required to build, secure and operate applications.
+BautaBase is a proprietary backend infrastructure platform designed to provide developers, businesses and institutions with the backend services required to build, secure and operate applications.
 
 The platform combines:
 
@@ -37,13 +37,13 @@ The platform combines:
 - Backup and recovery capabilities.
 - Monitoring, logging and operational management.
 
-Bauta is intended to operate as one integrated backend platform with three deployment models:
+BautaBase is intended to operate as one integrated backend platform with three deployment models:
 
-1. **Bauta Cloud:** Hosted and managed by Bauta.
-2. **Bauta Self-Hosted:** Licensed software installed on customer-owned or customer-rented infrastructure.
-3. **Bauta Enterprise:** Advanced commercial deployments for organisations with demanding security, operational, compliance and infrastructure requirements.
+1. **BautaBase Cloud:** Hosted and managed by BautaBase.
+2. **BautaBase Self-Hosted:** Licensed software installed on customer-owned or customer-rented infrastructure.
+3. **BautaBase Enterprise:** Advanced commercial deployments for organisations with demanding security, operational, compliance and infrastructure requirements.
 
-The commercial strategy is to retain ownership and control of the Bauta intellectual property while allowing customers to purchase the right to use and operate the platform according to their licence.
+The commercial strategy is to retain ownership and control of the BautaBase intellectual property while allowing customers to purchase the right to use and operate the platform according to their licence.
 
 The platform must support transparent, measurable resource consumption, predictable subscription pricing, usage alerts, additional capacity purchases and professional billing management.
 
@@ -55,13 +55,13 @@ The central positioning is:
 
 # 2. Product Vision and Positioning
 
-Bauta should be positioned as a complete backend infrastructure platform, not merely a database hosting service.
+BautaBase should be positioned as a complete backend infrastructure platform, not merely a database hosting service.
 
 Its value proposition is that developers can obtain the essential backend services for their applications from one integrated platform while retaining control over their deployment model.
 
 ## 2.1 Core product proposition
 
-Bauta provides:
+BautaBase provides:
 
 - A database foundation through PostgreSQL.
 - Application access through APIs.
@@ -77,7 +77,7 @@ Bauta provides:
 
 ## 2.2 Product differentiation
 
-Bauta should develop its commercial identity around five areas:
+BautaBase should develop its commercial identity around five areas:
 
 **1. Infrastructure ownership**
 
@@ -97,7 +97,7 @@ Developers receive a consistent API, SDK, documentation, management interface an
 
 **5. Deployment freedom**
 
-Customers can use Bauta Cloud or install licensed software on their own infrastructure.
+Customers can use BautaBase Cloud or install licensed software on their own infrastructure.
 
 ## 2.3 Brand positioning
 
@@ -107,13 +107,13 @@ Suggested headline:
 
 Supporting statement:
 
-Bauta is a complete PostgreSQL-powered backend infrastructure platform for building, securing and operating applications. Deploy it on infrastructure you control or use the managed Bauta Cloud.
+BautaBase is a complete PostgreSQL-powered backend infrastructure platform for building, securing and operating applications. Deploy it on infrastructure you control or use the managed BautaBase Cloud.
 
 ---
 
 # 3. Product Architecture
 
-Bauta should maintain one shared software foundation across its deployment models.
+BautaBase should maintain one shared software foundation across its deployment models.
 
 The three commercial offerings must not become three unrelated products.
 
@@ -141,7 +141,7 @@ The three commercial offerings must not become three unrelated products.
 
 The platform should communicate the following logical architecture:
 
-1. Applications connect to Bauta.
+1. Applications connect to BautaBase.
 2. Sentinel inspects requests and applies supported security controls.
 3. PostgreSQL provides the central data foundation.
 4. Authentication, Storage, Realtime, Edge Functions and Webhooks provide application services.
@@ -155,15 +155,15 @@ It must not imply that every service is physically deployed as a separate server
 
 # 4. The Three Deployment Models
 
-## 4.1 Bauta Cloud
+## 4.1 BautaBase Cloud
 
-**Infrastructure operated by Bauta.**
+**Infrastructure operated by BautaBase.**
 
-Bauta provides the hosting infrastructure and operates the backend platform as a managed service.
+BautaBase provides the hosting infrastructure and operates the backend platform as a managed service.
 
 Customers register, create projects, configure their applications and use the services through Studio and the developer interfaces.
 
-Bauta is responsible for:
+BautaBase is responsible for:
 
 - Hosting infrastructure.
 - Platform availability.
@@ -188,11 +188,11 @@ Customers are responsible for:
 
 Monthly or annual subscriptions, resource allowances and additional usage charges.
 
-## 4.2 Bauta Self-Hosted
+## 4.2 BautaBase Self-Hosted
 
 **Infrastructure operated by the customer.**
 
-Customers purchase a commercial licence and install Bauta on their own infrastructure.
+Customers purchase a commercial licence and install BautaBase on their own infrastructure.
 
 Supported deployment targets should include:
 
@@ -218,7 +218,7 @@ The customer controls:
 - Domain and TLS configuration.
 - Backup destinations, where supported.
 
-Bauta provides:
+BautaBase provides:
 
 - Proprietary software.
 - Installation packages.
@@ -236,7 +236,7 @@ Monthly or annual software licensing, with optional installation, maintenance, s
 
 Infrastructure charges are paid separately by the customer to their infrastructure provider.
 
-## 4.3 Bauta Enterprise
+## 4.3 BautaBase Enterprise
 
 **Advanced deployment for organisations.**
 
@@ -278,20 +278,20 @@ Enterprise is a commercial offering, not simply a higher numerical usage tier.
 
 # 5. Proprietary Software Licensing Strategy
 
-Bauta is intended to be proprietary commercial software.
+BautaBase is intended to be proprietary commercial software.
 
-The intention is not to distribute Bauta as an open-source product.
+The intention is not to distribute BautaBase as an open-source product.
 
 ## 5.1 Licensing principles
 
-- Bauta's legitimate copyright holder retains ownership of the software.
+- BautaBase's legitimate copyright holder retains ownership of the software.
 - Customers purchase rights to use and operate the software.
 - Self-hosted customers receive authorised deployment rights.
 - Customers do not automatically receive source-code ownership.
 - Customers may configure and operate their installations within their licence.
-- Customers cannot redistribute, resell or sublicense Bauta without authorisation.
+- Customers cannot redistribute, resell or sublicense BautaBase without authorisation.
 - Customers retain ownership and control of their own application data.
-- Bauta retains ownership of its software and intellectual property.
+- BautaBase retains ownership of its software and intellectual property.
 
 ## 5.2 Proposed licence categories
 
@@ -329,7 +329,7 @@ A software licensing lawyer should review the transition and final commercial ag
 
 ## 5.4 Licence enforcement
 
-Bauta should introduce a dedicated licensing subsystem.
+BautaBase should introduce a dedicated licensing subsystem.
 
 Required capabilities:
 
@@ -363,7 +363,7 @@ All prices below are proposed starting prices, not final validated market prices
 
 Prices are in USD and exclude applicable taxes.
 
-## 6.1 Bauta Cloud
+## 6.1 BautaBase Cloud
 
 | Plan             | Monthly price | Intended customer        |
 | ---------------- | ------------: | ------------------------ |
@@ -483,11 +483,11 @@ Potential entitlements:
 
 ---
 
-# 7. Bauta Self-Hosted Pricing
+# 7. BautaBase Self-Hosted Pricing
 
 Customers provide and pay for their own infrastructure.
 
-Bauta charges for the commercial software licence, authorised deployments, updates and optional support.
+BautaBase charges for the commercial software licence, authorised deployments, updates and optional support.
 
 | Plan         | Monthly | Annual | Deployment entitlement         |
 | ------------ | ------: | -----: | ------------------------------ |
@@ -550,7 +550,7 @@ Bauta charges for the commercial software licence, authorised deployments, updat
 
 ### Important self-hosted pricing principle
 
-Customers should not pay Bauta for database storage, bandwidth or compute that they purchase directly from their own infrastructure provider.
+Customers should not pay BautaBase for database storage, bandwidth or compute that they purchase directly from their own infrastructure provider.
 
 The customer's server capacity determines practical usage.
 
@@ -560,7 +560,7 @@ Do not artificially impose per-API-request charges on customers running their ow
 
 ---
 
-# 8. Bauta Enterprise Pricing
+# 8. BautaBase Enterprise Pricing
 
 Proposed starting price:
 
@@ -596,7 +596,7 @@ A customer who purchases one project is entitled to operate one backend project,
 
 One project does not mean unlimited database size, bandwidth, file storage, compute or execution capacity.
 
-Bauta should adopt a transparent resource-based billing model similar in concept to the usage dashboard demonstrated by Supabase.
+BautaBase should adopt a transparent resource-based billing model similar in concept to the usage dashboard demonstrated by Supabase.
 
 ## 9.2 Three types of entitlement
 
@@ -645,7 +645,7 @@ These three entitlement categories must be independent.
 
 ---
 
-# 10. Bauta Usage-Metering Catalogue
+# 10. BautaBase Usage-Metering Catalogue
 
 Every Cloud project should have measurable resource consumption.
 
@@ -712,9 +712,9 @@ The free allowance should be benchmarked against the Supabase free-plan usage da
 | Log ingestion        |                          1 GB |
 | Log query            |                        100 GB |
 
-These figures are reference points, not a claim that Bauta currently offers identical capacity.
+These figures are reference points, not a claim that BautaBase currently offers identical capacity.
 
-## 11.1 Proposed Bauta quotas
+## 11.1 Proposed BautaBase quotas
 
 | Resource             |   Free |   Developer |         Pro |    Business |
 | -------------------- | -----: | ----------: | ----------: | ----------: |
@@ -740,7 +740,7 @@ These figures are proposed planning values, not validated operational commitment
 
 # 12. Usage Dashboard and Customer Experience
 
-Bauta Studio should include a professional usage dashboard.
+BautaBase Studio should include a professional usage dashboard.
 
 The dashboard should be accessible from each project and from the organisation billing area.
 
@@ -824,7 +824,7 @@ Customers should be able to configure alert preferences.
 
 # 13. Overage and Resource Protection
 
-Bauta must avoid unexpected bills and uncontrolled infrastructure consumption.
+BautaBase must avoid unexpected bills and uncontrolled infrastructure consumption.
 
 ## 13.1 Overage policies
 
@@ -878,7 +878,7 @@ Self-hosted installations require a different commercial model.
 
 The customer purchases and operates the infrastructure.
 
-Bauta should therefore distinguish between:
+BautaBase should therefore distinguish between:
 
 - Software licence entitlements.
 - Infrastructure capacity.
@@ -887,7 +887,7 @@ Bauta should therefore distinguish between:
 
 The customer's infrastructure provider determines the available CPU, memory, disk, network and database capacity.
 
-The customer should not be charged for their own server consumption by Bauta.
+The customer should not be charged for their own server consumption by BautaBase.
 
 ## 14.1 Self-hosted dashboard
 
@@ -937,7 +937,7 @@ Enterprise pricing should be negotiated through contracts.
 
 # 16. Additional Commercial Revenue
 
-Bauta should not rely entirely on subscriptions.
+BautaBase should not rely entirely on subscriptions.
 
 Additional services can include:
 
@@ -959,7 +959,7 @@ These services should have clearly defined scopes and deliverables.
 
 # 17. Billing and Subscription Architecture
 
-Bauta needs a central commercial entitlement and metering architecture.
+BautaBase needs a central commercial entitlement and metering architecture.
 
 The billing system should not be implemented as disconnected pricing checks in the frontend.
 
@@ -1028,9 +1028,9 @@ Billing records must be reproducible and explainable.
 
 # 18. Deployment Manager
 
-Bauta should eventually provide a dedicated Deployment Manager.
+BautaBase should eventually provide a dedicated Deployment Manager.
 
-This is particularly important for customers who want to run Bauta on their own machines and servers.
+This is particularly important for customers who want to run BautaBase on their own machines and servers.
 
 ## 18.1 Customer deployment journey
 
@@ -1077,7 +1077,7 @@ Required principles:
 
 1. Customers own their application data.
 2. Customers control their self-hosted infrastructure.
-3. Bauta does not include hidden administrative access to customer installations.
+3. BautaBase does not include hidden administrative access to customer installations.
 4. Licence validation must not expose customer data.
 5. Usage metering must be auditable.
 6. Administrative actions must be logged.
@@ -1213,17 +1213,17 @@ The following items must not be treated as final until approved and validated.
 
 # 23. Final Commercial Strategy
 
-Bauta should be developed as one proprietary backend infrastructure platform with three commercial deployment models.
+BautaBase should be developed as one proprietary backend infrastructure platform with three commercial deployment models.
 
-**Bauta Cloud**
+**BautaBase Cloud**
 
 A managed backend subscription for developers and businesses who do not want to operate their own infrastructure.
 
-**Bauta Self-Hosted**
+**BautaBase Self-Hosted**
 
 A commercially licensed backend platform that customers can install and operate on their own servers, VPS infrastructure, private cloud or dedicated machines.
 
-**Bauta Enterprise**
+**BautaBase Enterprise**
 
 An advanced commercial deployment for organisations requiring stronger governance, security, resilience, support and operational capabilities.
 

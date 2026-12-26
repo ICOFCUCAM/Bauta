@@ -239,7 +239,7 @@ test(
     assert.equal(st.status, 200, JSON.stringify(st.json));
     assert.equal(st.json.primary, target);
     assert.equal(st.json.events[0].kind, 'switchover');
-    // Bauta now writes to the former standby, which has every row.
+    // BautaBase now writes to the former standby, which has every row.
     await s.ctx.db.query(`INSERT INTO notes VALUES (5000, 'after')`);
     assert.equal((await sql(S, `SELECT count(*)::int AS n FROM notes`))[0].n, 2001);
     assert.equal((await sql(S, `SHOW default_transaction_read_only`))[0].default_transaction_read_only, 'off');

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### The product is called BautaBase
+
+- The product's name is now **BautaBase**, and its dashboard **BautaBase Studio**: the website, Studio (sign-in, title, navigation), the CLI's messages, emails and the documentation.
+- Nothing you configure or call is renamed. The `bauta` command, `BAUTA_*` settings, `X-Bauta-*` and `Bauta-*` headers, the `bauta` database schema and role, token issuers, the client libraries (`Bauta` in Swift, Kotlin, Dart and .NET; `bauta` in Python), the `bauta-container` AppArmor profile and its published hashes, and the repository address all stay as they are. Entries below this one keep the name they were written with.
+
 ### Edge Functions sandbox in Docker: the Bauta container profiles
 
 - Bauta has its own AppArmor (`bauta-container`) and seccomp profiles for its container: Docker's defaults plus only what bubblewrap needs to build a function's sandbox, so the OS sandbox works in Docker on Ubuntu 24.04 hosts without turning off `kernel.apparmor_restrict_unprivileged_userns` or touching any other container. They are opt-in (`BAUTA_APPARMOR_PROFILE`, `BAUTA_SECCOMP_PROFILE`); unset, the compose files use Docker's defaults as before. See [docs/functions.md](docs/functions.md#in-docker-the-bauta-container-profiles) and the [security review](docs/audit/2026-12-function-sandbox-profiles.md).

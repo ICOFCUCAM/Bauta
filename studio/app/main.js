@@ -753,7 +753,7 @@ function shell() {
   // ---------------------------------------------------------------- header: context switchers
   const project = h(
     'div',
-    { class: 'hdr-project', title: 'This Bauta project' },
+    { class: 'hdr-project', title: 'This BautaBase project' },
     h('strong', { 'data-project-name': '' }, location.host),
   );
   // The other projects on this server, to switch to (their Studio, where you sign in there).
@@ -1045,9 +1045,9 @@ function shell() {
     menuBtn,
     h(
       'a',
-      { class: 'brand brand-link', href: '#/overview', 'aria-label': 'Bauta Studio: Overview' },
+      { class: 'brand brand-link', href: '#/overview', 'aria-label': 'BautaBase Studio: Overview' },
       h('span', { class: 'logo' }, icon('shield')),
-      h('span', { class: 'brand-name' }, 'Bauta'),
+      h('span', { class: 'brand-name' }, 'BautaBase'),
     ),
     h(
       'div',
@@ -1115,7 +1115,7 @@ function shell() {
         const facts = document.querySelector('[data-facts]');
         if (facts) replace(facts, moduleFacts(facts.getAttribute('data-facts') ?? ''));
         replace(env, h('span', { class: ['env-dot', o.env] }), o.env);
-        env.title = `Environment ${o.env} · Bauta v${o.version}`;
+        env.title = `Environment ${o.env} · BautaBase v${o.version}`;
         if (canSee('project:read')) void loadEnvironments(env, o.env).catch(() => {});
         // Maintenance mode: a strip above every page, so nobody forgets the project is paused.
         mainCol.querySelector('[data-part="paused"]')?.remove();
@@ -1135,7 +1135,7 @@ function shell() {
         name.textContent = projectName ?? location.host;
         if (projectName) name.setAttribute('title', location.host);
         else name.removeAttribute('title');
-        document.title = document.title.replace(/· .*$/, `· ${projectName ?? 'Bauta Studio'}`);
+        document.title = document.title.replace(/· .*$/, `· ${projectName ?? 'BautaBase Studio'}`);
       })
       .catch(() => {});
   // On a branch: a strip above every page saying which pages follow it.
@@ -1458,7 +1458,7 @@ function renderCrumbs(m, routeNav, mod, item) {
     parts.flatMap((p, i) => (i ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '/'), p] : [p])),
   );
   // The browser tab still names the page, so tabs and history stay telling apart.
-  document.title = `${object || page || label} · ${projectName ?? 'Bauta Studio'}`;
+  document.title = `${object || page || label} · ${projectName ?? 'BautaBase Studio'}`;
 }
 
 async function route() {
@@ -1531,7 +1531,7 @@ async function route() {
 
 /**
  * Shown in place of a Sentinel page on a self-hosted installation without an active licence. The
- * server refused the data; this only explains it. Bauta's built-in protections are listed so that
+ * server refused the data; this only explains it. BautaBase's built-in protections are listed so that
  * nobody concludes the backend is unprotected.
  * @param {string} message
  */
@@ -1576,7 +1576,7 @@ function sentinelUnlicensed(message) {
       'div',
       { class: 'card' },
       h('h2', null, 'Still protecting this installation'),
-      h('p', { class: 'muted' }, 'These are part of Bauta and never depend on a licence:'),
+      h('p', { class: 'muted' }, 'These are part of BautaBase and never depend on a licence:'),
       h('ul', { class: 'check-list' }, ...builtIn.map((t) => h('li', null, icon('check'), h('span', null, t)))),
     ),
   );
@@ -1736,7 +1736,7 @@ function resume() {
         h(
           'div',
           { class: 'card', role: 'alert' },
-          h('h1', null, "Can't reach Bauta"),
+          h('h1', null, "Can't reach BautaBase"),
           h('p', { class: 'muted' }, e.message ?? 'The server did not answer.'),
           h(
             'div',

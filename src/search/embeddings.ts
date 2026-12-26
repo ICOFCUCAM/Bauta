@@ -351,7 +351,7 @@ export interface SearchHit {
 }
 
 /**
- * Hybrid search over one job. The vector half runs on Bauta's own tables (through HNSW when
+ * Hybrid search over one job. The vector half runs on BautaBase's own tables (through HNSW when
  * pgvector is installed) and yields candidate keys at or above the close-match threshold; rows are
  * then read with the caller's own role, by primary key, so row level security decides what comes
  * back, exactly as with the REST API. The word half uses the full-text GIN index. Both rankings
@@ -628,7 +628,7 @@ export function embeddingRoutes(
     try {
       await client.query('BEGIN');
       await client.query(`DROP TRIGGER IF EXISTS ${ident(triggerName(job))} ON ${tableOf(job)}`);
-      // Only Bauta's derived vectors and queue go; the table and its rows are untouched.
+      // Only BautaBase's derived vectors and queue go; the table and its rows are untouched.
       await client.query(`DELETE FROM bauta.embedding_jobs WHERE id = $1`, [job.id]);
       await client.query('COMMIT');
     } catch (e) {

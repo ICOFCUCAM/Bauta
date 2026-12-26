@@ -218,7 +218,7 @@ test('an unreachable REDIS_URL stops the server from starting, with a clear erro
   }
 });
 
-test('a schema change reaches every server: at once through Bauta, within the check interval otherwise', async () => {
+test('a schema change reaches every server: at once through BautaBase, within the check interval otherwise', async () => {
   const a = await freshServer('bauta_test_coord_schema', { SCHEMA_CHECK_INTERVAL: '1' });
   const b = await createServer(loadConfig(), { logger: false });
   try {
@@ -243,7 +243,7 @@ test('a schema change reaches every server: at once through Bauta, within the ch
     assert.equal(sql.statusCode, 200, sql.body);
     await until('server b sees the column from the message', () => column(b, 'title'), 2000);
 
-    // Outside Bauta (psql, a migration tool): each server's check finds it.
+    // Outside BautaBase (psql, a migration tool): each server's check finds it.
     b.ctx.schema.watch(1000, () => {});
     a.ctx.schema.onChange = undefined; // no message this time
     await a.ctx.db.query(`ALTER TABLE public.notes ADD COLUMN body text`);

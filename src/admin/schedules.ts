@@ -28,7 +28,7 @@ const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOStrin
 
 /**
  * GET /admin/v1/schedules: every schedule on the project in one list, whichever scheduler runs it:
- * SQL cron jobs, scheduled functions, scheduled workflows, and Bauta's own (backups, PITR base
+ * SQL cron jobs, scheduled functions, scheduled workflows, and BautaBase's own (backups, PITR base
  * backups and drills, off-site checks). Each scheduler still runs its own jobs once across servers.
  */
 export function scheduleRoutes(
@@ -116,7 +116,7 @@ export function scheduleRoutes(
         href: '#/workflows',
       });
 
-    // Bauta's own schedules: shown so that everything that runs by itself is in one place.
+    // BautaBase's own schedules: shown so that everything that runs by itself is in one place.
     const { backups, pitr, offsite, anchors } = deps;
     const bk = ctx.cfg.backups;
     if (bk.enabled && bk.schedule)

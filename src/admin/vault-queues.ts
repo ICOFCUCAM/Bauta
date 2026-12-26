@@ -8,7 +8,7 @@ import { ApiError } from '../rest/query.js';
  *
  * Vault secrets are written with bound parameters, so their values never appear in SQL text, the
  * audit log or query statistics, and they are never sent back: only names and descriptions are
- * listed. SQL reads them through vault.decrypted_secrets on Bauta's connections.
+ * listed. SQL reads them through vault.decrypted_secrets on BautaBase's connections.
  */
 export function vaultQueueRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;

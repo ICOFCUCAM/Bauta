@@ -2,7 +2,7 @@
 /**
  * SQL templates and quickstarts for the SQL editor's gallery. Templates are short scripts for one
  * task; quickstarts set up a small app's schema (tables, row level security, triggers). Everything
- * here is written for Bauta's schemas: auth.users has user_metadata, auth.uid() returns the
+ * here is written for BautaBase's schemas: auth.users has user_metadata, auth.uid() returns the
  * signed-in user's id, realtime.enable(table) turns on change events and storage.buckets holds buckets.
  */
 

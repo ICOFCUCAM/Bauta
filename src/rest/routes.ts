@@ -138,7 +138,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
    * Tables: like profile(), and Studio's table editor may also name a schema the API doesn't
    * expose (gap batch 9). That works only for the service role, with the SQL permission the same
    * access would take in the SQL editor (sql:read to browse, sql:write to change rows), and runs
-   * as the database owner, as the SQL editor does. Bauta's own schemas never open; platform
+   * as the database owner, as the SQL editor does. BautaBase's own schemas never open; platform
    * schemas (auth, storage...) are read-only.
    */
   async function tableProfile(
@@ -164,7 +164,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
         'insufficient_permission',
       );
     if (write && readOnlySchema(name))
-      throw new ApiError(403, `The ${name} schema is managed by Bauta and is read-only here`, 'read_only_schema');
+      throw new ApiError(403, `The ${name} schema is managed by BautaBase and is read-only here`, 'read_only_schema');
     const cache = await schemaNow().studioProfile(name);
     if (!cache) throw unknown();
     reply.header('Content-Profile', name);

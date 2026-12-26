@@ -12,7 +12,7 @@ import {
 } from './access.js';
 
 /**
- * Custom roles (transformation plan, phase D2): roles built from Bauta's permission list and
+ * Custom roles (transformation plan, phase D2): roles built from BautaBase's permission list and
  * assigned to members like the built-in ones. They can't hold access:manage or licence:manage,
  * so a custom role never lets its members widen their own access. Changes reach every server
  * within 30 seconds (and this one at once).

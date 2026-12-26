@@ -64,7 +64,7 @@ export const AREAS = [
         icon: 'columns',
         perm: 'project:read',
         href: '#/projects',
-        description: 'The other Bauta projects on this server.',
+        description: 'The other BautaBase projects on this server.',
       },
     ],
   },

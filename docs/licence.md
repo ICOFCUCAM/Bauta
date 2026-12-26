@@ -1,6 +1,6 @@
 # Licence and activation
 
-Self-hosted Bauta is licensed per production installation. Development and evaluation need no
+Self-hosted BautaBase is licensed per production installation. Development and evaluation need no
 licence: install it, build and test as long as you like. When you go live, activate a licence on
 the production installation.
 
@@ -10,13 +10,13 @@ Licensing is designed so it can never get in your way:
   itself, so activation works offline, behind firewalls and on air-gapped networks.
 - **Nothing is sent anywhere.** Checking a licence sends no data about your installation, your
   users or your application, and gives no one access to your servers.
-- **Your backend never stops.** An expired, missing or removed licence never stops Bauta from
+- **Your backend never stops.** An expired, missing or removed licence never stops BautaBase from
   serving requests. When a licence expires you have a grace period (normally 30 days). After it,
   updates, security patches and support need a renewed licence; your backend keeps running and
   your data stays where it is.
-- **Sentinel needs an active licence.** Sentinel, Bauta's threat detection and response, runs
+- **Sentinel needs an active licence.** Sentinel, BautaBase's threat detection and response, runs
   on a self-hosted installation only while a licence is active, expiring or in its grace period.
-  Bauta's built-in protections never depend on a licence (see below).
+  BautaBase's built-in protections never depend on a licence (see below).
 
 ## Sentinel and the licence
 
@@ -124,7 +124,7 @@ licence to upgrade.
 
 Studio's **Settings → Licence → Updates** shows, when you choose **Check for updates**, the latest
 signed release, whether it is newer than this server, whether your licence authorises it, and the
-release key's fingerprint. Bauta reads the release only when you ask (`UPDATE_CHECK_URL`, or `off`).
+release key's fingerprint. BautaBase reads the release only when you ask (`UPDATE_CHECK_URL`, or `off`).
 
 ## Documents
 

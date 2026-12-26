@@ -11,7 +11,7 @@ import { verifyAnchorSignature, type AuditSigner } from './audit-proof.js';
  * Audit chain heads anchored outside the database (M2.9, D-20). Both audit chains, the admin
  * audit log (bauta.audit_log) and the auth audit trail (auth.audit_log_entries), are hash chains:
  * changing or removing an entry breaks them, but someone who can write to the database could
- * rebuild a whole chain with fresh hashes. An anchor stops that. On a schedule, Bauta signs both
+ * rebuild a whole chain with fresh hashes. An anchor stops that. On a schedule, BautaBase signs both
  * chain heads and writes them to a bucket with S3 Object Lock, as a new object with a retention
  * date: until then nobody, the bucket's own keys included, can change or delete it (COMPLIANCE
  * mode; in GOVERNANCE mode a user with a special permission can).

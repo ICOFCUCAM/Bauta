@@ -5,7 +5,7 @@ import type { Database } from '../db/index.js';
 /**
  * Behavioural baselines (transformation plan, phase C2).
  *
- * Bauta learns what is normal for each route and each credential (admin token, member, API key,
+ * BautaBase learns what is normal for each route and each credential (admin token, member, API key,
  * service key, end-user role) from the last 7 days of traffic in 15-minute windows, and flags the
  * last 15 minutes when they leave that norm: a burst of requests, a rise in errors, or a new
  * credential that is suddenly busy. These complement Sentinel's fixed thresholds: a rate that is

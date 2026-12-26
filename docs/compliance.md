@@ -1,8 +1,8 @@
 # Compliance evidence
 
-An evidence pack is one archive that holds facts collected from your running Bauta installation for a period: the security gates, the audit log's chain, who has access, how data is protected, what Sentinel saw, what changed, and what software Bauta is made of. It is signed, so an auditor can check offline that nothing in it was changed after it was made.
+An evidence pack is one archive that holds facts collected from your running BautaBase installation for a period: the security gates, the audit log's chain, who has access, how data is protected, what Sentinel saw, what changed, and what software BautaBase is made of. It is signed, so an auditor can check offline that nothing in it was changed after it was made.
 
-A pack is **evidence relevant to** controls in SOC 2, ISO/IEC 27001:2022 and GDPR Article 32. It is not a statement that you comply with any of them, and Bauta makes no such claim: whether a control is met is for your auditor to judge, together with your own policies, procedures and the parts of your system Bauta cannot see (your servers' disks, your network, your people).
+A pack is **evidence relevant to** controls in SOC 2, ISO/IEC 27001:2022 and GDPR Article 32. It is not a statement that you comply with any of them, and BautaBase makes no such claim: whether a control is met is for your auditor to judge, together with your own policies, procedures and the parts of your system BautaBase cannot see (your servers' disks, your network, your people).
 
 ## Generating a pack
 
@@ -27,7 +27,7 @@ Everything sits in one folder named after the pack (`ev_20261223T101500Z_3f9a1c/
 
 | File                                       | What it holds                                                                                                                                                                                                                                                               |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pack.json`                                | The pack's id, period, installation id, Bauta version, environment, public URL, who generated it (a member id), the signing key and a summary.                                                                                                                              |
+| `pack.json`                                | The pack's id, period, installation id, BautaBase version, environment, public URL, who generated it (a member id), the signing key and a summary.                                                                                                                          |
 | `mapping.json`                             | Which controls each file is evidence relevant to (see [the mapping](#control-mapping)).                                                                                                                                                                                     |
 | `posture/gates.json`                       | The [deployment security gates](security.md#deployment-security-gates), run when the pack is made, with every pass, fail, warn and unknown and their evidence (the same document as `bauta gates --json`).                                                                  |
 | `posture/audit.json`                       | The posture audit's latest findings on this server, and the audit runs recorded in the period with their scores.                                                                                                                                                            |
@@ -41,24 +41,24 @@ Everything sits in one folder named after the pack (`ev_20261223T101500Z_3f9a1c/
 | `data-protection/backups.json`             | Backup configuration (schedule, retention, test restores, encryption, off-site copy), the last backup, the last restore test and the last one that passed, restores, counts for the period, and point-in-time recovery (window, base backups, last drill).                  |
 | `sentinel/sentinel.json`                   | Sentinel's configuration, the core rule set's version, rules loaded by source and any not enforced, the rule feed's version and health, events by kind in the period, incidents opened, and whether OPALAVA is connected.                                                   |
 | `changes/migrations.json`                  | Every migration recorded as applied, with its date and whether it falls in the period.                                                                                                                                                                                      |
-| `changes/versions.json`                    | The Bauta, Node.js and PostgreSQL versions running, the versions servers reported, and PostgreSQL upgrades from the audit log.                                                                                                                                              |
+| `changes/versions.json`                    | The BautaBase, Node.js and PostgreSQL versions running, the versions servers reported, and PostgreSQL upgrades from the audit log.                                                                                                                                          |
 | `changes/settings-changes.json`            | Audit log entries in the period for configuration, access, security and software changes: when, what, who (member id), the setting keys changed (not their values), and each entry's chain hash.                                                                            |
-| `supply-chain/sbom.cdx.json`               | A [CycloneDX 1.5](https://cyclonedx.org/) software bill of materials of Bauta's own runtime dependencies, from npm's lockfile: name, version, package URL, licence, SHA-512 and the dependency graph. Development-only packages are left out.                               |
+| `supply-chain/sbom.cdx.json`               | A [CycloneDX 1.5](https://cyclonedx.org/) software bill of materials of BautaBase's own runtime dependencies, from npm's lockfile: name, version, package URL, licence, SHA-512 and the dependency graph. Development-only packages are left out.                           |
 | `SHA256SUMS`, `VERIFY.txt`                 | The files' hashes in `sha256sum` format, and how to verify the pack.                                                                                                                                                                                                        |
 | `public-key.pem`, `public-key.fingerprint` | The key that signed the pack, and its fingerprint.                                                                                                                                                                                                                          |
 | `manifest.json`, `manifest.sig`            | Every other file with its size and SHA-256, and the signature over the manifest.                                                                                                                                                                                            |
 
 ### What never goes in
 
-A pack holds facts about the installation, not its data. It never contains secrets (keys, tokens, passwords, password hashes, the JWT secret, the vault key, connection strings with passwords), personal data (names, e-mail addresses, IP addresses, your app's users), or rows from your tables. Members appear by id; an e-mail address anywhere in a collected value is replaced by the member's id or by `[email]`, and every configured secret value is removed. Before the pack is signed, every file is scanned for e-mail addresses, JWTs, Bauta tokens and secret keys, private keys, cloud access keys, passwords in URLs or assignments, and the configured secret values. If anything is found, no pack is made and the request fails with `500 evidence_scan_failed`, naming the file.
+A pack holds facts about the installation, not its data. It never contains secrets (keys, tokens, passwords, password hashes, the JWT secret, the vault key, connection strings with passwords), personal data (names, e-mail addresses, IP addresses, your app's users), or rows from your tables. Members appear by id; an e-mail address anywhere in a collected value is replaced by the member's id or by `[email]`, and every configured secret value is removed. Before the pack is signed, every file is scanned for e-mail addresses, JWTs, BautaBase tokens and secret keys, private keys, cloud access keys, passwords in URLs or assignments, and the configured secret values. If anything is found, no pack is made and the request fails with `500 evidence_scan_failed`, naming the file.
 
 ## Verifying a pack
 
-Each pack is signed with an Ed25519 key that Bauta generates the first time a pack is made. The private key is kept in the database, sealed with `VAULT_KEY` like the [OPALAVA connector's](security.md#opalava-connector) key (and resealed when you [rotate the JWT secret or the vault key](security.md#rotating-the-jwt-secret)). It never leaves the server. Studio shows the key's fingerprint, the SHA-256 of its public key in DER form, under Settings → Compliance.
+Each pack is signed with an Ed25519 key that BautaBase generates the first time a pack is made. The private key is kept in the database, sealed with `VAULT_KEY` like the [OPALAVA connector's](security.md#opalava-connector) key (and resealed when you [rotate the JWT secret or the vault key](security.md#rotating-the-jwt-secret)). It never leaves the server. Studio shows the key's fingerprint, the SHA-256 of its public key in DER form, under Settings → Compliance.
 
 Give your auditor the fingerprint separately from the pack, for example in your audit request. A pack re-signed with another key is internally consistent; only the fingerprint shows it did not come from your installation.
 
-With Bauta (offline: nothing is sent anywhere):
+With BautaBase (offline: nothing is sent anywhere):
 
 ```sh
 bauta evidence verify evidence-q4.tar.gz --fingerprint 3f9a1c0e5b7d2a4c8e6f1b3d5a7c9e0f
@@ -66,7 +66,7 @@ bauta evidence verify evidence-q4.tar.gz --fingerprint 3f9a1c0e5b7d2a4c8e6f1b3d5
 
 It checks that every file listed in the manifest is present and unchanged, that no file was added, that the signature matches the manifest, and that the key matches the fingerprint (at least its first 32 hexadecimal characters). It exits with `1` and names each problem otherwise. `--json` prints `{ok, pack_id, key_id, key_fingerprint, files_checked, problems}`.
 
-Without Bauta, from inside the extracted folder:
+Without BautaBase, from inside the extracted folder:
 
 ```sh
 tar -xzf evidence-q4.tar.gz && cd ev_*/
@@ -102,7 +102,7 @@ openssl pkey -pubin -in public-key.pem -outform DER | sha256sum   # the fingerpr
 
 ## Limits
 
-- A pack shows what one installation reports about itself when the pack is made. Facts about the period come from what Bauta keeps: security events and logs follow their retention settings, and `sentinel/sentinel.json` and `audit-log/chain.json` give the oldest record kept, so a period longer than retention shows what is left.
+- A pack shows what one installation reports about itself when the pack is made. Facts about the period come from what BautaBase keeps: security events and logs follow their retention settings, and `sentinel/sentinel.json` and `audit-log/chain.json` give the oldest record kept, so a period longer than retention shows what is left.
 - The posture audit's latest findings, the loaded rules and the TLS check are those of the server that answered the request. With several servers whose configuration may differ, generate a pack from each.
-- The SBOM is made from the `package-lock.json` that ships with the container image and a source checkout. When Bauta runs from an npm install, which has no lockfile of its own, `supply-chain/sbom.cdx.json` reports the SBOM as unknown. The SBOM covers Bauta's npm dependencies. The container image's operating system packages (PostgreSQL client tools, ffmpeg) are covered by the image's own SBOM, published with each release (see [releasing](releasing.md)).
+- The SBOM is made from the `package-lock.json` that ships with the container image and a source checkout. When BautaBase runs from an npm install, which has no lockfile of its own, `supply-chain/sbom.cdx.json` reports the SBOM as unknown. The SBOM covers BautaBase's npm dependencies. The container image's operating system packages (PostgreSQL client tools, ffmpeg) are covered by the image's own SBOM, published with each release (see [releasing](releasing.md)).
 - The newest 50 archives are kept for download; older packs stay in the history without their archive.

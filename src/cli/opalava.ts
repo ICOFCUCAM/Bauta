@@ -3,7 +3,7 @@ import type { Target } from './target.js';
 
 /**
  * `bauta opalava`: connect this project to OPALAVA, compare and confirm fingerprints, see the
- * connection, rotate Bauta's key and disconnect (docs/security.md#opalava-connector). Locally with
+ * connection, rotate BautaBase's key and disconnect (docs/security.md#opalava-connector). Locally with
  * the service key; remotely with a token or session of an owner (security:read for `status`).
  */
 
@@ -34,7 +34,7 @@ const USAGE =
 
 function fingerprints(io: Io, s: Status) {
   io.out(
-    `${bold('Bauta’s key')} (OPALAVA shows this one):  ${s.bauta_key!.fingerprint_display}  ${dim(s.bauta_key!.key_id)}`,
+    `${bold('BautaBase’s key')} (OPALAVA shows this one):  ${s.bauta_key!.fingerprint_display}  ${dim(s.bauta_key!.key_id)}`,
   );
   for (const k of s.opalava_keys ?? [])
     io.out(
@@ -134,7 +134,7 @@ export async function opalavaCommand(
         'POST',
         '/admin/v1/opalava/rotate-key',
       );
-      io.out(`${green('✓')} Bauta now signs with ${bold(r.key_id)}: ${r.fingerprint_display}`);
+      io.out(`${green('✓')} BautaBase now signs with ${bold(r.key_id)}: ${r.fingerprint_display}`);
       if (!r.opalava_shows_same) io.out(yellow('OPALAVA answered with another fingerprint: check its screen.'));
       return r;
     }

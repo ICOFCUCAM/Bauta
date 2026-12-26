@@ -2,7 +2,7 @@
 
 This page covers the sign-in features beyond passwords, codes and social login:
 
-- Bauta as an OAuth provider for other apps.
+- BautaBase as an OAuth provider for other apps.
 - SAML single sign-on for companies.
 - Wallet sign-in.
 - SMS as a second factor.
@@ -12,7 +12,7 @@ This page covers the sign-in features beyond passwords, codes and social login:
 
 All of them are off until you turn them on, in Studio (Authentication → Settings) or with the settings in [configuration.md](configuration.md#auth).
 
-## Bauta as an OAuth 2.1 / OpenID Connect provider
+## BautaBase as an OAuth 2.1 / OpenID Connect provider
 
 Other apps can sign their users in with your project's accounts: partner integrations, your own second product, command-line tools and MCP clients for AI agents. Turn it on with `AUTH_OAUTH_SERVER_ENABLED=true`. Apps are listed under Authentication → OAuth apps.
 
@@ -31,7 +31,7 @@ Apps use the authorization code flow with PKCE (`S256`), as OAuth 2.1 requires. 
 
    Redirect URIs must match a registered one exactly. Errors found before the redirect URI is checked are shown as JSON and never redirected.
 
-2. Bauta redirects to your site's consent page: `SITE_URL` + `AUTH_OAUTH_SERVER_AUTHORIZATION_PATH` (default `/oauth/consent`), with `?authorization_id=…`.
+2. BautaBase redirects to your site's consent page: `SITE_URL` + `AUTH_OAUTH_SERVER_AUTHORIZATION_PATH` (default `/oauth/consent`), with `?authorization_id=…`.
 3. The consent page signs the user in if needed and calls `GET /auth/v1/oauth/authorizations/{id}` with the user's access token.
    - The response shows the app's name, logo and the requested scopes.
    - If the user already granted these scopes to the app, it returns `{redirect_url}` straight away.
@@ -61,7 +61,7 @@ Apps use the authorization code flow with PKCE (`S256`), as OAuth 2.1 requires. 
 
 ### What the app receives
 
-Access tokens are ordinary Bauta user tokens, so row level security applies to apps as it does to the user. They also carry:
+Access tokens are ordinary BautaBase user tokens, so row level security applies to apps as it does to the user. They also carry:
 
 - `client_id`, which policies can check, e.g. `auth.jwt() ->> 'client_id'`;
 - `scope`.
@@ -100,7 +100,7 @@ Users see and revoke their grants with `GET` and `DELETE /auth/v1/user/oauth/gra
 
 Company users sign in through their identity provider (Okta, Microsoft Entra ID, Google Workspace, OneLogin, JumpCloud…), chosen by their email domain. Turn it on with `AUTH_SAML_ENABLED=true`.
 
-1. Give the identity provider Bauta's details (also shown in Authentication → SSO):
+1. Give the identity provider BautaBase's details (also shown in Authentication → SSO):
    - **Entity ID and metadata**: `API_EXTERNAL_URL/auth/v1/sso/saml/metadata`
    - **ACS (reply) URL**: `API_EXTERNAL_URL/auth/v1/sso/saml/acs`
    - **NameID**: email address
@@ -131,7 +131,7 @@ What is checked:
 
 - **Signatures**: assertions must be signed by one of the provider's certificates.
 - **Issuer, audience and time window**: all checked.
-- **No unsolicited responses**: every response must answer a sign-in Bauta started. IdP-initiated sign-in is not accepted.
+- **No unsolicited responses**: every response must answer a sign-in BautaBase started. IdP-initiated sign-in is not accepted.
 - **Single use**: each request and each assertion is accepted once, across all servers.
 - **Email domains**: an email address is trusted only if it is in the provider's domains. Otherwise the identity is kept but the account gets no email, and it never links to an existing account.
 - **Firewall**: Sentinel records rejected responses.
@@ -140,19 +140,19 @@ Identities are named `sso:<provider id>`, with the NameID as their id.
 
 ### Encrypted assertions
 
-Give Bauta its own key pair and identity providers can encrypt assertions to it:
+Give BautaBase its own key pair and identity providers can encrypt assertions to it:
 
 ```bash
 openssl req -x509 -newkey rsa:3072 -nodes -days 1095 -subj "/CN=bauta-saml" -keyout saml.key -out saml.crt
 ```
 
-Set `AUTH_SAML_SP_PRIVATE_KEY` (or `AUTH_SAML_SP_PRIVATE_KEY_FILE`) and `AUTH_SAML_SP_CERTIFICATE`. Bauta's metadata then carries the certificate for encryption, and Bauta signs its logout messages with the key. An encrypted assertion is decrypted first, then its signature is checked as usual. To refuse readable assertions from a provider, tick **Require encrypted assertions** (`want_encrypted_assertions: true`).
+Set `AUTH_SAML_SP_PRIVATE_KEY` (or `AUTH_SAML_SP_PRIVATE_KEY_FILE`) and `AUTH_SAML_SP_CERTIFICATE`. BautaBase's metadata then carries the certificate for encryption, and BautaBase signs its logout messages with the key. An encrypted assertion is decrypted first, then its signature is checked as usual. To refuse readable assertions from a provider, tick **Require encrypted assertions** (`want_encrypted_assertions: true`).
 
 ### Single Logout
 
-- **The user signs out in your app**: call `POST /auth/v1/sso/saml/logout` with their access token (and `redirect_to`). Their Bauta sessions end at once. Send the browser to the returned `url` so they sign out of the identity provider too; it comes back to `redirect_to`. `url` is null when the provider has no Single Logout endpoint in its metadata.
-- **The user signs out elsewhere**: the identity provider sends a LogoutRequest to `/auth/v1/sso/saml/slo`. Every Bauta session of that user ends, and Bauta answers with a LogoutResponse.
-- Only signed messages are accepted, in the HTTP-Redirect binding. A LogoutResponse must answer a logout Bauta started, once. A pending logout can't be used as a pending sign-in.
+- **The user signs out in your app**: call `POST /auth/v1/sso/saml/logout` with their access token (and `redirect_to`). Their BautaBase sessions end at once. Send the browser to the returned `url` so they sign out of the identity provider too; it comes back to `redirect_to`. `url` is null when the provider has no Single Logout endpoint in its metadata.
+- **The user signs out elsewhere**: the identity provider sends a LogoutRequest to `/auth/v1/sso/saml/slo`. Every BautaBase session of that user ends, and BautaBase answers with a LogoutResponse.
+- Only signed messages are accepted, in the HTTP-Redirect binding. A LogoutResponse must answer a logout BautaBase started, once. A pending logout can't be used as a pending sign-in.
 - Each logout from the identity provider is in the audit log (`auth.sso.logout`).
 
 Managing providers:

@@ -18,7 +18,7 @@ export const noPrivateCluster: string | false = !BIN && 'no PostgreSQL server pr
 export interface PrivateCluster {
   url: string;
   port: number;
-  /** A fresh database on the cluster and a Bauta server on it. */
+  /** A fresh database on the cluster and a BautaBase server on it. */
   server(dbName: string, overrides?: Record<string, string>): Promise<Server>;
   stop(): Promise<void>;
 }

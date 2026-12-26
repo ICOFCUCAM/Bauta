@@ -4,7 +4,7 @@
  * a form per service, secrets stored in the vault, and tables chosen from the objects each
  * service offers instead of typed options.
  *
- * Each entry names the handler and validator functions the extension provides; Bauta creates the
+ * Each entry names the handler and validator functions the extension provides; BautaBase creates the
  * FOREIGN DATA WRAPPER from them. Wasm wrappers (Paddle, Snowflake, Cal.com...) all use
  * `wasm_fdw_handler` and load their package from the wrappers project's releases, pinned to a
  * version and checksum. Option names follow the wrappers documentation.

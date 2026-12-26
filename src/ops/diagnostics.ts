@@ -313,7 +313,7 @@ async function poolerChecks(cfg: Config): Promise<Check[]> {
           status: 'fail',
           title: 'The connection pooler cannot check passwords',
           detail:
-            'Bauta does not connect as a superuser, so it cannot read pg_authid, and bauta.pooler_auth does not exist.',
+            'BautaBase does not connect as a superuser, so it cannot read pg_authid, and bauta.pooler_auth does not exist.',
           fix: 'As a superuser, create bauta.pooler_auth (docs/database.md#connection-pooler).',
         },
       ];
@@ -325,7 +325,7 @@ async function poolerChecks(cfg: Config): Promise<Check[]> {
           area: 'database',
           status: 'warn',
           title: `The pooler may open ${p.poolSize * modes} connections per role and database; the database allows ${r.max} in all`,
-          detail: 'POOLER_DEFAULT_POOL_SIZE applies per role, database and mode, on each Bauta server.',
+          detail: 'POOLER_DEFAULT_POOL_SIZE applies per role, database and mode, on each BautaBase server.',
           fix: 'Lower POOLER_DEFAULT_POOL_SIZE or raise max_connections.',
         },
       ];
@@ -446,7 +446,7 @@ function securityChecks(cfg: Config, prod: boolean): Check[] {
         status: 'fail',
         title: `${name} is not HTTPS (${url})`,
         detail: 'Tokens and passwords would cross the network in clear text.',
-        fix: `Serve Bauta behind HTTPS (bauta deploy init sets up Caddy) and set ${name} to the https:// address.`,
+        fix: `Serve BautaBase behind HTTPS (bauta deploy init sets up Caddy) and set ${name} to the https:// address.`,
       });
   }
   if (!out.some((c) => c.id.startsWith('https-')) && prod) out.push(ok('https', 'security', 'Public URLs use HTTPS'));

@@ -136,7 +136,7 @@ export const ACTION_CEILINGS = {
 export type Action = keyof typeof ACTION_CEILINGS;
 export const ACTIONS = Object.keys(ACTION_CEILINGS) as Action[];
 
-/** The rejection codes of §6.2 in the order they are checked, plus Bauta's own local_policy. */
+/** The rejection codes of §6.2 in the order they are checked, plus BautaBase's own local_policy. */
 export const REJECTION_CODES = [
   'protocol_mismatch',
   'unknown_key',

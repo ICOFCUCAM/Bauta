@@ -23,7 +23,7 @@ export interface IssueOptions {
   /** Sign-in method to append to amr (password, otp, oauth, totp, recovery, anonymous...). */
   method?: string;
   req?: FastifyRequest;
-  /** An OAuth app (Bauta as OAuth server) the session is issued to; its refresh tokens are bound to it. */
+  /** An OAuth app (BautaBase as OAuth server) the session is issued to; its refresh tokens are bound to it. */
   clientId?: string | null;
   /** Scopes granted to that app. */
   scope?: string | null;

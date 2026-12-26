@@ -35,7 +35,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.todos TO authenticated;
     seed: `-- Example data for local development (bauta db seed).
 INSERT INTO auth.users (id, email, email_confirmed_at)
 VALUES ('00000000-0000-0000-0000-000000000001', 'ada@example.com', now()) ON CONFLICT DO NOTHING;
-INSERT INTO public.todos (user_id, title) VALUES ('00000000-0000-0000-0000-000000000001', 'Try Bauta');
+INSERT INTO public.todos (user_id, title) VALUES ('00000000-0000-0000-0000-000000000001', 'Try BautaBase');
 `,
   },
   blog: {
@@ -362,7 +362,7 @@ bauta = create_client(os.environ["BAUTA_URL"], os.environ["BAUTA_ANON_KEY"])
  * apply migrations and deploy Edge Functions. The server and token come from CI secrets.
  */
 export function githubWorkflow(opts: { previewBranches: boolean }) {
-  return `# Bauta: check migrations on pull requests, deploy on merge.
+  return `# BautaBase: check migrations on pull requests, deploy on merge.
 # Secrets: BAUTA_URL (your server) and BAUTA_TOKEN (an access token with
 # project:read, sql:read, sql:owner (to apply migrations) and functions:write; create one in Studio → Access).
 name: bauta
@@ -429,7 +429,7 @@ ${
 }
 
 export function gitlabPipeline(opts: { previewBranches: boolean }) {
-  return `# Bauta: check migrations on merge requests, deploy on the default branch.
+  return `# BautaBase: check migrations on merge requests, deploy on the default branch.
 # CI/CD variables (masked): BAUTA_URL and BAUTA_TOKEN (an access token with project:read,
 # sql:read, sql:owner (to apply migrations) and functions:write; create one in Studio → Access).
 stages: [check, deploy, cleanup]

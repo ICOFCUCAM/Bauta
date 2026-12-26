@@ -21,13 +21,13 @@ before(async () => {
   const port = (s.app.server.address() as { port: number }).port;
   origin = `http://localhost:${port}`;
   // Passkeys are bound to a domain; browsers allow plain http only on localhost.
-  Object.assign(s.ctx.cfg.auth.passkeys, { rpId: 'localhost', rpName: 'Bauta test', origins: [origin] });
+  Object.assign(s.ctx.cfg.auth.passkeys, { rpId: 'localhost', rpName: 'BautaBase test', origins: [origin] });
 
   const bundle = await build({
     entryPoints: ['packages/client/src/index.ts'],
     bundle: true,
     format: 'iife',
-    globalName: 'Bauta',
+    globalName: 'BautaBase',
     write: false,
     target: 'es2022',
   });

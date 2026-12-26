@@ -6,7 +6,7 @@ import { freshServer, newIp } from './helpers.js';
 /**
  * Studio's branch switcher: with x-bauta-branch, the SQL editor, the table editor (and the REST
  * API it uses), the Database pages and migrations work on the branch's database; the rest of
- * Bauta, the audit log included, stays on main. Only administrators may name a branch.
+ * BautaBase, the audit log included, stays on main. Only administrators may name a branch.
  */
 const DB = 'bauta_test_branch_switcher';
 let s: Server;

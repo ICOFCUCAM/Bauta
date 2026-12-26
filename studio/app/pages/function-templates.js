@@ -1,8 +1,8 @@
 // @ts-check
 /**
- * Starter code for new Edge Functions. Each one runs as-is on Bauta's function runtime:
+ * Starter code for new Edge Functions. Each one runs as-is on BautaBase's function runtime:
  * a single file, `Deno.serve(handler)`, outbound fetch through the egress gateway, and only the
- * variables Bauta injects (BAUTA_URL, BAUTA_ANON_KEY, BAUTA_SERVICE_ROLE_KEY when enabled) plus
+ * variables BautaBase injects (BAUTA_URL, BAUTA_ANON_KEY, BAUTA_SERVICE_ROLE_KEY when enabled) plus
  * the secrets you declare.
  */
 
@@ -252,7 +252,7 @@ Deno.serve(async (req) => {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: \`Bearer \${apiKey}\`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: 'Bauta <onboarding@resend.dev>', to, subject, html: html ?? '<p>Hello</p>' }),
+    body: JSON.stringify({ from: 'BautaBase <onboarding@resend.dev>', to, subject, html: html ?? '<p>Hello</p>' }),
   });
   return Response.json(await res.json(), { status: res.status });
 });
@@ -262,7 +262,7 @@ Deno.serve(async (req) => {
     id: 'image-transform',
     title: 'Image transformation',
     description:
-      'Returns a resized copy of an image from a public bucket, using Bauta’s built-in image transformations.',
+      'Returns a resized copy of an image from a public bucket, using BautaBase’s built-in image transformations.',
     source: `// Resize an image from a public bucket: /functions/v1/<name>?path=avatars/me.png&width=200
 const url = Deno.env.get('BAUTA_URL')!;
 

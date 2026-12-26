@@ -222,7 +222,7 @@ test('organisation (M4.6, M4.7): label a linked project with its environment, th
 test('OPALAVA and decisions (M4.7): not connected, nothing is sent, and the inbox is empty', async () => {
   await go('opalava');
   await page.waitForSelector('h2:has-text("Not connected")');
-  await page.getByText('Nothing is sent anywhere while Bauta is not connected.').waitFor();
+  await page.getByText('Nothing is sent anywhere while BautaBase is not connected.').waitFor();
   await page.getByRole('button', { name: 'Connect' }).waitFor();
   await go('decisions');
   await page.waitForSelector('h1:has-text("Security decisions")');

@@ -344,7 +344,7 @@ export async function analyze(
         category: 'configuration',
         level: 'warn',
         title: `${used} of ${maxConn} connections are in use`,
-        detail: `New connections are refused at the limit. Each Bauta server uses up to ${opts.poolMax ?? 10} (DB_POOL_MAX); lower it, add a pooler, or raise max_connections.`,
+        detail: `New connections are refused at the limit. Each BautaBase server uses up to ${opts.poolMax ?? 10} (DB_POOL_MAX); lower it, add a pooler, or raise max_connections.`,
       });
     if (s.track_io_timing?.setting === 'off')
       add({

@@ -255,7 +255,7 @@ todos = db.table("todos").select("id,title").order("id", desc=True).limit(10).ex
     envFile: 'appsettings.json or environment variables',
     env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'csharp',
-    code: `using Bauta;
+    code: `using BautaBase;
 
 var db = new BautaClient(Environment.GetEnvironmentVariable("BAUTA_URL")!, Environment.GetEnvironmentVariable("BAUTA_ANON_KEY")!);
 await db.Auth.SignInWithPasswordAsync(email: "ada@example.com", password: "...");
@@ -580,12 +580,12 @@ export const Route = createFileRoute('/')({
   refine: {
     label: 'Refine',
     group: 'Frameworks',
-    note: 'Refine has no Bauta data provider. This setup uses Refine’s own Supabase data provider (@refinedev/supabase, a third-party package, not a Bauta SDK), which works because Bauta’s REST and Realtime APIs are Supabase-compatible.',
+    note: 'Refine has no BautaBase data provider. This setup uses Refine’s own Supabase data provider (@refinedev/supabase, a third-party package, not a BautaBase SDK), which works because BautaBase’s REST and Realtime APIs are Supabase-compatible.',
     install: 'npm install @refinedev/core @refinedev/supabase',
     envFile: '.env.local',
     env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
-    code: `// Refine's Supabase data provider works with Bauta's Supabase-compatible API.
+    code: `// Refine's Supabase data provider works with BautaBase's Supabase-compatible API.
 // src/App.tsx
 import { Refine } from '@refinedev/core';
 import { dataProvider, liveProvider } from '@refinedev/supabase';
@@ -628,12 +628,12 @@ def todos():
     install:
       'git clone --depth 1 https://github.com/ICOFCUCAM/Bauta && dotnet add reference Bauta/clients/csharp/src/Bauta/Bauta.csproj',
     envFile: 'appsettings.json',
-    env: (u, k) => `{\n  "Bauta": { "Url": "${u}", "AnonKey": "${k}" }\n}`,
+    env: (u, k) => `{\n  "BautaBase": { "Url": "${u}", "AnonKey": "${k}" }\n}`,
     lang: 'csharp',
     code: `// Program.cs: one shared client
-using Bauta;
+using BautaBase;
 
-builder.Services.AddSingleton(new BautaClient(builder.Configuration["Bauta:Url"]!, builder.Configuration["Bauta:AnonKey"]!));
+builder.Services.AddSingleton(new BautaClient(builder.Configuration["BautaBase:Url"]!, builder.Configuration["BautaBase:AnonKey"]!));
 
 // An API endpoint that queries as the calling user (row-level security applies)
 app.MapGet("/todos", async (HttpContext http, BautaClient bauta) =>
@@ -758,7 +758,7 @@ export class HomePage {
     env: (u, k) =>
       `public static class BautaConfig {\n  public const string Url = "${u}";\n  public const string AnonKey = "${k}";\n}`,
     lang: 'csharp',
-    code: `using Bauta;
+    code: `using BautaBase;
 using UnityEngine;
 
 public class Todo { public long Id { get; set; } public string Title { get; set; } = ""; }
@@ -804,7 +804,7 @@ const { rows } = await pool.query('select id, title from public.todos order by i
     code: `import os
 import psycopg
 
-# Bauta's pooler keeps prepared statements working; behind an outside transaction pooler without that, add prepare_threshold=None.
+# BautaBase's pooler keeps prepared statements working; behind an outside transaction pooler without that, add prepare_threshold=None.
 with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
     rows = conn.execute("select id, title from public.todos order by id desc limit %s", (10,)).fetchall()`,
   },
@@ -937,7 +937,7 @@ import { PrismaClient } from './generated/prisma/client';
 export const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 
 // Prisma connects as a database role, not as an API user: row level security
-// only applies if that role is subject to it. Keep schema changes in Bauta
+// only applies if that role is subject to it. Keep schema changes in BautaBase
 // migrations (bauta migration new) rather than prisma migrate.`,
   },
   drizzle: {
@@ -951,7 +951,7 @@ export const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionStrin
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
-// Bauta's pooler keeps prepared statements working; behind an outside transaction pooler without that, pass { prepare: false }.
+// BautaBase's pooler keeps prepared statements working; behind an outside transaction pooler without that, pass { prepare: false }.
 const client = postgres(process.env.DATABASE_URL!);
 export const db = drizzle(client);
 
@@ -1017,9 +1017,9 @@ export function npgsqlConnection(u) {
 
 /** Instructions for AI coding assistants (AGENTS.md / CLAUDE.md / .cursorrules). @param {any} c */
 export function agentInstructions(c) {
-  return `# Backend: Bauta
+  return `# Backend: BautaBase
 
-This app uses Bauta (a self-hosted, Supabase-compatible backend): PostgreSQL with a REST API,
+This app uses BautaBase (a self-hosted, Supabase-compatible backend): PostgreSQL with a REST API,
 auth, storage, realtime and Edge Functions.
 
 - API URL: ${c.api_url}
@@ -1050,7 +1050,7 @@ auth, storage, realtime and Edge Functions.
 }
 
 /**
- * MCP client configurations for the Bauta MCP server (design 10). The token goes in an
+ * MCP client configurations for the BautaBase MCP server (design 10). The token goes in an
  * environment variable, so configuration files can be committed without it.
  * @param {string} url the API URL
  */
@@ -1078,7 +1078,7 @@ export function mcpConfigs(url) {
       file: '.vscode/mcp.json',
       text: JSON.stringify(
         {
-          inputs: [{ type: 'promptString', id: 'bauta-token', description: 'Bauta MCP token', password: true }],
+          inputs: [{ type: 'promptString', id: 'bauta-token', description: 'BautaBase MCP token', password: true }],
           servers: {
             bauta: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${input:bauta-token}' } },
           },
@@ -1092,7 +1092,7 @@ export function mcpConfigs(url) {
       file: '.vscode/mcp.json',
       text: JSON.stringify(
         {
-          inputs: [{ type: 'promptString', id: 'bauta-token', description: 'Bauta MCP token', password: true }],
+          inputs: [{ type: 'promptString', id: 'bauta-token', description: 'BautaBase MCP token', password: true }],
           servers: {
             bauta: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${input:bauta-token}' } },
           },
@@ -1243,21 +1243,21 @@ headers = { Authorization = "Bearer \${BAUTA_MCP_TOKEN}" }`,
       note: 'No token: Claude signs in through Studio, where a team member approves it with full or read-only access (never more than their role). The server must be reachable from the internet over https. The connector then also works in the Claude desktop and mobile apps.',
       file: 'claude.ai → Settings → Connectors',
       text: `1. Settings → Connectors → Add custom connector
-2. Name: Bauta
+2. Name: BautaBase
    Remote MCP server URL: ${endpoint}
-3. Add, then Connect: Claude opens Bauta Studio to sign in and approve
-4. In a chat, turn the Bauta connector on from the tools menu`,
+3. Add, then Connect: Claude opens BautaBase Studio to sign in and approve
+4. In a chat, turn the BautaBase connector on from the tools menu`,
     },
     ChatGPT: {
       note: 'No token: ChatGPT signs in through Studio with OAuth, and a team member approves it. Custom MCP apps need developer mode, which ChatGPT offers on some plans. The server must be reachable from the internet over https.',
       file: 'chatgpt.com → Settings → Apps',
       text: `1. Settings → Apps → Advanced settings: turn on Developer mode
 2. Create app
-   Name: Bauta
+   Name: BautaBase
    MCP server URL: ${endpoint}
    Authentication: OAuth
-3. Create, then sign in: ChatGPT opens Bauta Studio to approve it
-4. In a chat, choose Bauta from the + menu (Developer mode)`,
+3. Create, then sign in: ChatGPT opens BautaBase Studio to approve it
+4. In a chat, choose BautaBase from the + menu (Developer mode)`,
     },
     fx: {
       note: 'fx signs in through your browser the first time it connects (OAuth): no token in the file.',
@@ -1292,7 +1292,7 @@ const METHODS = {
   transaction: {
     label: 'Transaction pooler',
     when: 'Serverless and edge functions, and many short-lived app instances.',
-    note: 'Connections are shared between clients per transaction. Bauta’s built-in pooler keeps prepared statements and SET working; LISTEN and session advisory locks don’t carry from one transaction to the next. Behind another transaction pooler, also turn off prepared statements.',
+    note: 'Connections are shared between clients per transaction. BautaBase’s built-in pooler keeps prepared statements and SET working; LISTEN and session advisory locks don’t carry from one transaction to the next. Behind another transaction pooler, also turn off prepared statements.',
   },
   session: {
     label: 'Session pooler',
@@ -1321,8 +1321,8 @@ function connectionMethods(db) {
             'p',
             { class: 'muted' },
             current === 'session'
-              ? 'The session pooler is off. Set POOLER_SESSION_PORT (e.g. 5433) and restart to turn on Bauta’s built-in pooler in session mode, or point DATABASE_POOLER_SESSION_URL at your own.'
-              : 'The transaction pooler is off. For serverless functions or many app servers, set POOLER_PORT (e.g. 6543) and restart to turn on Bauta’s built-in pooler, or point DATABASE_POOLER_URL at your own.',
+              ? 'The session pooler is off. Set POOLER_SESSION_PORT (e.g. 5433) and restart to turn on BautaBase’s built-in pooler in session mode, or point DATABASE_POOLER_SESSION_URL at your own.'
+              : 'The transaction pooler is off. For serverless functions or many app servers, set POOLER_PORT (e.g. 6543) and restart to turn on BautaBase’s built-in pooler, or point DATABASE_POOLER_URL at your own.',
           ),
       h('p', null, h('strong', null, 'Use it for: '), m.when),
       h('p', { class: 'muted' }, m.note),
@@ -1383,11 +1383,11 @@ function mcpPicker(configs) {
 
 /** The five ways to connect (M4.C4), each its own tab with a guided setup. */
 const KINDS = /** @type {const} */ ([
-  ['framework', 'Framework', 'A web or mobile app, with the Bauta client library.', 'nextjs'],
-  ['server', 'Server', 'Server code and scripts, with the Bauta client library.', 'node'],
+  ['framework', 'Framework', 'A web or mobile app, with the BautaBase client library.', 'nextjs'],
+  ['server', 'Server', 'Server code and scripts, with the BautaBase client library.', 'node'],
   ['direct', 'Direct', 'A PostgreSQL driver or psql, straight to the database.', 'psql'],
   ['orm', 'ORM', 'An ORM over a direct database connection.', 'prisma'],
-  ['mcp', 'MCP', 'AI coding agents, through Bauta’s MCP server.', ''],
+  ['mcp', 'MCP', 'AI coding agents, through BautaBase’s MCP server.', ''],
 ]);
 /** @typedef {typeof KINDS[number][0]} Kind */
 /** @type {Record<Kind, Parameters<typeof icon>[0]>} */
@@ -1768,7 +1768,7 @@ function mcpTab(c) {
       h(
         'p',
         { class: 'muted' },
-        'Let coding agents (Claude Code, Cursor, VS Code...) read your schema, run read-only SQL, explain queries, read the advisor and logs, and generate types, through Bauta’s MCP server. Each agent uses its own access token, and the server checks that token’s permissions on every call: an agent can do only what its token allows, and everything it does is in the audit log.',
+        'Let coding agents (Claude Code, Cursor, VS Code...) read your schema, run read-only SQL, explain queries, read the advisor and logs, and generate types, through BautaBase’s MCP server. Each agent uses its own access token, and the server checks that token’s permissions on every call: an agent can do only what its token allows, and everything it does is in the audit log.',
       ),
       h(
         'ol',
@@ -1798,7 +1798,7 @@ function mcpTab(c) {
       h(
         'p',
         { class: 'muted' },
-        'Save this as AGENTS.md, CLAUDE.md or .cursorrules in your repository so coding agents use Bauta safely: the public key only, row level security on every table, schema changes as migrations.',
+        'Save this as AGENTS.md, CLAUDE.md or .cursorrules in your repository so coding agents use BautaBase safely: the public key only, row level security on every table, schema changes as migrations.',
       ),
       block('AGENTS.md', agentInstructions(c)),
     ),

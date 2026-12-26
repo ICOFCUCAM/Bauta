@@ -190,7 +190,7 @@ export class StripeSync {
     if (await this.row()) throw new ApiError(409, 'The Stripe Sync Engine is already installed', 'exists');
     const schema = input.schema === undefined || input.schema === '' ? 'stripe' : input.schema;
     if (typeof schema !== 'string' || !SCHEMA_RE.test(schema) || RESERVED.has(schema) || schema.startsWith('pg_'))
-      throw new ApiError(400, 'schema: lowercase letters, digits and _, not a schema Bauta or PostgreSQL uses');
+      throw new ApiError(400, 'schema: lowercase letters, digits and _, not a schema BautaBase or PostgreSQL uses');
     const key = this.checkKey(input.secret_key);
     const webhook = this.checkWebhookSecret(input.webhook_secret);
     if ((await this.ctx.db.query(`SELECT 1 FROM pg_namespace WHERE nspname = $1`, [schema])).rowCount)

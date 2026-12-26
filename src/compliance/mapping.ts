@@ -8,7 +8,7 @@
 export const MAPPING_VERSION = 'bauta-evidence-controls/2026.12';
 
 export const STATEMENT =
-  'This pack holds facts collected from one Bauta installation. Each file is mapped to controls it is ' +
+  'This pack holds facts collected from one BautaBase installation. Each file is mapped to controls it is ' +
   'evidence relevant to. It does not by itself show that any control is met, and it is not a statement ' +
   'of compliance with any framework or law: an auditor judges that, together with your own policies and procedures.';
 
@@ -113,7 +113,7 @@ export const MAPPINGS: Mapping[] = [
   },
   {
     file: 'changes/versions.json',
-    title: 'Bauta and PostgreSQL versions, and the versions servers have run',
+    title: 'BautaBase and PostgreSQL versions, and the versions servers have run',
     soc2: ['CC8.1'],
     iso27001: ['8.32'],
     gdpr: [],
@@ -127,7 +127,7 @@ export const MAPPINGS: Mapping[] = [
   },
   {
     file: 'supply-chain/sbom.cdx.json',
-    title: 'Software bill of materials of Bauta’s own dependencies (CycloneDX 1.5)',
+    title: 'Software bill of materials of BautaBase’s own dependencies (CycloneDX 1.5)',
     soc2: ['CC7.1'],
     iso27001: ['5.21', '8.8'],
     gdpr: [],

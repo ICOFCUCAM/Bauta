@@ -2,7 +2,7 @@
 
 Written on 2026-12-25 after looking again at Studio's pages, the new navigation and the public site.
 It is a proposal for the owner to choose from. Nothing in it is built yet, and nothing in it changes
-Bauta's API contracts, data or integrations unless an item says so. Items marked **(approval)** need
+BautaBase's API contracts, data or integrations unless an item says so. Items marked **(approval)** need
 a new dependency, an image, spending or a change to a public contract (master mandate, section 13).
 
 ## Is it professional and premium today?
@@ -222,7 +222,7 @@ becomes a phase with its own plan, tests and screenshots for approval, like the 
 138. Webhook delivery timeline with retry, replay and payload diff.
 139. A visual workflow builder (drag steps, branches and waits).
 140. Workflow run history with step timings and inputs and outputs.
-141. Event catalogue: every event Bauta emits, with schemas and examples.
+141. Event catalogue: every event BautaBase emits, with schemas and examples.
 142. Test events sent from the UI.
 143. Dead-letter handling with bulk replay.
 
@@ -303,7 +303,7 @@ becomes a phase with its own plan, tests and screenshots for approval, like the 
 201. Read replica lag charts and automatic routing switches.
 202. Maintenance windows with notifications.
 203. Change freeze mode for launches.
-204. Upgrade assistant for Bauta and PostgreSQL versions with a dry run on a branch.
+204. Upgrade assistant for BautaBase and PostgreSQL versions with a dry run on a branch.
 
 ## 17. Performance as a feature
 

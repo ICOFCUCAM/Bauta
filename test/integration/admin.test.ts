@@ -161,7 +161,7 @@ test('SQL editor: a role or setting left on the session never reaches the next q
       assert.ok(leak === null || leak === '', JSON.stringify(r));
     }
   }
-  // Bauta's own queries were never on those sessions.
+  // BautaBase's own queries were never on those sessions.
   assert.equal((await s.ctx.db.query<{ u: string }>('SELECT current_user AS u')).rows[0].u, owner);
 });
 

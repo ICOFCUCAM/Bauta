@@ -857,7 +857,7 @@ export class BigQueryClient {
     await this.call('POST', '/datasets', {
       datasetReference: { projectId: this.project, datasetId: dataset },
       ...(location && { location }),
-      description: 'Changes from Bauta pipelines',
+      description: 'Changes from BautaBase pipelines',
     }).catch((e: Error & { status?: number }) => {
       if (e.status !== 409) throw e;
     });
@@ -918,7 +918,7 @@ export class BigQueryDestination extends ChangelogDestination {
       await this.client
         .call('POST', `/datasets/${encodeURIComponent(this.cfg.dataset)}/tables`, {
           tableReference: { projectId: this.cfg.project_id, datasetId: this.cfg.dataset, tableId: table },
-          description: `Every change to ${key}, from the Bauta pipeline`,
+          description: `Every change to ${key}, from the BautaBase pipeline`,
           schema: { fields },
           timePartitioning: { type: 'DAY', field: '_bauta_committed_at' },
           ...(cluster.length && { clustering: { fields: cluster } }),

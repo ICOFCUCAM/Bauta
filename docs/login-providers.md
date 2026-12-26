@@ -39,12 +39,12 @@ await bauta.auth.signInWithOAuth({ provider: 'apple' });
 
 Two sign-ins their providers have replaced are there for apps that still use them. Both are off unless their client id and secret are set, and Studio marks them **Deprecated** with the provider to use instead.
 
-- **Twitter, OAuth 1.0a** (`twitter_legacy`): Bauta asks for a request token (signed with HMAC-SHA1 per RFC 5849, Node's crypto only), sends the browser to `api.twitter.com/oauth/authenticate`, exchanges the verifier for an access token and secret, and reads the profile from `account/verify_credentials` (with `include_email`; Twitter only returns confirmed addresses). Register `<API_EXTERNAL_URL>/auth/v1/callback` as the callback URL. The app gets the access token as `provider_token`. Endpoint overrides: `AUTH_TWITTER_LEGACY_REQUEST_TOKEN_URL`, `_AUTHORIZE_URL`, `_TOKEN_URL` (access token), `_USERINFO_URL`. **Testing a provider** asks for a request token, which checks the key, the secret and the callback URL.
+- **Twitter, OAuth 1.0a** (`twitter_legacy`): BautaBase asks for a request token (signed with HMAC-SHA1 per RFC 5849, Node's crypto only), sends the browser to `api.twitter.com/oauth/authenticate`, exchanges the verifier for an access token and secret, and reads the profile from `account/verify_credentials` (with `include_email`; Twitter only returns confirmed addresses). Register `<API_EXTERNAL_URL>/auth/v1/callback` as the callback URL. The app gets the access token as `provider_token`. Endpoint overrides: `AUTH_TWITTER_LEGACY_REQUEST_TOKEN_URL`, `_AUTHORIZE_URL`, `_TOKEN_URL` (access token), `_USERINFO_URL`. **Testing a provider** asks for a request token, which checks the key, the secret and the callback URL.
 - **Slack, legacy** (`slack_legacy`): "Sign in with Slack" before OpenID Connect: user scopes `identity.basic,identity.email,identity.avatar` (sent as `user_scope`), the user's token from `authed_user` in `oauth.v2.access`, and the profile from `users.identity`. Overrides: `AUTH_SLACK_LEGACY_AUTHORIZE_URL`, `_TOKEN_URL`, `_USERINFO_URL`.
 
 ## Sign in with Apple
 
-Create a Services ID (the client id) and a Sign in with Apple key in your Apple developer account. Give Bauta the key itself: it generates and renews the short-lived client secret Apple requires, so nothing expires on you after six months.
+Create a Services ID (the client id) and a Sign in with Apple key in your Apple developer account. Give BautaBase the key itself: it generates and renews the short-lived client secret Apple requires, so nothing expires on you after six months.
 
 ```bash
 AUTH_APPLE_CLIENT_ID=com.example.web
@@ -53,19 +53,19 @@ AUTH_APPLE_KEY_ID=XYZ9876543
 AUTH_APPLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
 ```
 
-Apple sends the user's name only on their first sign-in; Bauta saves it as `full_name`. Users who choose "Hide my email" get a private relay address, which counts as verified.
+Apple sends the user's name only on their first sign-in; BautaBase saves it as `full_name`. Users who choose "Hide my email" get a private relay address, which counts as verified.
 
 ## Microsoft
 
 Register an app in Microsoft Entra. Add the optional ID-token claims `email` and `xms_edov`.
 
-Bauta trusts a Microsoft work or school email only when `xms_edov` says the domain owner verified it. Any Entra tenant admin can put any address on accounts in their own tenant, so an unverified email claim could otherwise be used to take over someone else's account (the "nOAuth" attack). Without `xms_edov`, those users still sign in, but they aren't linked to an existing account with the same email. Personal Microsoft accounts are always verified.
+BautaBase trusts a Microsoft work or school email only when `xms_edov` says the domain owner verified it. Any Entra tenant admin can put any address on accounts in their own tenant, so an unverified email claim could otherwise be used to take over someone else's account (the "nOAuth" attack). Without `xms_edov`, those users still sign in, but they aren't linked to an existing account with the same email. Personal Microsoft accounts are always verified.
 
 With `AUTH_AZURE_TENANT=common` or `organizations`, each token must come from the user's own tenant: the issuer and the `tid` claim have to agree.
 
 ## Native sign-in with an ID token
 
-Mobile apps usually sign users in with the provider's own SDK (Sign in with Apple on iOS, Google on Android, Google One Tap on the web) and then hand the resulting ID token to Bauta:
+Mobile apps usually sign users in with the provider's own SDK (Sign in with Apple on iOS, Google on Android, Google One Tap on the web) and then hand the resulting ID token to BautaBase:
 
 ```ts
 await bauta.auth.signInWithIdToken({ provider: 'apple', token: idToken, nonce: rawNonce });
@@ -73,7 +73,7 @@ await bauta.auth.signInWithIdToken({ provider: 'apple', token: idToken, nonce: r
 
 This works for every OpenID Connect provider: Apple, Google, Microsoft, GitLab, Slack, LinkedIn and custom ones. If your app's client id differs from the web one (iOS bundle ids, Android client ids), list them in `AUTH_<PROVIDER>_EXTRA_CLIENT_IDS`.
 
-Bauta checks the token's signature against the provider's published keys, its issuer, its audience (one of your client ids) and its expiry. If the token contains a nonce, you must send the raw nonce (Bauta also accepts its SHA-256 hash, as Apple and Google SDKs use). **Each ID token can be used only once**, so a token copied from a log, a proxy or another app can't be replayed.
+BautaBase checks the token's signature against the provider's published keys, its issuer, its audience (one of your client ids) and its expiry. If the token contains a nonce, you must send the raw nonce (BautaBase also accepts its SHA-256 hash, as Apple and Google SDKs use). **Each ID token can be used only once**, so a token copied from a log, a proxy or another app can't be replayed.
 
 ## Custom OpenID Connect providers
 
@@ -110,7 +110,7 @@ A failed check names what to fix. "Inconclusive" credentials mean the provider's
 
 | Step                         | Protection                                                                                                                                                                                            |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Starting the sign-in         | A single-use `state` (10 minutes); PKCE between Bauta and providers that support it, and between your app and Bauta                                                                                   |
+| Starting the sign-in         | A single-use `state` (10 minutes); PKCE between BautaBase and providers that support it, and between your app and BautaBase                                                                           |
 | OpenID Connect providers     | The identity comes from the **signed ID token**, never from an unsigned profile. The token must carry the random nonce of this very sign-in, which stops a token from another sign-in being injected. |
 | ID token checks              | Signature by a key the provider publishes (asymmetric algorithms only: no `none`, no HMAC confusion), issuer, audience, `azp` when there are several audiences, expiry                                |
 | Linking to existing accounts | Only when the provider verified the email **and** the existing account confirmed it (otherwise someone could pre-register a victim's email, or claim one they don't own)                              |

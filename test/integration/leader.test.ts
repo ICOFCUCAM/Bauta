@@ -7,7 +7,7 @@ import { createServer, type Server } from '../../src/server.js';
 import { freshServer } from './helpers.js';
 
 /**
- * Several Bauta servers on one database (`bauta deploy add-app-server`): one of them, elected
+ * Several BautaBase servers on one database (`bauta deploy add-app-server`): one of them, elected
  * through an advisory lock, runs the jobs that must run once; another takes over when it stops.
  */
 const DB = 'bauta_test_leader';

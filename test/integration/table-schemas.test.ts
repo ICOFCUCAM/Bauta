@@ -110,7 +110,7 @@ test('rows of a schema outside the API are read and changed as the owner', async
   r = await call('GET', '/rest/v1/deals', service, { headers: read });
   assert.equal(r.statusCode, 200, r.body);
 
-  // Platform schemas open read-only; Bauta's own never open; RPC stays on exposed schemas.
+  // Platform schemas open read-only; BautaBase's own never open; RPC stays on exposed schemas.
   r = await call('GET', '/rest/v1/users?select=id&limit=1', service, { headers: { 'accept-profile': 'auth' } });
   assert.equal(r.statusCode, 200, r.body);
   r = await call('POST', '/rest/v1/users', service, { headers: { 'content-profile': 'auth' }, payload: {} });

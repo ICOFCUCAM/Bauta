@@ -4,7 +4,7 @@ Register items: RISK-05, SEC-01, OPS-13 (build order #3).
 
 ## Problem
 
-Bauta runs on several servers behind a load balancer, but Sentinel keeps its counters in each server's memory. With N servers:
+BautaBase runs on several servers behind a load balancer, but Sentinel keeps its counters in each server's memory. With N servers:
 
 - An attacker gets N times every limit: requests per minute, auth requests, password guesses per account, 401s and 404s before a block.
 - IP blocks reach other servers only after up to 30 seconds (polling). Custom rules and revoked access tokens reach them only after a restart, or up to 10 seconds later.

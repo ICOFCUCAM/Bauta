@@ -3,7 +3,7 @@ import type { Claims, Role } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
 import type { KeyRing, RevokedSessions } from './keys.js';
 
-/** Tokens issued before the rename from Stopalava to Bauta stay valid until they expire. */
+/** Tokens issued before the rename from Stopalava to BautaBase stay valid until they expire. */
 const ISSUERS = ['bauta', 'stopalava'];
 
 /** A trusted external issuer of user tokens (Clerk, Auth0, Firebase, Cognito, WorkOS...). */

@@ -503,7 +503,7 @@ async function collect(
         backups_encrypted: Boolean(ctx.cfg.backups.encryptionKey),
         database_files: {
           status: 'unknown',
-          reason: 'Encryption of the database server’s disks is outside what Bauta can see.',
+          reason: 'Encryption of the database server’s disks is outside what BautaBase can see.',
         },
       },
     },

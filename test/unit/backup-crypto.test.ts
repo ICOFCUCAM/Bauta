@@ -41,7 +41,10 @@ test('a modified file, a truncated file or the wrong key is refused', async () =
   await assert.rejects(through(enc.subarray(0, enc.length - 5), decryptStream(key)), /failed authentication/);
   const wrong = await deriveKey('another passphrase!!', salt);
   await assert.rejects(through(enc, decryptStream(wrong)), /failed authentication/);
-  await assert.rejects(through(Buffer.from('plain text, not encrypted'), decryptStream(key)), /not a Bauta encrypted/);
+  await assert.rejects(
+    through(Buffer.from('plain text, not encrypted'), decryptStream(key)),
+    /not a BautaBase encrypted/,
+  );
 });
 
 test('restoring into an older server drops only unsupported settings from the script header', async () => {

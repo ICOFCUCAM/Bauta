@@ -271,7 +271,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
               if (url) return url;
               if (remote)
                 throw new CliError(
-                  'The Bauta database is needed: --target-db postgres://… or BAUTA_DATABASE_URL',
+                  'The BautaBase database is needed: --target-db postgres://… or BAUTA_DATABASE_URL',
                   'Studio → Connect shows the connection string.',
                 );
               return localDatabaseUrl(await project()).url;

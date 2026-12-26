@@ -9,7 +9,7 @@ import { SERVICE_KEY_ACTOR } from './access.js';
 /**
  * The organisation (transformation plan, phase D1).
  *
- * One Bauta project acts as the organisation: it is an OpenID Connect provider for its own team
+ * One BautaBase project acts as the organisation: it is an OpenID Connect provider for its own team
  * members, at `<this project>/org/v1`. Each of the organisation's other projects sets this issuer
  * as its Studio single sign-on (Settings → Team access), with the client id and secret made here.
  * A member then signs in to any of them with their organisation account and two-factor.

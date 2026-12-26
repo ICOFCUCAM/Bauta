@@ -3,8 +3,8 @@ import type { Database } from '../db/index.js';
 /**
  * Schemas the Studio table editor can open besides the ones the REST API exposes (gap batch 9).
  *
- * Bauta's own schemas hold credentials, keys and audit history, so they never open here (the SQL
- * editor reaches them). Platform schemas open read-only: their rows are managed by Bauta or by an
+ * BautaBase's own schemas hold credentials, keys and audit history, so they never open here (the SQL
+ * editor reaches them). Platform schemas open read-only: their rows are managed by BautaBase or by an
  * extension, and editing them by hand breaks it.
  */
 const HIDDEN = new Set(['information_schema', 'bauta', 'sentinel', 'vault', 'pgsodium', 'pgsodium_masks']);
@@ -17,7 +17,7 @@ export interface StudioSchema {
   name: string;
   /** Served by the REST API (API_SCHEMAS). */
   exposed: boolean;
-  /** Managed by Bauta or an extension: browse only. */
+  /** Managed by BautaBase or an extension: browse only. */
   read_only: boolean;
   tables: number;
 }

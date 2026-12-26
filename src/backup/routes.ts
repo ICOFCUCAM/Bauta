@@ -404,8 +404,8 @@ export async function pitrReadiness(ctx: Ctx) {
     checks,
     steps: [
       ...checks.filter((c) => !c.ok).map((c) => c.fix),
-      'Set PITR_ENABLED=true in the environment of every Bauta server (optionally PITR_BASE_SCHEDULE and PITR_RETENTION_DAYS, also in Project settings → Backups).',
-      'Restart Bauta. It creates the replication slot, starts streaming WAL and takes the first base backup at once.',
+      'Set PITR_ENABLED=true in the environment of every BautaBase server (optionally PITR_BASE_SCHEDULE and PITR_RETENTION_DAYS, also in Project settings → Backups).',
+      'Restart BautaBase. It creates the replication slot, starts streaming WAL and takes the first base backup at once.',
     ],
   };
 }

@@ -7,8 +7,8 @@ import { OAUTH_CLIENT, type Aal } from './session.js';
 import { findUserById, isBanned, sha256, type UserRow } from './users.js';
 
 /**
- * Bauta as an OAuth 2.1 / OpenID Connect provider (gap batch 6): other apps, including MCP clients
- * and AI agents, sign their users in with Bauta accounts. Authorization code flow with PKCE (S256)
+ * BautaBase as an OAuth 2.1 / OpenID Connect provider (gap batch 6): other apps, including MCP clients
+ * and AI agents, sign their users in with BautaBase accounts. Authorization code flow with PKCE (S256)
  * only; no implicit flow, no password grant for apps. The project's own site hosts the consent
  * screen at AUTH_OAUTH_SERVER_AUTHORIZATION_PATH and calls the authorization endpoints below.
  */
@@ -32,7 +32,7 @@ interface ClientRow {
   updated_at: Date;
 }
 
-/** OAuth error response (RFC 6749 section 5.2), not Bauta's usual error shape: OAuth clients parse this. */
+/** OAuth error response (RFC 6749 section 5.2), not BautaBase's usual error shape: OAuth clients parse this. */
 class OAuthError extends Error {
   constructor(
     readonly status: number,

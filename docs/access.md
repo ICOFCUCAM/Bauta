@@ -84,7 +84,7 @@ Keep the service key for emergencies and server-side code that truly needs every
 
 ## Provisioning (SCIM)
 
-An identity provider (Okta, Entra ID, OneLogin, JumpCloud…) can keep Bauta's people in step with its directory over SCIM 2.0 (RFC 7643 and 7644). There are two bases, each with its own tokens:
+An identity provider (Okta, Entra ID, OneLogin, JumpCloud…) can keep BautaBase's people in step with its directory over SCIM 2.0 (RFC 7643 and 7644). There are two bases, each with its own tokens:
 
 | Base             | Provisions                         | Groups become                                                              |
 | ---------------- | ---------------------------------- | -------------------------------------------------------------------------- |
@@ -105,7 +105,7 @@ Studio → **Privileged access** (`#/privileged`). Three controls for the operat
 
 ### Protected operations (two-person rule)
 
-Owners and admins choose which operations need a second person: restoring a backup, point-in-time restore and recovery, dropping the PITR slot, database failover, a PostgreSQL major upgrade, changing the database password, re-sealing secrets, activating or revoking a signing key, rotating an API key, changing a member's role or status, removing a member, resetting a member's two-factor, rotating the OPALAVA or evidence key, and purging a queue (`GET /admin/v1/privileged/policy` lists them). Protection needs at least two active owners or admins. In production (`NODE_ENV=production`) Bauta turns protection on once, by itself, as soon as there are two: for restores and point-in-time recovery, dropping the PITR slot, failover, major upgrades, changing or removing members and resetting their two-factor, SQL on `bauta.*`, erasing a user, releasing the legal hold, full-access tokens and revoking a signing key. If the policy was already set by hand, it is left as it is; what you remove afterwards stays removed.
+Owners and admins choose which operations need a second person: restoring a backup, point-in-time restore and recovery, dropping the PITR slot, database failover, a PostgreSQL major upgrade, changing the database password, re-sealing secrets, activating or revoking a signing key, rotating an API key, changing a member's role or status, removing a member, resetting a member's two-factor, rotating the OPALAVA or evidence key, and purging a queue (`GET /admin/v1/privileged/policy` lists them). Protection needs at least two active owners or admins. In production (`NODE_ENV=production`) BautaBase turns protection on once, by itself, as soon as there are two: for restores and point-in-time recovery, dropping the PITR slot, failover, major upgrades, changing or removing members and resetting their two-factor, SQL on `bauta.*`, erasing a user, releasing the legal hold, full-access tokens and revoking a signing key. If the policy was already set by hand, it is left as it is; what you remove afterwards stays removed.
 
 A protected operation is refused with **428** `approval_required` until another owner or admin approves it:
 
@@ -125,7 +125,7 @@ In an emergency an owner, or the holder of the service key, opens a break-glass 
 
 ## Organisation
 
-One Bauta project can be the **organisation** that the others trust for their Studio sign-in (Studio → **Organisation**). It becomes an OpenID Connect provider for its own team members at `<its address>/org/v1`. A member then signs in to any of the organisation's projects with their organisation account and two-factor.
+One BautaBase project can be the **organisation** that the others trust for their Studio sign-in (Studio → **Organisation**). It becomes an OpenID Connect provider for its own team members at `<its address>/org/v1`. A member then signs in to any of the organisation's projects with their organisation account and two-factor.
 
 1. In the organisation's Studio, **Add project** with its name and address (`POST /admin/v1/org/projects {"name","url","roles"}`), optionally limited to some of the organisation's roles. A client id and secret are made for it; the secret is shown once.
 2. In that project's Studio, open Settings → Team access → Single sign-on and enter the issuer, client id and secret shown. Choose its email domains (`*` lets in every member the organisation vouches for) and the role new people get there.

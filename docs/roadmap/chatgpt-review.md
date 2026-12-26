@@ -1,4 +1,4 @@
-# External review: Bauta compared with Supabase (ChatGPT, November 2026)
+# External review: BautaBase compared with Supabase (ChatGPT, November 2026)
 
 This is the full, unedited text of an external review. ChatGPT wrote it from the feature inventory in [../features.md](../features.md) and its own knowledge of Supabase. It is kept word for word as the source for the [roadmap register](REGISTER.md).
 
@@ -6,13 +6,13 @@ Some statements in it were checked against the code and found to be outdated or 
 
 ---
 
-The pasted request is a substantial technical review and product roadmap for Bauta, comparing it with Supabase and identifying what would make Bauta a stronger platform.
+The pasted request is a substantial technical review and product roadmap for BautaBase, comparing it with Supabase and identifying what would make BautaBase a stronger platform.
 
 The inventory describes a surprisingly mature foundation for version 0.10.0: REST/PostgREST-style APIs, database-enforced RLS, Auth, storage, realtime, Edge Functions, webhooks, Sentinel security, Studio, multiple client SDKs, Docker, CI, metrics and operational controls.
 
 My central assessment is:
 
-> Bauta is already a credible backend engine. The biggest gap against Supabase is not the core backend — it is platform completeness, developer experience, operations, and ecosystem.
+> BautaBase is already a credible backend engine. The biggest gap against Supabase is not the core backend — it is platform completeness, developer experience, operations, and ecosystem.
 
 ## 1. Executive evaluation
 
@@ -66,7 +66,7 @@ These are the issues I would address even before adding large new features.
 
 Sentinel should evolve into a defense-in-depth control plane, not a feature marketed as "security guaranteed."
 
-A secure Bauta deployment should have layered defenses:
+A secure BautaBase deployment should have layered defenses:
 
 - PostgreSQL least-privilege roles
 - RLS and database policies
@@ -79,7 +79,7 @@ A secure Bauta deployment should have layered defenses:
 - Audit trails
 - Security testing
 
-## 3. What Supabase has that Bauta is missing
+## 3. What Supabase has that BautaBase is missing
 
 This list is based on your supplied inventory and a comparison against Supabase's current public feature and documentation surface. Supabase continuously changes, so this is a practical feature-gap audit—not a claim that every tiny UI control in every release has been exhaustively enumerated. Supabase's ecosystem includes its CLI, APIs, dashboards, database tools, branching, analytics, integration tools and AI features.
 
@@ -172,7 +172,7 @@ Supabase's database experience covers visual management, import, roles, extensio
 | Third-party auth                     | Trust JWTs issued by external systems.                                                | Must-have                           | Medium–Large |
 | Account impersonation                | Admin support view of a user's application experience.                                | Nice-to-have                        | Large        |
 | Impersonation audit and restrictions | Explicit banner, limited duration, permission scope and audit log.                    | Must-have if impersonation is added | Medium       |
-| OAuth 2.1 authorization server       | Allow Bauta projects to issue OAuth tokens to third-party apps.                       | Nice-to-have                        | Large        |
+| OAuth 2.1 authorization server       | Allow BautaBase projects to issue OAuth tokens to third-party apps.                   | Nice-to-have                        | Large        |
 | Web3 authentication                  | Wallet-based login (Ethereum/Solana).                                                 | Niche                               | Large        |
 | Identity provider management UI      | Configure custom OIDC providers without environment variables.                        | Must-have                           | Medium       |
 | Auth provider diagnostics            | Test provider configuration, redirect URLs, secret validity and scopes.               | Must-have                           | Medium       |
@@ -190,7 +190,7 @@ Supabase provides a broader auth ecosystem including CAPTCHA, custom hooks, iden
 | Multipart uploads            | Upload large objects in parts, including retrying failed parts.                    | Must-have    | Large        |
 | Resumable/TUS uploads        | Resume uploads after network interruptions.                                        | Must-have    | Large        |
 | S3 backend                   | Store objects in S3-compatible services instead of local disks.                    | Must-have    | Large        |
-| MinIO backend                | Deploy object storage privately and connect it to Bauta.                           | Must-have    | Medium–Large |
+| MinIO backend                | Deploy object storage privately and connect it to BautaBase.                       | Must-have    | Medium–Large |
 | Cloud object backends        | Backends for AWS S3, Cloudflare R2, Backblaze B2, Wasabi and compatible providers. | Must-have    | Large        |
 | Storage CDN                  | Cache objects at the edge.                                                         | Must-have    | Large        |
 | Smart CDN invalidation       | Automatically revalidate or invalidate cached objects after changes.               | Nice-to-have | Large        |
@@ -275,7 +275,7 @@ Your current webhook system already has meaningful security controls and deliver
 
 ### G. Sentinel security gaps
 
-This is the area where Bauta should become the industry differentiator.
+This is the area where BautaBase should become the industry differentiator.
 
 | Missing feature                            | What it does                                                                     | Importance   | Effort |
 | ------------------------------------------ | -------------------------------------------------------------------------------- | ------------ | ------ |
@@ -480,14 +480,14 @@ Supabase has unified observability and reports for database, Auth, Storage, Real
 | Contextual help                | Links to documentation based on current page.                      | Must-have    | Small  |
 | Empty-state guidance           | Explain what the page does and provide next-step buttons.          | Must-have    | Small  |
 | Product tours                  | Guide users through Studio.                                        | Nice-to-have | Medium |
-| Documentation search           | Search official Bauta docs from Studio.                            | Must-have    | Medium |
+| Documentation search           | Search official BautaBase docs from Studio.                        | Must-have    | Medium |
 | Help and troubleshooting panel | Diagnose configuration and common errors.                          | Must-have    | Medium |
 
 #### Organizations, teams and projects
 
 | Missing feature          | What it does                                                    | Importance   | Effort |
 | ------------------------ | --------------------------------------------------------------- | ------------ | ------ |
-| Organization model       | Group multiple Bauta projects under one owner.                  | Must-have    | Large  |
+| Organization model       | Group multiple BautaBase projects under one owner.              | Must-have    | Large  |
 | Multi-project management | Switch between projects without leaving Studio.                 | Must-have    | Large  |
 | Team members             | Invite developers, operators and administrators.                | Must-have    | Medium |
 | RBAC                     | Owner, admin, developer, read-only, security and billing roles. | Must-have    | Large  |
@@ -507,8 +507,8 @@ These are major gaps because modern backend platforms are increasingly used thro
 
 | Missing feature              | What it does                                                                | Importance   | Effort |
 | ---------------------------- | --------------------------------------------------------------------------- | ------------ | ------ |
-| Bauta CLI                    | Manage projects, schemas, migrations, Auth, functions, storage and secrets. | Must-have    | Large  |
-| Local development stack      | Start an entire Bauta project locally.                                      | Must-have    | Large  |
+| BautaBase CLI                | Manage projects, schemas, migrations, Auth, functions, storage and secrets. | Must-have    | Large  |
+| Local development stack      | Start an entire BautaBase project locally.                                  | Must-have    | Large  |
 | One-command setup            | `bauta init` configures a project.                                          | Must-have    | Medium |
 | Local reset                  | Recreate development DB and apply migrations.                               | Must-have    | Medium |
 | Local seed support           | Load repeatable development data.                                           | Must-have    | Medium |
@@ -519,9 +519,9 @@ These are major gaps because modern backend platforms are increasingly used thro
 | CLI project link             | Link local repo to remote project.                                          | Must-have    | Medium |
 | GitHub Actions integration   | Automated deployments and migration pipelines.                              | Must-have    | Medium |
 | GitLab CI integration        | Automated deployments.                                                      | Nice-to-have | Medium |
-| Terraform provider           | Infrastructure as code for Bauta.                                           | Must-have    | Large  |
+| Terraform provider           | Infrastructure as code for BautaBase.                                       | Must-have    | Large  |
 | Pulumi provider              | TypeScript-first infrastructure as code.                                    | Nice-to-have | Large  |
-| MCP server                   | Allow AI agents to inspect and manage Bauta.                                | Must-have    | Medium |
+| MCP server                   | Allow AI agents to inspect and manage BautaBase.                            | Must-have    | Medium |
 | AI agent permission controls | Restrict MCP tools to read-only, scoped or approved operations.             | Must-have    | Medium |
 | ORM integrations             | Prisma, Drizzle, SQLAlchemy and others.                                     | Must-have    | Medium |
 | Framework templates          | Next.js, React, Vue, Svelte, Flutter, mobile and server examples.           | Must-have    | Medium |
@@ -533,41 +533,41 @@ Supabase's platform surface increasingly includes local development, CLI workflo
 
 ### J. Operations and infrastructure gaps
 
-| Missing feature                  | What it does                                            | Importance   | Effort       |
-| -------------------------------- | ------------------------------------------------------- | ------------ | ------------ |
-| Automated backups                | Scheduled encrypted backups.                            | Must-have    | Large        |
-| Backup integrity checks          | Verify that backup files can be restored.               | Must-have    | Medium       |
-| One-click restore                | Restore database and storage.                           | Must-have    | Large        |
-| PITR                             | Restore to a precise point in time.                     | Must-have    | Large        |
-| Backup schedules                 | Configure frequency and retention.                      | Must-have    | Medium       |
-| Backup encryption/key management | Protect backup files independently.                     | Must-have    | Medium       |
-| Backup storage configuration     | Local, S3, R2, B2 or remote storage.                    | Must-have    | Medium       |
-| Automated upgrade system         | Upgrade Bauta safely.                                   | Must-have    | Large        |
-| Upgrade rollback                 | Restore previous version after a failed upgrade.        | Must-have    | Large        |
-| Version compatibility checker    | Detect incompatible DB, client or extension versions.   | Must-have    | Medium       |
-| Zero-downtime upgrade strategy   | Rolling upgrades for multi-instance deployments.        | Must-have    | Large        |
-| Connection pooler                | Protect Postgres from connection storms.                | Must-have    | Large        |
-| Redis support                    | Shared cache, queues and rate limits.                   | Must-have    | Medium–Large |
-| Background worker architecture   | Separate long-running work from API requests.           | Must-have    | Large        |
-| Horizontal scaling dashboard     | See instance counts, load and health.                   | Must-have    | Medium       |
-| CPU/memory/disk monitoring       | Monitor infrastructure.                                 | Must-have    | Medium       |
-| Disk warning system              | Alert on low disk space.                                | Must-have    | Small        |
-| Database connection monitoring   | Detect saturation and idle connection buildup.          | Must-have    | Medium       |
-| Alerting system                  | Alert on health, security, capacity and failures.       | Must-have    | Medium       |
-| Alert channels                   | Email, webhook, Slack, Discord and other integrations.  | Must-have    | Medium       |
-| Service status page              | Report platform health and outages.                     | Nice-to-have | Medium       |
-| Deployment wizard                | Install Bauta on a server without manual configuration. | Must-have    | Large        |
-| Docker installation wizard       | Generate safe Compose deployment.                       | Must-have    | Medium       |
-| Kubernetes Helm chart            | Deploy in Kubernetes.                                   | Nice-to-have | Large        |
-| Terraform deployment             | Provision the infrastructure.                           | Must-have    | Large        |
-| Installation diagnostics         | Diagnose failed installations.                          | Must-have    | Medium       |
-| Disaster recovery documentation  | Step-by-step recovery.                                  | Must-have    | Medium       |
-| Capacity planning                | Estimate resource needs from workload.                  | Must-have    | Medium       |
-| Cost estimation                  | Estimate cloud infrastructure cost.                     | Nice-to-have | Medium       |
-| Maintenance mode                 | Restrict access during maintenance.                     | Nice-to-have | Small        |
-| Backup status on homepage        | Show last successful backup and restore verification.   | Must-have    | Small        |
-| License management               | Manage enterprise features and entitlements.            | Nice-to-have | Medium       |
-| Support bundle                   | Generate sanitized logs, configuration and diagnostics. | Must-have    | Medium       |
+| Missing feature                  | What it does                                                | Importance   | Effort       |
+| -------------------------------- | ----------------------------------------------------------- | ------------ | ------------ |
+| Automated backups                | Scheduled encrypted backups.                                | Must-have    | Large        |
+| Backup integrity checks          | Verify that backup files can be restored.                   | Must-have    | Medium       |
+| One-click restore                | Restore database and storage.                               | Must-have    | Large        |
+| PITR                             | Restore to a precise point in time.                         | Must-have    | Large        |
+| Backup schedules                 | Configure frequency and retention.                          | Must-have    | Medium       |
+| Backup encryption/key management | Protect backup files independently.                         | Must-have    | Medium       |
+| Backup storage configuration     | Local, S3, R2, B2 or remote storage.                        | Must-have    | Medium       |
+| Automated upgrade system         | Upgrade BautaBase safely.                                   | Must-have    | Large        |
+| Upgrade rollback                 | Restore previous version after a failed upgrade.            | Must-have    | Large        |
+| Version compatibility checker    | Detect incompatible DB, client or extension versions.       | Must-have    | Medium       |
+| Zero-downtime upgrade strategy   | Rolling upgrades for multi-instance deployments.            | Must-have    | Large        |
+| Connection pooler                | Protect Postgres from connection storms.                    | Must-have    | Large        |
+| Redis support                    | Shared cache, queues and rate limits.                       | Must-have    | Medium–Large |
+| Background worker architecture   | Separate long-running work from API requests.               | Must-have    | Large        |
+| Horizontal scaling dashboard     | See instance counts, load and health.                       | Must-have    | Medium       |
+| CPU/memory/disk monitoring       | Monitor infrastructure.                                     | Must-have    | Medium       |
+| Disk warning system              | Alert on low disk space.                                    | Must-have    | Small        |
+| Database connection monitoring   | Detect saturation and idle connection buildup.              | Must-have    | Medium       |
+| Alerting system                  | Alert on health, security, capacity and failures.           | Must-have    | Medium       |
+| Alert channels                   | Email, webhook, Slack, Discord and other integrations.      | Must-have    | Medium       |
+| Service status page              | Report platform health and outages.                         | Nice-to-have | Medium       |
+| Deployment wizard                | Install BautaBase on a server without manual configuration. | Must-have    | Large        |
+| Docker installation wizard       | Generate safe Compose deployment.                           | Must-have    | Medium       |
+| Kubernetes Helm chart            | Deploy in Kubernetes.                                       | Nice-to-have | Large        |
+| Terraform deployment             | Provision the infrastructure.                               | Must-have    | Large        |
+| Installation diagnostics         | Diagnose failed installations.                              | Must-have    | Medium       |
+| Disaster recovery documentation  | Step-by-step recovery.                                      | Must-have    | Medium       |
+| Capacity planning                | Estimate resource needs from workload.                      | Must-have    | Medium       |
+| Cost estimation                  | Estimate cloud infrastructure cost.                         | Nice-to-have | Medium       |
+| Maintenance mode                 | Restrict access during maintenance.                         | Nice-to-have | Small        |
+| Backup status on homepage        | Show last successful backup and restore verification.       | Must-have    | Small        |
+| License management               | Manage enterprise features and entitlements.                | Nice-to-have | Medium       |
+| Support bundle                   | Generate sanitized logs, configuration and diagnostics.     | Must-have    | Medium       |
 
 ### K. Supabase ecosystem features worth considering
 
@@ -598,7 +598,7 @@ These are distinct capabilities, not necessarily core backend features.
 | Server-side auth helpers    | Simplify auth integration across server-side frameworks.                                     | Must-have    | Medium       |
 | AI agent skills             | Provide coding agents with instructions, recipes and safe workflows.                         | Must-have    | Medium       |
 
-## 4. Features that would make Bauta exceptional — beyond Supabase
+## 4. Features that would make BautaBase exceptional — beyond Supabase
 
 Do not simply recreate Supabase feature-for-feature. The winning strategy is to build a backend that is more secure by default, easier to operate, simpler to deploy, and much better for AI-assisted development.
 
@@ -684,7 +684,7 @@ The most important feature is not the backup button.
 
 It is the automated restore test.
 
-A backup is not trusted until Bauta periodically restores it into an isolated temporary environment and verifies that it is usable.
+A backup is not trusted until BautaBase periodically restores it into an isolated temporary environment and verifies that it is usable.
 
 **Importance:** Must-have · **Effort:** Large
 
@@ -723,7 +723,7 @@ A backup is not trusted until Bauta periodically restores it into an isolated te
 
 ### 5. AI Database Engineer
 
-An AI assistant that understands the actual Bauta database and can help developers operate it.
+An AI assistant that understands the actual BautaBase database and can help developers operate it.
 
 **Capabilities**
 
@@ -767,7 +767,7 @@ Example:
 
 > Only the user who created a project can edit it. Members of the project team can view it. Administrators can manage all projects.
 
-Bauta should:
+BautaBase should:
 
 - Interpret the request.
 - Inspect the schema.
@@ -796,7 +796,7 @@ The AI should prove its policy through tests rather than merely write plausible 
 
 ### 7. One-Click Secure Production Deployment
 
-**What it does:** Turns Bauta installation into a guided, repeatable process.
+**What it does:** Turns BautaBase installation into a guided, repeatable process.
 
 **Deployment targets**
 
@@ -835,7 +835,7 @@ The AI should prove its policy through tests rather than merely write plausible 
 
 **Importance:** Must-have · **Effort:** Large
 
-### 8. Bauta Recovery Guarantee Engine
+### 8. BautaBase Recovery Guarantee Engine
 
 **What it does:** Continuously verifies that a project can recover from failure.
 
@@ -843,7 +843,7 @@ Instead of simply saying:
 
 > Backup successful.
 
-Bauta says:
+BautaBase says:
 
 > Backup completed. Restore test passed. Database recovered successfully in 4 minutes 38 seconds. Storage verified. Recovery point: 03:00 UTC.
 
@@ -934,7 +934,7 @@ Production → Create Branch → Feature Environment → Developer / AI Agent Wo
 
 ### 11. AI Agent Native Backend
 
-**What it does:** Makes Bauta one of the best backend platforms for coding agents.
+**What it does:** Makes BautaBase one of the best backend platforms for coding agents.
 
 Rather than merely adding an MCP endpoint, build a complete agent-native development environment.
 
@@ -1058,11 +1058,11 @@ Then see exactly where it failed.
 - Remediation tracking.
 - Compliance report generation.
 
-This must not falsely claim certification. It should produce evidence and readiness information, not pretend Bauta certifies a customer.
+This must not falsely claim certification. It should produce evidence and readiness information, not pretend BautaBase certifies a customer.
 
 **Importance:** Must-have for enterprise · **Effort:** Large
 
-### 14. Bauta Database Intelligence
+### 14. BautaBase Database Intelligence
 
 **What it does:** Build an intelligence layer that understands the relationships and meaning of a database.
 
@@ -1082,7 +1082,7 @@ It should automatically build:
 
 **Example**
 
-When a developer modifies `public.users`, Bauta can show:
+When a developer modifies `public.users`, BautaBase can show:
 
 > This table is referenced by 14 foreign keys, 3 database functions, 2 Edge Functions, 4 Realtime subscriptions, 2 webhook configurations and 7 RLS policies.
 
@@ -1169,13 +1169,13 @@ Post-change verification
 - Cost allocation.
 - Growth forecast.
 
-This could be particularly valuable for hosting providers and SaaS companies operating multiple Bauta projects.
+This could be particularly valuable for hosting providers and SaaS companies operating multiple BautaBase projects.
 
 **Importance:** Must-have · **Effort:** Medium–Large
 
 ### 17. Enterprise Self-Hosting Simplification
 
-**What it does:** Makes Bauta installable and maintainable without a dedicated DevOps team.
+**What it does:** Makes BautaBase installable and maintainable without a dedicated DevOps team.
 
 **Features**
 
@@ -1203,9 +1203,9 @@ This could be particularly valuable for hosting providers and SaaS companies ope
 
 **Importance:** Must-have · **Effort:** Large
 
-### 18. Bauta App Marketplace
+### 18. BautaBase App Marketplace
 
-**What it does:** Allows developers to deploy reusable applications and integrations onto Bauta.
+**What it does:** Allows developers to deploy reusable applications and integrations onto BautaBase.
 
 **Categories**
 
@@ -1237,9 +1237,9 @@ This could be particularly valuable for hosting providers and SaaS companies ope
 
 **Importance:** Nice-to-have · **Effort:** Large
 
-### 19. Bauta API Compatibility Lab
+### 19. BautaBase API Compatibility Lab
 
-**What it does:** Provides automated compatibility verification for Supabase applications migrating to Bauta.
+**What it does:** Provides automated compatibility verification for Supabase applications migrating to BautaBase.
 
 **Test suites**
 
@@ -1342,7 +1342,7 @@ This would provide a visual "who can do what?" matrix for a backend.
 
 ### 22. Smart Tenant Isolation
 
-**What it does:** Makes Bauta suitable for multi-tenant SaaS companies with strong isolation.
+**What it does:** Makes BautaBase suitable for multi-tenant SaaS companies with strong isolation.
 
 **Features**
 
@@ -1388,7 +1388,7 @@ I would not build these in the order they appear in the inventory. I would prior
 | 10   | Migration preview, diff, validation and rollback workflow | Beyond  | Must-have  | Prevents dangerous database changes and improves developer confidence.          |
 | 11   | Advanced database advisor                                 | Missing | Must-have  | Detect slow queries, missing indexes, locks and operational problems.           |
 | 12   | Connect wizard and framework integration center           | Missing | Must-have  | Dramatically improves the first experience for new developers.                  |
-| 13   | AI database/security assistant with permissioned actions  | Beyond  | Must-have  | Gives Bauta an AI-native developer experience.                                  |
+| 13   | AI database/security assistant with permissioned actions  | Beyond  | Must-have  | Gives BautaBase an AI-native developer experience.                              |
 | 14   | GraphQL API and broader API compatibility                 | Missing | Must-have  | Expands compatibility and supports developers with existing Supabase workflows. |
 | 15   | Database branching and isolated preview environments      | Missing | Must-have  | Enables safe collaborative development, pull requests and agent-driven work.    |
 
@@ -1398,7 +1398,7 @@ A developer can tolerate a missing GraphQL API, an incomplete dashboard or an in
 
 They cannot tolerate losing production customer data.
 
-Bauta should make this a fundamental trust promise:
+BautaBase should make this a fundamental trust promise:
 
 > Every production project has a verified recovery path.
 
@@ -1406,11 +1406,11 @@ Not merely a backup file. A verified, tested restore.
 
 ## 6. Suggested development phases
 
-Instead of attempting to implement all 100+ missing features at once, I would organize Bauta's roadmap into six strategic phases.
+Instead of attempting to implement all 100+ missing features at once, I would organize BautaBase's roadmap into six strategic phases.
 
 ### Phase 1 — Trust & safety (Foundation)
 
-Make Bauta safe to run production applications.
+Make BautaBase safe to run production applications.
 
 - Automated backup and restore
 - PITR
@@ -1423,7 +1423,7 @@ Make Bauta safe to run production applications.
 
 ### Phase 2 — Developer experience (Adoption)
 
-Make Bauta effortless to develop with.
+Make BautaBase effortless to develop with.
 
 - CLI
 - Local development stack
@@ -1450,7 +1450,7 @@ Make the dashboard a complete database management platform.
 
 ### Phase 4 — AI-native backend (Differentiation)
 
-Make Bauta the backend that AI agents prefer.
+Make BautaBase the backend that AI agents prefer.
 
 - MCP server
 - AI database engineer
@@ -1477,7 +1477,7 @@ Support organizations and serious workloads.
 
 ### Phase 6 — Ecosystem & commercialization (Commercial expansion)
 
-Create an ecosystem around Bauta.
+Create an ecosystem around BautaBase.
 
 - Marketplace
 - Terraform
@@ -1488,7 +1488,7 @@ Create an ecosystem around Bauta.
 - Usage and cost intelligence
 - Migration tools
 
-## 7. What I would make Bauta's signature features
+## 7. What I would make BautaBase's signature features
 
 I would not try to compete with Supabase on every single feature immediately. I would build a memorable product identity around these six:
 
@@ -1501,13 +1501,13 @@ I would not try to compete with Supabase on every single feature immediately. I 
 - **Operational Autopilot** — Detect problems before users experience them.
 - **Safe Development Environments** — Isolated environments for humans, teams, CI pipelines and AI agents.
 
-These six features could make Bauta feel like a new category of backend rather than another Supabase clone.
+These six features could make BautaBase feel like a new category of backend rather than another Supabase clone.
 
 ## 8. What to build in Studio first
 
 The dashboard should have a logical hierarchy instead of becoming a large collection of unrelated pages.
 
-**Proposed Bauta Studio navigation**
+**Proposed BautaBase Studio navigation**
 
 - **PROJECT:** Overview · Connect · Project Settings
 - **DATABASE:** Table Editor · Schema Visualizer · SQL Editor · Functions · Triggers · Views · Indexes · Types · Extensions · Roles & Privileges · Migrations · Backups
@@ -1523,7 +1523,7 @@ Your current architecture is:
 ![Current and future architecture](images/architecture-evolution.png)
 
 ```
-Applications → Bauta Server → REST · Auth · Storage · Functions · Realtime · Sentinel · PostgreSQL
+Applications → BautaBase Server → REST · Auth · Storage · Functions · Realtime · Sentinel · PostgreSQL
 ```
 
 This is perfectly reasonable for early development and simple self-hosting.
@@ -1551,15 +1551,15 @@ Instead:
 - Add external object storage.
 - Allow independent scaling later.
 
-Don't prematurely turn a simple self-hosted product into a Kubernetes-only system. Single-server installation should remain one of Bauta's advantages.
+Don't prematurely turn a simple self-hosted product into a Kubernetes-only system. Single-server installation should remain one of BautaBase's advantages.
 
 ## 10. Commercial strategy
 
-Bauta should have three deployment/product lines.
+BautaBase should have three deployment/product lines.
 
-- **Bauta Community** — Open source · Self-hosted. Free, single-server, Docker-based, developer-friendly, fully functional core backend.
-- **Bauta Enterprise** — Commercial license. High availability, SSO, enterprise RBAC, compliance, advanced security, recovery, support and advanced operations.
-- **Bauta Cloud** — Managed service. Fully managed projects, automated backups, monitoring, managed infrastructure, scaling and paid usage tiers.
+- **BautaBase Community** — Open source · Self-hosted. Free, single-server, Docker-based, developer-friendly, fully functional core backend.
+- **BautaBase Enterprise** — Commercial license. High availability, SSO, enterprise RBAC, compliance, advanced security, recovery, support and advanced operations.
+- **BautaBase Cloud** — Managed service. Fully managed projects, automated backups, monitoring, managed infrastructure, scaling and paid usage tiers.
 
 ### Suggested pricing philosophy
 
@@ -1583,9 +1583,9 @@ This gives developers a reason to adopt the open-source product while creating a
 
 ## 11. My final verdict
 
-### Bauta's strongest opportunity
+### BautaBase's strongest opportunity
 
-Do not position Bauta as "Supabase but self-hosted."
+Do not position BautaBase as "Supabase but self-hosted."
 
 Position it as:
 
@@ -1593,7 +1593,7 @@ Position it as:
 
 Supabase has a substantial advantage in ecosystem maturity, hosted operations, dashboard completeness, developer integrations and the breadth of tooling.
 
-Bauta can compete by being significantly better at the things its target customers actually care about:
+BautaBase can compete by being significantly better at the things its target customers actually care about:
 
 - **Security** — Sentinel detects, explains, tests and helps fix risks.
 - **Recovery** — backups are tested, not just created.
@@ -1605,11 +1605,11 @@ Bauta can compete by being significantly better at the things its target custome
 ### The three things I would start immediately
 
 1. **Build the Backup & Recovery system.** Establish the trust foundation.
-2. **Build Bauta CLI + local development.** Establish the developer adoption foundation.
+2. **Build BautaBase CLI + local development.** Establish the developer adoption foundation.
 3. **Build Sentinel 2.0 — Security Intelligence + controlled remediation.** Establish the competitive identity.
 
 Then progress into Studio, storage, monitoring, AI and branching.
 
-If you execute this roadmap well, Bauta could become considerably more than a Supabase alternative. It could become an independent backend infrastructure platform designed for developers, enterprises, private clouds and AI-operated software.
+If you execute this roadmap well, BautaBase could become considerably more than a Supabase alternative. It could become an independent backend infrastructure platform designed for developers, enterprises, private clouds and AI-operated software.
 
 The inventory is strong enough to justify moving from feature development into a deliberate platform roadmap. I would avoid adding dozens of isolated features until the trust, recovery, developer workflow and architecture foundations are established.

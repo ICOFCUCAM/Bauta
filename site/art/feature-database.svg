@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240" width="360" height="240" role="img" aria-labelledby="t">
-<title id="t">PostgreSQL at the centre of Bauta: one database, standing on its own plinth</title>
+<title id="t">PostgreSQL at the centre of BautaBase: one database, standing on its own plinth</title>
 <defs>
 <linearGradient id="alu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f4f2"/><stop offset="0.55" stop-color="#e2e6e3"/><stop offset="1" stop-color="#cdd4cf"/></linearGradient>
 <radialGradient id="glass" cx="0.5" cy="0.62" r="0.62"><stop offset="0" stop-color="#25945e"/><stop offset="0.45" stop-color="#156e45"/><stop offset="0.8" stop-color="#0b472b"/><stop offset="1" stop-color="#062b1a"/></radialGradient>

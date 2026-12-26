@@ -4,9 +4,9 @@ The guides are [security.md](../../security.md) (including [deployment security 
 
 ## Goal
 
-> Write down what an attacker can reach, what Bauta does about it today (with the file that does it), and what is still open. Every control below is described as the code implements it; anything not implemented is under "open gaps", not under "controls".
+> Write down what an attacker can reach, what BautaBase does about it today (with the file that does it), and what is still open. Every control below is described as the code implements it; anything not implemented is under "open gaps", not under "controls".
 
-Scope: a deployment made by `bauta deploy init` (and `deploy add-project`, `deploy add-standby`), which is Caddy, Bauta and PostgreSQL in Docker Compose on one server (`src/cli/deploy.ts`). Other topologies (managed PostgreSQL, another proxy) have the same boundaries with different owners.
+Scope: a deployment made by `bauta deploy init` (and `deploy add-project`, `deploy add-standby`), which is Caddy, BautaBase and PostgreSQL in Docker Compose on one server (`src/cli/deploy.ts`). Other topologies (managed PostgreSQL, another proxy) have the same boundaries with different owners.
 
 ## 1. Assets
 
@@ -31,14 +31,14 @@ Scope: a deployment made by `bauta deploy init` (and `deploy add-project`, `depl
 - **Studio member.** Owner, admin, developer, read-only and custom roles, or a scoped access token; trusted within its permissions (`PERMISSIONS` in `src/admin/access.ts`).
 - **Function author.** Anyone with `functions:write` deploys code that runs on the server.
 - **Operator.** Shell access to the server, the `.env` files and Docker: fully trusted, out of scope as an attacker.
-- **Third parties Bauta calls.** Webhook receivers, OAuth/SSO providers, SMTP/SMS providers, S3, a rule feed: trusted for their own function only.
+- **Third parties BautaBase calls.** Webhook receivers, OAuth/SSO providers, SMTP/SMS providers, S3, a rule feed: trusted for their own function only.
 - **Neighbouring project.** Another project on the same server (`deploy add-project`).
 
 ## 3. Trust boundaries
 
 ```
-internet ──443──▶ Caddy ──bauta:8000──▶ Bauta ──5432──▶ PostgreSQL ◀──replication── standby
-                                         │  ├─▶ Deno processes (Edge Functions) ──egress via Bauta──▶ internet
+internet ──443──▶ Caddy ──bauta:8000──▶ BautaBase ──5432──▶ PostgreSQL ◀──replication── standby
+                                         │  ├─▶ Deno processes (Edge Functions) ──egress via BautaBase──▶ internet
                                          │  ├─▶ STORAGE_DIR / S3
                                          │  ├─▶ webhooks, SMTP, SMS, OAuth (egress)
                                          │  └─▶ BACKUP_DIR ──▶ off-site S3
@@ -49,27 +49,27 @@ internet ──443──▶ Caddy ──bauta:8000──▶ Bauta ──5432─�
 
 Controls:
 
-- Only Caddy publishes ports (80, 443); the database and Bauta are not published (`composeFile` in `src/cli/deploy.ts`; `deploy.test.ts` asserts the database has no `ports:`).
+- Only Caddy publishes ports (80, 443); the database and BautaBase are not published (`composeFile` in `src/cli/deploy.ts`; `deploy.test.ts` asserts the database has no `ports:`).
 - HTTPS with Let's Encrypt certificates renewed by Caddy; HSTS (2 years, `includeSubDomains`), `X-Content-Type-Options`, `Referrer-Policy`, no `Server` header (`caddyfile` in `src/cli/deploy.ts`).
 - The `tls` gate checks the public certificate from the server and, with `bauta gates --remote`, from outside (`src/ops/gates.ts` `checkTls`).
 
 STRIDE:
 
-| Threat                                     | Status                                                                                                                                                                           |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| S: a fake server for the domain            | Mitigated by the certificate; depends on DNS and the CA.                                                                                                                         |
-| T/I: traffic read or changed in transit    | HTTPS between client and Caddy. Caddy → Bauta is plain HTTP on the Docker network.                                                                                               |
-| D: volumetric floods                       | Not handled by Caddy's configuration (no request rate limits there); Sentinel limits per address once requests reach Bauta (B2). Network-level floods need the hosting provider. |
-| E: reaching the database or Bauta directly | Not published; a host firewall is the operator's.                                                                                                                                |
+| Threat                                         | Status                                                                                                                                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S: a fake server for the domain                | Mitigated by the certificate; depends on DNS and the CA.                                                                                                                             |
+| T/I: traffic read or changed in transit        | HTTPS between client and Caddy. Caddy → BautaBase is plain HTTP on the Docker network.                                                                                               |
+| D: volumetric floods                           | Not handled by Caddy's configuration (no request rate limits there); Sentinel limits per address once requests reach BautaBase (B2). Network-level floods need the hosting provider. |
+| E: reaching the database or BautaBase directly | Not published; a host firewall is the operator's.                                                                                                                                    |
 
-### B2. Caddy → Bauta (the public API)
+### B2. Caddy → BautaBase (the public API)
 
 Controls:
 
-- Client address: `TRUST_PROXY=true` in the generated `bauta.env`, safe because Caddy overwrites `X-Forwarded-For` and nothing else reaches Bauta. The posture audit reports `proxy-not-trusted` and `proxy-trust-spoofable` when the setting does not match the traffic (`src/sentinel/auditor.ts`).
+- Client address: `TRUST_PROXY=true` in the generated `bauta.env`, safe because Caddy overwrites `X-Forwarded-For` and nothing else reaches BautaBase. The posture audit reports `proxy-not-trusted` and `proxy-trust-spoofable` when the setting does not match the traffic (`src/sentinel/auditor.ts`).
 - Sentinel on every request: WAF rules (`rules/core.json`, custom rules, a signed rule feed), anomaly scoring with `SENTINEL_BLOCK_SCORE`, per-address rate limits, brute-force lockouts per account and address, automatic blocks; counters shared between servers (`src/sentinel/index.ts`, `src/sentinel/counters.ts`).
 - Authentication: HS256 or asymmetric (ES256/RS256) JWTs with `kid`, revocable sessions, third-party issuers forced to `authenticated` (`src/auth/jwt.ts`, `src/auth/keys.ts`, design 11). Secret keys sent from a browser on another site are refused and marked leaked (`src/context.ts`).
-- Authorisation: every database request runs in a transaction with `SET LOCAL ROLE anon|authenticated|service_role` and the claims in `request.jwt.claims`, so RLS applies (`Database.asUser` in `src/db/index.ts`). Anon and authenticated requests log in as `bauta_api` when `DATABASE_API_URL` is set; Bauta refuses to start if that role can do more than become `anon` and `authenticated` (`apiLoginProblem`, `src/server.ts`).
+- Authorisation: every database request runs in a transaction with `SET LOCAL ROLE anon|authenticated|service_role` and the claims in `request.jwt.claims`, so RLS applies (`Database.asUser` in `src/db/index.ts`). Anon and authenticated requests log in as `bauta_api` when `DATABASE_API_URL` is set; BautaBase refuses to start if that role can do more than become `anon` and `authenticated` (`apiLoginProblem`, `src/server.ts`).
 - Admin routes: every `/admin/v1/*` route has an explicit permission decision (`policyFor` in `src/admin/access.ts`); `test/integration/access.test.ts` fails when a route has none.
 - Request URLs are logged with credentials in the query string redacted (`redact` in `src/observability/telemetry.ts`).
 
@@ -86,14 +86,14 @@ STRIDE:
 | I: secrets in logs                                           | URL redaction at write time; the `secrets-in-logs` gate scans the last 24 hours of `bauta.logs` and `bauta.function_logs` for key-like values and configured secrets.               |
 | D: expensive queries and large bodies                        | `statement_timeout` 15 s per request (`asUser`), `SENTINEL_INSPECT_BYTES` / `SENTINEL_LARGE_BODIES`, per-address limits.                                                            |
 
-### B3. Bauta → PostgreSQL
+### B3. BautaBase → PostgreSQL
 
 Controls:
 
-- Bauta logs in as `bauta`, a non-superuser owner with `CREATEDB` (and `REPLICATION` with PITR), created by `INITDB` in `src/cli/deploy.ts`; the superuser password is used only by the image's first start. Diagnostics warn about a superuser (`src/ops/diagnostics.ts` `db-superuser`); the `database-role` gate fails.
+- BautaBase logs in as `bauta`, a non-superuser owner with `CREATEDB` (and `REPLICATION` with PITR), created by `INITDB` in `src/cli/deploy.ts`; the superuser password is used only by the image's first start. Diagnostics warn about a superuser (`src/ops/diagnostics.ts` `db-superuser`); the `database-role` gate fails.
 - The database is reachable only on the Compose network. The `database-network-exposure` gate reads `listen_addresses`, `inet_server_addr()` and, when the role may, `pg_hba_file_rules`, and says `unknown` when it cannot tell (the generated deployment: `listen_addresses='*'` in the image, hba not readable by `bauta`).
 - TLS to the database is optional: `sslmode` in `DATABASE_URL`, `DATABASE_REQUIRE_TLS` refuses to start without it (`src/server.ts` `requireTls`); the audit reports `database-no-tls` for non-local connections (`src/db/tls.ts`).
-- The vault key is passed as a session setting on Bauta's connections only, not stored in the database (`vaultSettings`, `Database` constructor in `src/db/index.ts`); read-only SQL runs on connections without it (`connectWithoutSecrets`).
+- The vault key is passed as a session setting on BautaBase's connections only, not stored in the database (`vaultSettings`, `Database` constructor in `src/db/index.ts`); read-only SQL runs on connections without it (`connectWithoutSecrets`).
 
 STRIDE:
 
@@ -102,7 +102,7 @@ STRIDE:
 | S: someone else logging in as `bauta`                    | Random 32+ character passwords from `deploy init`; the `weak-credentials` gate checks passwords in the URLs and, as superuser, MD5 hashes. |
 | T/I: sniffing on the Docker network                      | Plain TCP unless TLS is configured; the network is local to the host.                                                                      |
 | E: `bauta` reading files or running programs on the host | Not a superuser in the generated deployment. With a superuser `DATABASE_URL` this boundary is gone.                                        |
-| R: changes made directly in SQL                          | Not audited by Bauta (only actions through its API are). `bauta migration drift` shows schema changes made outside migrations.             |
+| R: changes made directly in SQL                          | Not audited by BautaBase (only actions through its API are). `bauta migration drift` shows schema changes made outside migrations.         |
 
 ### B4. Studio admins (browser → admin API)
 
@@ -127,7 +127,7 @@ STRIDE:
 
 Controls (`src/functions/runtime.ts`):
 
-- One Deno process per request (or pre-started for exactly one request), `--no-prompt`, `--cached-only`, read access only to the function's own file, network access only to Bauta's local egress gateway, environment variables only those declared plus the function's secrets, a heap limit (`memory_mb`) and a timeout.
+- One Deno process per request (or pre-started for exactly one request), `--no-prompt`, `--cached-only`, read access only to the function's own file, network access only to BautaBase's local egress gateway, environment variables only those declared plus the function's secrets, a heap limit (`memory_mb`) and a timeout.
 - Outbound calls go through the gateway: `allowed_hosts` per function, `FUNCTIONS_DEFAULT_OUTBOUND` (`none` is the production default), and the webhook SSRF rules (`validateWebhookUrl`). Egress is logged per invocation (`bauta.function_logs.egress`).
 - Function secrets are sealed in the database and can be scoped to some functions only.
 
@@ -159,7 +159,7 @@ Controls (`src/webhooks/index.ts`, `src/storage/outbound.ts`):
 - Deliveries are signed (`x-bauta-signature: t=…,v1=HMAC-SHA256`), with a hard deadline per delivery and a cap on the response read.
 - Redirects in administrator-typed fetches are followed manually, each hop checked (`guardedFetch`).
 
-STRIDE: S (receivers verify the signature; Bauta can't force them to), I (payloads go to whatever URL an admin with `webhooks:write` sets), D (deadline and backoff).
+STRIDE: S (receivers verify the signature; BautaBase can't force them to), I (payloads go to whatever URL an admin with `webhooks:write` sets), D (deadline and backoff).
 
 ### B8. Backups and off-site copies
 
@@ -176,7 +176,7 @@ STRIDE:
 | I: a stolen backup              | Unreadable without `BACKUP_ENCRYPTION_KEY`. With it, sealed values (MFA, function secrets) still need `BAUTA_JWT_SECRET`, which is not in the backup. |
 | T: a changed backup             | GCM authentication and per-file SHA-256.                                                                                                              |
 | D: backups lost with the server | The default volume is on the same disk; diagnostics warn (`backups-same-disk`); off-site copies are opt-in.                                           |
-| R: a deleted off-site copy      | Bauta does not use S3 object lock; deletion protection is the bucket's.                                                                               |
+| R: a deleted off-site copy      | BautaBase does not use S3 object lock; deletion protection is the bucket's.                                                                           |
 
 ### B9. Standby and failover
 
@@ -189,9 +189,9 @@ STRIDE: S (a host on the private network that learns the replication password ca
 
 ### B10. Several projects on one server
 
-Controls (`src/cli/deploy-projects.ts`): each project has its own PostgreSQL, Bauta, secrets, volumes and backups; databases sit on project-private Docker networks; only the Bauta containers join the shared `bauta-edge` network that Caddy uses; memory limits per container.
+Controls (`src/cli/deploy-projects.ts`): each project has its own PostgreSQL, BautaBase, secrets, volumes and backups; databases sit on project-private Docker networks; only the BautaBase containers join the shared `bauta-edge` network that Caddy uses; memory limits per container.
 
-STRIDE: projects share the host kernel, Docker daemon, Caddy and the `bauta-edge` network. A compromised Bauta container can reach other projects' Bauta containers on that network (their public API, which it could also reach from the internet) but not their databases. CPU is not limited per project.
+STRIDE: projects share the host kernel, Docker daemon, Caddy and the `bauta-edge` network. A compromised BautaBase container can reach other projects' BautaBase containers on that network (their public API, which it could also reach from the internet) but not their databases. CPU is not limited per project.
 
 ## 4. What the gates check
 
@@ -199,13 +199,13 @@ STRIDE: projects share the host kernel, Docker daemon, Caddy and the `bauta-edge
 
 ## 5. Open gaps
 
-1. **Caddy → Bauta and Bauta → PostgreSQL are plain TCP** on the Docker network in the generated deployment. Acceptable on one host; not across hosts.
+1. **Caddy → BautaBase and BautaBase → PostgreSQL are plain TCP** on the Docker network in the generated deployment. Acceptable on one host; not across hosts.
 2. **Replication traffic** between primary and standby is not configured for TLS by `deploy add-standby`; across two servers it relies on the private network.
-3. **Network exposure is partly invisible.** From a non-superuser connection Bauta can't read `pg_hba.conf` or see Docker port mappings and firewalls; the gate says `unknown` rather than `pass` for the generated deployment.
+3. **Network exposure is partly invisible.** From a non-superuser connection BautaBase can't read `pg_hba.conf` or see Docker port mappings and firewalls; the gate says `unknown` rather than `pass` for the generated deployment.
 4. **No OS-level sandbox for Edge Functions** beyond Deno's permissions (no per-function user, seccomp or container), and no CPU-time limit.
 5. **The audit log is append-only against the application, not against a superuser**, who can drop the trigger; there is no hash chain or external write-once copy built in (log drains can ship it).
-6. **SQL run directly in the database** (Studio SQL editor with `sql:write`, or `psql`) is not recorded in Bauta's audit log statement by statement.
-7. **No rate limiting at Caddy**; floods are handled per address by Sentinel inside Bauta, after TLS and HTTP parsing.
+6. **SQL run directly in the database** (Studio SQL editor with `sql:write`, or `psql`) is not recorded in BautaBase's audit log statement by statement.
+7. **No rate limiting at Caddy**; floods are handled per address by Sentinel inside BautaBase, after TLS and HTTP parsing.
 8. **Off-site backups are not write-once**: a leaked S3 key can delete them.
 9. **Multi-project isolation is container-level**, sharing the kernel, Docker daemon and Caddy; CPU is not limited per project.
 10. **The secrets scan is a sample**: the last 24 hours, up to 20,000 rows per table, known patterns only; secrets in other tables (for example customer tables) or in the PostgreSQL server log are not scanned.

@@ -582,10 +582,10 @@ export class AlertEngine {
   ) {
     const title =
       state === 'test'
-        ? `[Bauta] Test alert: ${rule.name}`
+        ? `[BautaBase] Test alert: ${rule.name}`
         : state === 'resolved'
-          ? `[Bauta] Resolved: ${rule.name}`
-          : `[Bauta] ${rule.severity === 'critical' ? 'CRITICAL' : 'Alert'}: ${rule.name}`;
+          ? `[BautaBase] Resolved: ${rule.name}`
+          : `[BautaBase] ${rule.severity === 'critical' ? 'CRITICAL' : 'Alert'}: ${rule.name}`;
     const text = state === 'resolved' ? `${inc.message}\nResolved at ${new Date().toISOString()}.` : inc.message;
     const link = `${this.deps.siteUrl.replace(/\/+$/, '')}/studio/#/observability/~alerts`;
     const post = async (url: string, body: unknown, headers: Record<string, string> = {}) => {

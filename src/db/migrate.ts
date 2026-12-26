@@ -11,7 +11,7 @@ export const MIGRATION_NAME_RE = /^(\d{4,})_[a-z0-9_]+\.sql$/;
 const NAME_RE = MIGRATION_NAME_RE;
 
 export interface MigrationSource {
-  /** `core` for Bauta's own schema, `app` for the project's migrations. */
+  /** `core` for BautaBase's own schema, `app` for the project's migrations. */
   source: 'core' | 'app';
   dir: string;
 }
@@ -59,7 +59,7 @@ export async function listMigrations(dir: string): Promise<(MigrationFile & { do
 }
 
 /**
- * Databases created before the rename from Stopalava to Bauta: rename the `stopalava` schema to
+ * Databases created before the rename from Stopalava to BautaBase: rename the `stopalava` schema to
  * `bauta`, and the functions, triggers and constraints that name it, in one transaction. Runs
  * once (when `stopalava` exists and `bauta` doesn't). Objects this role can't change (owned by
  * another role, or event triggers without superuser rights) are reported as warnings.
@@ -81,11 +81,11 @@ BEGIN
        AND p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
   LOOP
-    def := replace(replace(replace(pg_get_functiondef(r.oid), fix[1], 'BAUTA'), fix[2], 'Bauta'), fix[3], 'bauta');
+    def := replace(replace(replace(pg_get_functiondef(r.oid), fix[1], 'BAUTA'), fix[2], 'BautaBase'), fix[3], 'bauta');
     BEGIN
       EXECUTE def;
     EXCEPTION WHEN insufficient_privilege THEN
-      RAISE WARNING 'Bauta rename: could not update function % (not its owner)', r.sig;
+      RAISE WARNING 'BautaBase rename: could not update function % (not its owner)', r.sig;
     END;
   END LOOP;
   FOR r IN
@@ -94,14 +94,14 @@ BEGIN
     BEGIN
       EXECUTE format('ALTER TRIGGER %I ON %s RENAME TO %I', r.tgname, r.tbl, 'bauta' || substr(r.tgname, 10));
     EXCEPTION WHEN insufficient_privilege THEN
-      RAISE WARNING 'Bauta rename: could not rename trigger % on %', r.tgname, r.tbl;
+      RAISE WARNING 'BautaBase rename: could not rename trigger % on %', r.tgname, r.tbl;
     END;
   END LOOP;
   FOR r IN SELECT evtname FROM pg_event_trigger WHERE left(evtname, 10) = 'stopalava_' LOOP
     BEGIN
       EXECUTE format('ALTER EVENT TRIGGER %I RENAME TO %I', r.evtname, 'bauta' || substr(r.evtname, 10));
     EXCEPTION WHEN insufficient_privilege THEN
-      RAISE WARNING 'Bauta rename: could not rename event trigger % (needs a superuser)', r.evtname;
+      RAISE WARNING 'BautaBase rename: could not rename event trigger % (needs a superuser)', r.evtname;
     END;
   END LOOP;
   FOR r IN
@@ -110,9 +110,9 @@ BEGIN
   LOOP
     BEGIN
       EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I, ADD CONSTRAINT %I %s', r.tbl, r.conname, r.conname,
-        replace(replace(replace(r.def, fix[1], 'BAUTA'), fix[2], 'Bauta'), fix[3], 'bauta'));
+        replace(replace(replace(r.def, fix[1], 'BAUTA'), fix[2], 'BautaBase'), fix[3], 'bauta'));
     EXCEPTION WHEN insufficient_privilege THEN
-      RAISE WARNING 'Bauta rename: could not update constraint % on %', r.conname, r.tbl;
+      RAISE WARNING 'BautaBase rename: could not update constraint % on %', r.conname, r.tbl;
     END;
   END LOOP;
 END
@@ -219,7 +219,7 @@ export async function applyMigrations(
         const key = `${source}/${m.name}`;
         const previous = done.get(key);
         if (previous) {
-          // Applied before the rename from Stopalava to Bauta: the same file, under the old name.
+          // Applied before the rename from Stopalava to BautaBase: the same file, under the old name.
           if (previous !== m.checksum && previous === checksumOf(legacyText(m.sql)) && !opts.dryRun) {
             await client.query(`UPDATE bauta.schema_migrations SET checksum = $3 WHERE source = $1 AND name = $2`, [
               source,

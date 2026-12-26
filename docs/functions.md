@@ -2,7 +2,7 @@
 
 ![Edge Functions run behind Sentinel and reach PostgreSQL through the same APIs and rules as your app](images/architecture/functions.svg)
 
-Edge Functions run your own server-side TypeScript or JavaScript on Bauta: payment webhooks, emails, calls to third-party APIs, and anything else that shouldn't run in a browser. They're written exactly like Supabase Edge Functions:
+Edge Functions run your own server-side TypeScript or JavaScript on BautaBase: payment webhooks, emails, calls to third-party APIs, and anything else that shouldn't run in a browser. They're written exactly like Supabase Edge Functions:
 
 ```ts
 Deno.serve(async (req) => {
@@ -114,27 +114,27 @@ curl -X POST http://localhost:8000/admin/v1/functions/report/schedules \
 
 - `cron` uses the standard 5 fields (minute, hour, day of month, month, day of week) in **UTC**: `*/15 * * * *` means every 15 minutes, `0 2 * * *` every night at 02:00, and `30 9 * * mon-fri` weekdays at 09:30. `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` also work.
 - Each run is a `POST` (or the `method` you set) with `body` as JSON and an `x-bauta-schedule: <name>` header. The platform sets that header and strips it from outside requests, so a function can trust it. Scheduled runs don't need an API key, even when `verify_jwt` is on.
-- **One server runs each job.** When you run several Bauta servers, each due run is claimed in the database (`FOR UPDATE SKIP LOCKED`), so exactly one of them runs it. Runs missed while every server was down happen once at start-up, not once per missed slot.
+- **One server runs each job.** When you run several BautaBase servers, each due run is claimed in the database (`FOR UPDATE SKIP LOCKED`), so exactly one of them runs it. Runs missed while every server was down happen once at start-up, not once per missed slot.
 - Each run appears in the function's logs, marked as scheduled. The schedule shows its last status and next run time. **Run now** triggers it immediately, and schedules can be paused.
 - **Retries.** A run that fails (status 400 or above, or an error) is tried again when the schedule has `max_retries` (0–10, default 0): after `retry_backoff_sec` (default 30), then twice as long each time, up to a day. Every attempt of one occurrence gets the same `idempotency-key: <schedule id>:<scheduled time>` header, and `x-bauta-attempt: <n>`, so a function can skip work an earlier attempt finished. When the next occurrence comes due, it replaces a retry still waiting. Each run records its attempt and whether it was scheduled, a retry or run by hand.
 - A run cut short by its server stopping is not run again; the next occurrence runs as usual. See [Delivery guarantees](#delivery-guarantees).
-- Every schedule on the project (SQL cron, functions, workflows and Bauta's own) is in one list: `GET /admin/v1/schedules`, and **Database → Cron → Every schedule** in Studio.
+- Every schedule on the project (SQL cron, functions, workflows and BautaBase's own) is in one list: `GET /admin/v1/schedules`, and **Database → Cron → Every schedule** in Studio.
 - Set `FUNCTIONS_SCHEDULER_ENABLED=false` on servers that shouldn't run schedules.
 
 ## Security model
 
 Every invocation runs in **its own Deno process with no permissions**, which is never reused for another request:
 
-| A function cannot                                                            | Because                                                                                                                                                                                                                                                                                                    |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read or write files (including other functions' code or the server's config) | No filesystem permission. It runs from an empty working directory, with read access to its own source file only.                                                                                                                                                                                           |
-| Read environment variables                                                   | Only the variables listed above are visible; any other name reads as unset (SDKs that look for optional variables keep working)                                                                                                                                                                            |
-| Run programs, load native code or open ports                                 | No subprocess, FFI or listen permission                                                                                                                                                                                                                                                                    |
-| Reach the database, cloud metadata or anything on your internal network      | Direct network access is denied. `fetch` goes through Bauta's egress gateway, which refuses private, loopback, link-local and metadata addresses in every notation, re-checks DNS at connection time (defeating DNS rebinding), and enforces `allowed_hosts`. Calls to this project's own API are allowed. |
-| Load code at runtime                                                         | Runs `--cached-only`, so only dependencies resolved at deploy time load                                                                                                                                                                                                                                    |
-| Leak credentials through redirects                                           | Redirects are followed one validated hop at a time, and `Authorization` and `Cookie` are dropped when the origin changes                                                                                                                                                                                   |
-| Forge its result or crash the server                                         | Results are framed with a per-invocation secret. Crashes, `Deno.exit`, timeouts and out-of-memory errors are contained to the function's own process.                                                                                                                                                      |
-| Hide what it contacted                                                       | The gateway, not the function, records every outbound request in the invocation log. Blocked attempts raise Sentinel security events.                                                                                                                                                                      |
+| A function cannot                                                            | Because                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read or write files (including other functions' code or the server's config) | No filesystem permission. It runs from an empty working directory, with read access to its own source file only.                                                                                                                                                                                               |
+| Read environment variables                                                   | Only the variables listed above are visible; any other name reads as unset (SDKs that look for optional variables keep working)                                                                                                                                                                                |
+| Run programs, load native code or open ports                                 | No subprocess, FFI or listen permission                                                                                                                                                                                                                                                                        |
+| Reach the database, cloud metadata or anything on your internal network      | Direct network access is denied. `fetch` goes through BautaBase's egress gateway, which refuses private, loopback, link-local and metadata addresses in every notation, re-checks DNS at connection time (defeating DNS rebinding), and enforces `allowed_hosts`. Calls to this project's own API are allowed. |
+| Load code at runtime                                                         | Runs `--cached-only`, so only dependencies resolved at deploy time load                                                                                                                                                                                                                                        |
+| Leak credentials through redirects                                           | Redirects are followed one validated hop at a time, and `Authorization` and `Cookie` are dropped when the origin changes                                                                                                                                                                                       |
+| Forge its result or crash the server                                         | Results are framed with a per-invocation secret. Crashes, `Deno.exit`, timeouts and out-of-memory errors are contained to the function's own process.                                                                                                                                                          |
+| Hide what it contacted                                                       | The gateway, not the function, records every outbound request in the invocation log. Blocked attempts raise Sentinel security events.                                                                                                                                                                          |
 
 The test suite deploys a function that tries 15 of these escapes and requires every one to fail (`test/integration/functions.test.ts`).
 
@@ -142,24 +142,24 @@ The test suite deploys a function that tries 15 of these escapes and requires ev
 
 ### OS sandbox
 
-Deno's permissions are one wall. Bauta puts a second one around each function process, so a flaw in Deno would not give a function the server:
+Deno's permissions are one wall. BautaBase puts a second one around each function process, so a flaw in Deno would not give a function the server:
 
-- **bubblewrap.** Each process gets its own mount, PID, IPC, UTS, cgroup and user namespaces. Its file system holds `/usr`, the Deno binary, the module cache, the harness and its own source file, all read-only, and an empty `/tmp`. The server's files, other functions' code, `/etc` and the server's processes are not there, and there is no `/proc` at all. The network namespace is shared because the process reaches Bauta's egress gateway on `127.0.0.1`; Deno's `--allow-net` limits it to that address.
+- **bubblewrap.** Each process gets its own mount, PID, IPC, UTS, cgroup and user namespaces. Its file system holds `/usr`, the Deno binary, the module cache, the harness and its own source file, all read-only, and an empty `/tmp`. The server's files, other functions' code, `/etc` and the server's processes are not there, and there is no `/proc` at all. The network namespace is shared because the process reaches BautaBase's egress gateway on `127.0.0.1`; Deno's `--allow-net` limits it to that address.
 - **Its own seccomp filter.** bubblewrap installs it just before Deno starts. The function cannot create namespaces, mount or unmount anything, or change its root: `unshare`, `setns`, `mount`, `umount2`, `pivot_root`, `chroot`, `open_tree`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick` and `mount_setattr` fail with "operation not permitted", as does `clone` with any namespace flag. `clone3` reports "not implemented", so the C library falls back to `clone`, whose flags the filter can check. Filters only add up, so this narrows whatever the host or container allows.
 - **Another user.** When the server runs as root, functions run as `FUNCTIONS_SANDBOX_UID` (default `65534`, nobody) with no capabilities. Otherwise they keep the server's user outside their namespace (uid 65534 inside it): the server's files are still out of reach, because they are not in the sandbox.
 - **Limits:** at most `FUNCTIONS_MAX_OPEN_FILES` open files (256), files up to `FUNCTIONS_MAX_FILE_SIZE_MB` (16), no core dumps. Memory is limited by the V8 heap (the function's `memory_mb`), CPU by [CPU limits](#cpu-limits). The number of processes and memory outside the V8 heap are not limited (that needs cgroups).
 
-`FUNCTIONS_SANDBOX` chooses: `auto` (default) uses bubblewrap when it works here, `bubblewrap` requires it (functions are unavailable if it does not work), `off` uses Deno's permissions only. At start, Bauta runs Deno in the sandbox once to check; the result is in `GET /admin/v1/functions` (`sandbox`) and in the log. When functions run without it, the posture audit says so (`functions-unsandboxed`, high in production).
+`FUNCTIONS_SANDBOX` chooses: `auto` (default) uses bubblewrap when it works here, `bubblewrap` requires it (functions are unavailable if it does not work), `off` uses Deno's permissions only. At start, BautaBase runs Deno in the sandbox once to check; the result is in `GET /admin/v1/functions` (`sandbox`) and in the log. When functions run without it, the posture audit says so (`functions-unsandboxed`, high in production).
 
 `test/integration/function-sandbox.test.ts` runs a shell in exactly the sandbox a function gets, so it tests this wall by itself: it cannot read the repository, other functions' code or `/etc`, cannot see any process, cannot write outside `/tmp`, cannot create namespaces or mount, and has the limits above. It also checks that a real function's process runs as the sandbox user. `test/integration/function-sandbox-tenants.test.ts` runs two projects side by side and checks that a function of one cannot reach the other's code, files, secrets, database or API, through Deno or below it.
 
 #### In Docker: the Bauta container profiles
 
-The Docker image includes bubblewrap, but Docker's default profiles stop it: its seccomp profile allows namespaces and mounts only to containers with `CAP_SYS_ADMIN` (which the Bauta container must never have), and on Ubuntu 24.04 hosts (`kernel.apparmor_restrict_unprivileged_userns=1`) its AppArmor profile does not allow user namespaces. Studio then shows "bwrap: No permissions to create a new namespace" and functions run with Deno's permissions only.
+The Docker image includes bubblewrap, but Docker's default profiles stop it: its seccomp profile allows namespaces and mounts only to containers with `CAP_SYS_ADMIN` (which the BautaBase container must never have), and on Ubuntu 24.04 hosts (`kernel.apparmor_restrict_unprivileged_userns=1`) its AppArmor profile does not allow user namespaces. Studio then shows "bwrap: No permissions to create a new namespace" and functions run with Deno's permissions only.
 
-Bauta has its own two profiles for its container. Each is Docker's default plus only what bubblewrap needs to build a function's sandbox. They apply to the Bauta container alone: the database, Caddy and every other container on the server keep Docker's defaults, and the host's `kernel.apparmor_restrict_unprivileged_userns` setting stays on. The kernel still lets an unprivileged process mount only inside a user and mount namespace it has just created, so the container's own file systems and namespaces stay out of reach; and the function's own filter (above) takes these calls away again before any function code runs.
+BautaBase has its own two profiles for its container. Each is Docker's default plus only what bubblewrap needs to build a function's sandbox. They apply to the BautaBase container alone: the database, Caddy and every other container on the server keep Docker's defaults, and the host's `kernel.apparmor_restrict_unprivileged_userns` setting stays on. The kernel still lets an unprivileged process mount only inside a user and mount namespace it has just created, so the container's own file systems and namespaces stay out of reach; and the function's own filter (above) takes these calls away again before any function code runs.
 
-**seccomp: what is added to Docker's default profile.** Nothing is removed; Docker's profile is vendored unchanged in `runtime/sandbox/docker-default-seccomp.json` (moby/profiles v0.3.0, Apache-2.0, see `runtime/sandbox/NOTICE`), and a unit test checks that Bauta's profile is that file plus exactly these rules:
+**seccomp: what is added to Docker's default profile.** Nothing is removed; Docker's profile is vendored unchanged in `runtime/sandbox/docker-default-seccomp.json` (moby/profiles v0.3.0, Apache-2.0, see `runtime/sandbox/NOTICE`), and a unit test checks that BautaBase's profile is that file plus exactly these rules:
 
 | System call   | Allowed when                                                                                                                                                             | Why bubblewrap needs it                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -264,7 +264,7 @@ profile bauta-container flags=(attach_disconnected,mediate_deleted) {
 }
 ```
 
-**Installing.** On the server, as root, with the Bauta container running. Neither command changes the host's AppArmor setting, Docker's daemon or any other container.
+**Installing.** On the server, as root, with the BautaBase container running. Neither command changes the host's AppArmor setting, Docker's daemon or any other container.
 
 1. Install the profiles on the host. The container only prints them; the host writes them, checks each against the hash below (published with the release, so a changed profile is never loaded unnoticed), and loads the AppArmor profile, which also loads at every boot from `/etc/apparmor.d`:
 
@@ -272,7 +272,7 @@ profile bauta-container flags=(attach_disconnected,mediate_deleted) {
    C=$(docker ps -qf label=com.docker.compose.service=bauta | head -1) && install -d -m 755 /etc/bauta/sandbox && docker exec "$C" node dist/cli/bin.js sandbox profile seccomp > /etc/bauta/sandbox/bauta-seccomp.json && docker exec "$C" node dist/cli/bin.js sandbox profile apparmor > /etc/bauta/sandbox/bauta-container && printf '%s  %s\n' 87dd9bbe09ee8977051ba2932cbb8e4d803bddd33c440a926ca257d61be7d397 /etc/bauta/sandbox/bauta-seccomp.json a3f0f59617b5044ab139a54c38db8aa29f8b41668068e5ab11f9f4800347f19a /etc/bauta/sandbox/bauta-container | sha256sum -c && install -m 644 /etc/bauta/sandbox/bauta-container /etc/apparmor.d/bauta-container && apparmor_parser -r -W /etc/apparmor.d/bauta-container && aa-status | grep -w bauta-container
    ```
 
-2. Turn them on for the Bauta container only, then check. Add these three settings to the Bauta deployment's `.env` (with DeployPro, its environment settings), and redeploy Bauta (with DeployPro, **Deploy**; with Compose, `docker compose up -d bauta`):
+2. Turn them on for the BautaBase container only, then check. Add these three settings to the BautaBase deployment's `.env` (with DeployPro, its environment settings), and redeploy BautaBase (with DeployPro, **Deploy**; with Compose, `docker compose up -d bauta`):
 
    ```
    BAUTA_APPARMOR_PROFILE=bauta-container
@@ -286,9 +286,9 @@ profile bauta-container flags=(attach_disconnected,mediate_deleted) {
    C=$(docker ps -qf label=com.docker.compose.service=bauta | head -1) && docker exec "$C" node dist/cli/bin.js sandbox verify && docker inspect --format '{{.Name}}  apparmor={{.AppArmorProfile}}  {{.HostConfig.SecurityOpt}}' $(docker ps -q) && sysctl kernel.apparmor_restrict_unprivileged_userns
    ```
 
-   `sandbox verify` exits 0 only when the container runs under `bauta-container (enforce)` with a seccomp filter, no new privileges, no capabilities, not as root and without a Docker socket, and the sandbox starts Deno and holds: user 65534, no `/proc`, none of the server's files, data, other functions' code or a Docker socket, read-only `/usr`, and no namespaces, mounts or `chroot`. The second part lists every container's profile: only Bauta's says `bauta-container`. The last line must still say `= 1`. Studio's Edge Functions page then no longer shows the warning.
+   `sandbox verify` exits 0 only when the container runs under `bauta-container (enforce)` with a seccomp filter, no new privileges, no capabilities, not as root and without a Docker socket, and the sandbox starts Deno and holds: user 65534, no `/proc`, none of the server's files, data, other functions' code or a Docker socket, read-only `/usr`, and no namespaces, mounts or `chroot`. The second part lists every container's profile: only BautaBase's says `bauta-container`. The last line must still say `= 1`. Studio's Edge Functions page then no longer shows the warning.
 
-**Rolling back.** Remove the three settings and redeploy Bauta first, which brings back Docker's own profiles (and `FUNCTIONS_SANDBOX=auto`, so functions run with Deno's permissions as before). Then, as root:
+**Rolling back.** Remove the three settings and redeploy BautaBase first, which brings back Docker's own profiles (and `FUNCTIONS_SANDBOX=auto`, so functions run with Deno's permissions as before). Then, as root:
 
 ```bash
 if docker inspect --format '{{.AppArmorProfile}}' $(docker ps -aq) | grep -qx bauta-container; then echo 'A container still uses bauta-container: remove the three settings and redeploy Bauta first.'; else apparmor_parser -R /etc/apparmor.d/bauta-container && rm -f /etc/apparmor.d/bauta-container && rm -rf /etc/bauta/sandbox && echo 'Rolled back: the host is as before.'; fi
@@ -298,9 +298,9 @@ It refuses while any container still uses the profile, because unloading a profi
 
 **If a profile cannot be loaded.** Both fail closed, never open:
 
-- _The AppArmor profile is not loaded_ (not installed, or removed): Docker refuses to start the Bauta container ("AppArmor profile bauta-container not found" or similar). Bauta is down, not unconfined; install it again (command 1) or roll back.
-- _The seccomp file is missing or invalid_: Docker refuses to start the Bauta container ("opening seccomp profile failed"). The same.
-- _The profiles load but bubblewrap still cannot build the sandbox_ (for example a kernel that refuses it): with `FUNCTIONS_SANDBOX=bubblewrap`, functions are unavailable (`503`) and Studio shows why; they never run outside the sandbox. The rest of Bauta (database, API, auth, storage, realtime) keeps working.
+- _The AppArmor profile is not loaded_ (not installed, or removed): Docker refuses to start the BautaBase container ("AppArmor profile bauta-container not found" or similar). BautaBase is down, not unconfined; install it again (command 1) or roll back.
+- _The seccomp file is missing or invalid_: Docker refuses to start the BautaBase container ("opening seccomp profile failed"). The same.
+- _The profiles load but bubblewrap still cannot build the sandbox_ (for example a kernel that refuses it): with `FUNCTIONS_SANDBOX=bubblewrap`, functions are unavailable (`503`) and Studio shows why; they never run outside the sandbox. The rest of BautaBase (database, API, auth, storage, realtime) keeps working.
 - _The host has no AppArmor_ (not Ubuntu or Debian): Docker ignores `apparmor=`; the seccomp profile and the function's own filter still apply.
 
 `bauta sandbox profile apparmor` and `bauta sandbox profile seccomp` print the two files (`bauta deploy` deployments have the same three settings in `.env` and `bauta.env`).
@@ -425,7 +425,7 @@ A step that fails ends the attempt; the run is tried again after 10, 20, 40… s
 
 ### Delivery guarantees
 
-What each part of Bauta promises when something fails or a server stops in the middle:
+What each part of BautaBase promises when something fails or a server stops in the middle:
 
 | What                                             | Guarantee                                                       | Repeats carry                                                                                                                    | Notes                                                                                                                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

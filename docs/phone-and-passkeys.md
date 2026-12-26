@@ -12,7 +12,7 @@ Phone sign-in is off until you choose an SMS provider:
 | -------------- | -------------------------------------------------------------------------------------------------------------- |
 | `twilio`       | `SMS_TWILIO_ACCOUNT_SID`, `SMS_TWILIO_AUTH_TOKEN`, and `SMS_TWILIO_FROM` or `SMS_TWILIO_MESSAGING_SERVICE_SID` |
 | `vonage`       | `SMS_VONAGE_API_KEY`, `SMS_VONAGE_API_SECRET`, `SMS_VONAGE_FROM`                                               |
-| `webhook`      | `SMS_WEBHOOK_URL` and `SMS_WEBHOOK_SECRET` (32+ characters): Bauta POSTs each message to your own sender       |
+| `webhook`      | `SMS_WEBHOOK_URL` and `SMS_WEBHOOK_SECRET` (32+ characters): BautaBase POSTs each message to your own sender   |
 | `log`          | Development only: codes are written to the server log                                                          |
 
 The webhook body is `{"type": "sms", "phone", "message", "otp", "kind"}`, signed like database webhooks: verify `x-bauta-signature: t=<timestamp>,v1=<HMAC-SHA256 of "<timestamp>.<body>">` with your secret.
@@ -42,7 +42,7 @@ For app store review and automated tests, `AUTH_SMS_TEST_OTP` lists numbers with
 
 ### Protection against SMS pumping
 
-SMS pumping (also called toll fraud) is one of the most common attacks on phone sign-in today. Attackers trigger codes to number ranges they control, often expensive international ones, and take a share of what you pay per message. Bauta defends against it in layers:
+SMS pumping (also called toll fraud) is one of the most common attacks on phone sign-in today. Attackers trigger codes to number ranges they control, often expensive international ones, and take a share of what you pay per message. BautaBase defends against it in layers:
 
 | Defence                  | What it does                                                                                                                                                          |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -101,4 +101,4 @@ In React Native or other runtimes without `navigator.credentials`, pass a passke
 | Stolen sessions can't add their own passkey | Once an account has a passkey or MFA, adding or removing passkeys needs an `aal2` session, and the owner is emailed whenever a passkey is added |
 | Lost devices                                | Users remove passkeys themselves; admins can remove them in Studio or with `DELETE /auth/v1/admin/users/{id}/passkeys/{passkey_id}` (audited)   |
 
-The passkey verification uses [SimpleWebAuthn](https://simplewebauthn.dev), a widely used and audited WebAuthn library. Bauta's tests sign real WebAuthn responses with a software authenticator, and a browser test uses Chromium's virtual authenticator.
+The passkey verification uses [SimpleWebAuthn](https://simplewebauthn.dev), a widely used and audited WebAuthn library. BautaBase's tests sign real WebAuthn responses with a software authenticator, and a browser test uses Chromium's virtual authenticator.

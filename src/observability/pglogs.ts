@@ -5,9 +5,9 @@ import type { Database } from '../db/index.js';
 
 /**
  * PostgreSQL's own server log in the logs explorer (service "postgres", gap batch 5): errors,
- * slow statements, connections, checkpoints and autovacuum, next to Bauta's logs.
+ * slow statements, connections, checkpoints and autovacuum, next to BautaBase's logs.
  *
- * The log files are read from a directory Bauta can see (POSTGRES_LOG_DIR: the same machine or a
+ * The log files are read from a directory BautaBase can see (POSTGRES_LOG_DIR: the same machine or a
  * shared volume) or through PostgreSQL itself (pg_ls_logdir and pg_read_binary_file, which need
  * the pg_monitor and pg_read_server_files roles). jsonlog, csvlog and the default stderr format are
  * understood. Where each file has been read up to is kept in bauta.log_sources, and one server
@@ -464,7 +464,7 @@ export class PgLogCollector {
     if (!r.ls || !r.read) {
       this.status = {
         mode: 'unavailable',
-        reason: "Bauta's database role needs pg_monitor and pg_read_server_files to read the server log",
+        reason: "BautaBase's database role needs pg_monitor and pg_read_server_files to read the server log",
       };
       return null;
     }

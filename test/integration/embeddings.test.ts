@@ -130,7 +130,7 @@ test('creating an index queues existing rows; the worker embeds them with e5 pas
   assert.ok(seen.length >= 4 && seen.every((t) => t.startsWith('passage: ')), 'documents carry the passage prefix');
 });
 
-test('bad requests are refused: no primary key, a non-text column, Bauta tables, a duplicate, a bad threshold', async () => {
+test('bad requests are refused: no primary key, a non-text column, BautaBase tables, a duplicate, a bad threshold', async () => {
   assert.equal(
     (await call('POST', '/admin/v1/embeddings', { name: 'x0', table: 'notes', column: 'body', min_similarity: 1.5 }))
       .statusCode,

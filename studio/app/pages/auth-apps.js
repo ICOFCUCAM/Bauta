@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Authentication → OAuth apps and SSO (gap batch 6): apps that sign their users in with this
- * project's accounts (Bauta as an OAuth 2.1 / OpenID Connect provider), and SAML identity providers
+ * project's accounts (BautaBase as an OAuth 2.1 / OpenID Connect provider), and SAML identity providers
  * that sign company users in by email domain.
  */
 import { api } from '../api.js';
@@ -355,7 +355,7 @@ export async function ssoPage() {
                 label: 'Require encrypted assertions',
                 type: 'checkbox',
                 value: p?.saml.want_encrypted_assertions ?? false,
-                hint: 'Responses whose assertion isn’t encrypted to Bauta’s certificate are refused.',
+                hint: 'Responses whose assertion isn’t encrypted to BautaBase’s certificate are refused.',
               },
             ]
           : []),
@@ -506,8 +506,8 @@ export async function ssoPage() {
         { class: 'fine' },
         'NameID format: email address. Assertions must be signed. ',
         data.sp.encryption
-          ? 'They can be encrypted: the metadata carries Bauta’s certificate.'
-          : 'To receive encrypted assertions, give Bauta its own key (AUTH_SAML_SP_PRIVATE_KEY and AUTH_SAML_SP_CERTIFICATE).',
+          ? 'They can be encrypted: the metadata carries BautaBase’s certificate.'
+          : 'To receive encrypted assertions, give BautaBase its own key (AUTH_SAML_SP_PRIVATE_KEY and AUTH_SAML_SP_CERTIFICATE).',
       ),
     ),
     h('div', { class: 'card' }, h('h2', null, 'Identity providers'), table),

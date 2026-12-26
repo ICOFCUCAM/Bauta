@@ -20,7 +20,7 @@ export interface QueuePolicy {
   updated_by?: string | null;
 }
 
-/** The table holding a queue's messages: Bauta's own pgmq (one table) or the pgmq extension (one per queue). */
+/** The table holding a queue's messages: BautaBase's own pgmq (one table) or the pgmq extension (one per queue). */
 async function messageTable(db: Database, queue: string): Promise<{ from: string; where: string }> {
   const shim = await db.query(`SELECT to_regclass('pgmq.messages') IS NOT NULL AS shim`);
   if (shim.rows[0].shim) return { from: 'pgmq.messages', where: `queue_name = '${queue}' AND` };

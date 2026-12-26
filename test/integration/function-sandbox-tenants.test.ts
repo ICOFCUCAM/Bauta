@@ -7,7 +7,7 @@ import type { Server } from '../../src/server.js';
 import type { Sandbox } from '../../src/functions/sandbox.js';
 import { freshServer, newIp } from './helpers.js';
 
-// Two projects on one server (two Bauta servers, each with its own database, function and storage
+// Two projects on one server (two BautaBase servers, each with its own database, function and storage
 // directories): a function of one must not reach the other's code, files, secrets, database or API,
 // neither through Deno (its permissions) nor below it (the OS sandbox, tested with a shell in
 // exactly the sandbox a function gets).

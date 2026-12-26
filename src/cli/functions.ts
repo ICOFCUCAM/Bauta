@@ -36,7 +36,7 @@ export async function newFunction(io: Io, p: Project, name: string) {
   await mkdir(dir, { recursive: true });
   await writeFile(
     path.join(dir, 'index.ts'),
-    `// ${name}: a Bauta Edge Function (Deno).\nDeno.serve(async (req) => {\n  return Response.json({ ok: true, method: req.method });\n});\n`,
+    `// ${name}: a BautaBase Edge Function (Deno).\nDeno.serve(async (req) => {\n  return Response.json({ ok: true, method: req.method });\n});\n`,
   );
   await writeFile(path.join(dir, 'function.json'), `${JSON.stringify({ verify_jwt: true }, null, 2)}\n`);
   io.out(green(`Created ${DIR}/functions/${name}/index.ts`));

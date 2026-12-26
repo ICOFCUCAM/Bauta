@@ -1,4 +1,4 @@
-// Bauta homepage: mobile navigation, service tabs, reveal on scroll, copy button.
+// BautaBase homepage: mobile navigation, service tabs, reveal on scroll, copy button.
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 

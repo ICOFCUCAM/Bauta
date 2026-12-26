@@ -340,7 +340,7 @@ export class UploadInspector {
         this.report(ctx, f);
         av?.abort();
         av = null;
-        const e = new UploadRejected(`File rejected by Bauta Sentinel: ${f.reason}`, 'content_rejected', f);
+        const e = new UploadRejected(`File rejected by BautaBase Sentinel: ${f.reason}`, 'content_rejected', f);
         if (!this.cfg.quarantine) throw e;
         refused = e;
         return;
@@ -390,7 +390,7 @@ export class UploadInspector {
           };
           this.report(ctx, f);
           throw new UploadRejected(
-            `File rejected by Bauta Sentinel: malware detected (${r.signature})`,
+            `File rejected by BautaBase Sentinel: malware detected (${r.signature})`,
             'malware_detected',
             f,
           );

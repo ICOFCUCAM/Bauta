@@ -13,7 +13,7 @@ import { presentedChain } from '../../src/db/tls.js';
 import { freshServer } from './helpers.js';
 
 /**
- * Project settings → Database (gap batch 9): rotating the password Bauta connects with (kept in
+ * Project settings → Database (gap batch 9): rotating the password BautaBase connects with (kept in
  * DATABASE_PASSWORD_FILE), Require TLS, and the certificate the database presents.
  */
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';

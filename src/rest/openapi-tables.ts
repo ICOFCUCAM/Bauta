@@ -46,7 +46,7 @@ function markDeprecated(op: Json, d: Deprecation) {
   }${d.link ? ` (${d.link})` : ''}.`;
 }
 
-export function tablesOpenApi(schema: SchemaCache, title = 'Bauta'): Json {
+export function tablesOpenApi(schema: SchemaCache, title = 'BautaBase'): Json {
   const tables = [...schema.tables.values()].sort((a, b) => a.name.localeCompare(b.name));
   const column = (t: Table, c: string) => {
     const col = t.columns.get(c)!;

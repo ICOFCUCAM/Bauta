@@ -1902,7 +1902,7 @@ async function migrationsTab() {
         .sort((a, b) => (a.applied_at < b.applied_at ? 1 : -1))
         .map((/** @type {any} */ m) => [
           m.name,
-          m.source === 'core' ? h('span', { class: 'muted' }, 'Bauta') : 'app',
+          m.source === 'core' ? h('span', { class: 'muted' }, 'BautaBase') : 'app',
           when(m.applied_at),
           m.applied_by ?? '',
           m.duration_ms === null || m.duration_ms === undefined ? '' : `${m.duration_ms} ms`,
@@ -2065,7 +2065,7 @@ async function vaultTab() {
       h(
         'small',
         { class: 'muted' },
-        'Encrypted in the database; SQL reads them from vault.decrypted_secrets on Bauta’s connections. Values are never shown again.',
+        'Encrypted in the database; SQL reads them from vault.decrypted_secrets on BautaBase’s connections. Values are never shown again.',
       ),
     ),
     rows.length

@@ -278,7 +278,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     if (!host || host.startsWith('/'))
       throw new ApiError(
         409,
-        'Bauta reaches the database over a local socket, which has no certificate',
+        'BautaBase reaches the database over a local socket, which has no certificate',
         'no_tls_endpoint',
       );
     const chain = await presentedChain(host.replace(/^\[|\]$/g, ''), port).catch((e: Error) => {
@@ -774,7 +774,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     }
     if (!exists.length) throw new ApiError(404, 'Object not found', 'not_found');
     if (PLATFORM_SCHEMAS.includes(schema))
-      throw new ApiError(403, 'Platform schemas are managed by Bauta', 'platform_schema');
+      throw new ApiError(403, 'Platform schemas are managed by BautaBase', 'platform_schema');
     await db.query(`COMMENT ON ${target} IS ${comment === null ? 'NULL' : ql(comment)}`);
     await (branchSchema() ?? ctx.schema).load();
     await audit(ctx, req, admin, 'database.comment', target, { comment });

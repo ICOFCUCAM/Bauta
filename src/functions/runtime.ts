@@ -866,7 +866,7 @@ export class FunctionRuntime {
     } catch {
       return deny((record.error = 'invalid URL'));
     }
-    // Calls to this Bauta API are routed locally; everything else must be a public host.
+    // Calls to this BautaBase API are routed locally; everything else must be a public host.
     const apiBase = new URL(this.opts.apiBase());
     const toSelf = url.origin === new URL(this.ctx.cfg.auth.externalUrl).origin;
     // The management API and MCP are never reachable from a function: with the service key a

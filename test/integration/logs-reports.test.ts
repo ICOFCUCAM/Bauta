@@ -137,7 +137,7 @@ test('SQL over logs: as the log reader, :since and :until bound, one SELECT only
       ['/rest/v1/posts', 20],
     ],
   );
-  // The reader sees the log views and nothing else of Bauta's.
+  // The reader sees the log views and nothing else of BautaBase's.
   const secret = await call('POST', '/admin/v1/logs/sql', { sql: 'select * from bauta.functions' });
   assert.equal(secret.status, 400);
   assert.match(secret.body.message, /permission denied/);

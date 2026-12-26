@@ -1,5 +1,5 @@
 /**
- * Bauta was called Stopalava until November 2026. Installations made under the old name keep
+ * BautaBase was called Stopalava until November 2026. Installations made under the old name keep
  * working without changes:
  *
  *  - settings named STOPALAVA_* are read as BAUTA_* (a warning names each one to rename);

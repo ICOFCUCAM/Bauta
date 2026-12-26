@@ -8,9 +8,9 @@ import pg from 'pg';
 import { dropUnsupportedSettings, pgEnvFromUrl } from '../backup/service.js';
 
 /**
- * Moving a Supabase project to Bauta (`bauta migrate`): the database side. The source is a
+ * Moving a Supabase project to BautaBase (`bauta migrate`): the database side. The source is a
  * Supabase project's Postgres connection string; every session on it is READ ONLY, so nothing
- * here can change the source. The target is the Bauta project's database.
+ * here can change the source. The target is the BautaBase project's database.
  *
  *  - inspect:  what the source holds (app schemas, tables and rows, RLS policies, functions,
  *              triggers, grants, extensions, storage buckets and files, auth users);
@@ -23,7 +23,7 @@ import { dropUnsupportedSettings, pgEnvFromUrl } from '../backup/service.js';
  *  - validate: rows per table, policies, functions, triggers, grants, buckets and files compared.
  */
 
-/** Schemas Supabase manages: never copied (Bauta has its own auth and storage). */
+/** Schemas Supabase manages: never copied (BautaBase has its own auth and storage). */
 const INTERNAL_SCHEMAS = new Set([
   'auth',
   'storage',
@@ -46,7 +46,7 @@ const INTERNAL_SCHEMAS = new Set([
   'information_schema',
 ]);
 
-/** Supabase's platform roles: grants to them are not copied (Bauta's own roles take their place). */
+/** Supabase's platform roles: grants to them are not copied (BautaBase's own roles take their place). */
 const INTERNAL_ROLE = /^(postgres|supabase_.*|dashboard_user|pgbouncer|authenticator|pgsodium_.*|pg_.*)$/;
 
 /** Roles whose grants the copy sets to match the source (with any custom role the source grants to). */
@@ -55,9 +55,9 @@ const API_ROLES = ['PUBLIC', 'anon', 'authenticated', 'service_role'];
 /** Supabase platform extensions that are not copied, and why. */
 const PLATFORM_EXTENSIONS: Record<string, string> = {
   plpgsql: 'built in',
-  pg_graphql: 'Bauta serves GraphQL itself at /graphql/v1',
-  supabase_vault: 'Bauta has its own vault schema; Supabase Vault secrets are not copied',
-  pgsodium: 'Supabase-managed encryption keys cannot be moved; not available on Bauta',
+  pg_graphql: 'BautaBase serves GraphQL itself at /graphql/v1',
+  supabase_vault: 'BautaBase has its own vault schema; Supabase Vault secrets are not copied',
+  pgsodium: 'Supabase-managed encryption keys cannot be moved; not available on BautaBase',
   pg_stat_statements: 'server statistics; not copied',
 };
 
@@ -504,7 +504,7 @@ const samePolicy = (a: PolicyInfo, b: PolicyInfo) =>
   norm(a.with_check) === norm(b.with_check);
 const norm = (s: string | null) => (s ?? '').replace(/\s+/g, ' ').trim();
 
-/** Storage policies on the target that the source doesn't have (Bauta's defaults, for one). */
+/** Storage policies on the target that the source doesn't have (BautaBase's defaults, for one). */
 export function extraStoragePolicies(inv: Inventory, facts: TargetFacts) {
   return facts.storage_policies.filter(
     (t) => !inv.storage.policies.some((s) => s.table === t.table && s.name === t.name),
@@ -527,7 +527,7 @@ export function gaps(inv: Inventory, facts: TargetFacts) {
     out.push({
       kind: 'trigger',
       name: `${t.schema}.${t.table}: ${t.name} → ${t.function}()`,
-      reason: `on Supabase's own ${t.schema}.${t.table}, which Bauta replaces (its columns differ); not copied`,
+      reason: `on Supabase's own ${t.schema}.${t.table}, which BautaBase replaces (its columns differ); not copied`,
     });
   return out;
 }
@@ -536,16 +536,16 @@ export function extensionActions(inv: Inventory, facts?: TargetFacts): Plan['ext
   return inv.extensions.map((e) => {
     if (PLATFORM_EXTENSIONS[e.name])
       return { name: e.name, schema: e.schema, action: 'skip', note: PLATFORM_EXTENSIONS[e.name] };
-    if (!facts) return { name: e.name, schema: e.schema, action: 'create', note: 'not checked against Bauta yet' };
+    if (!facts) return { name: e.name, schema: e.schema, action: 'create', note: 'not checked against BautaBase yet' };
     const here = facts.extensions.find((x) => x.name === e.name);
     if (here && here.schema === e.schema)
-      return { name: e.name, schema: e.schema, action: 'present', note: 'installed on Bauta' };
+      return { name: e.name, schema: e.schema, action: 'present', note: 'installed on BautaBase' };
     if (here)
       return {
         name: e.name,
         schema: e.schema,
         action: e.used_by ? 'missing' : 'present',
-        note: `installed on Bauta in schema ${here.schema}${e.used_by ? `, but ${e.used_by} app object(s) use it from ${e.schema}` : ' (not used by the app)'}`,
+        note: `installed on BautaBase in schema ${here.schema}${e.used_by ? `, but ${e.used_by} app object(s) use it from ${e.schema}` : ' (not used by the app)'}`,
       };
     if (facts.available_extensions.includes(e.name))
       return { name: e.name, schema: e.schema, action: 'create', note: `created in schema ${e.schema}` };
@@ -553,7 +553,7 @@ export function extensionActions(inv: Inventory, facts?: TargetFacts): Plan['ext
       name: e.name,
       schema: e.schema,
       action: e.used_by ? 'missing' : 'skip',
-      note: `not available on Bauta's PostgreSQL${e.used_by ? `; ${e.used_by} app object(s) use it` : ' (not used by the app)'}`,
+      note: `not available on BautaBase's PostgreSQL${e.used_by ? `; ${e.used_by} app object(s) use it` : ' (not used by the app)'}`,
     };
   });
 }
@@ -572,13 +572,13 @@ export function buildPlan(inv: Inventory, facts: TargetFacts): Plan {
     blockers.push({
       step: 'database',
       code: 'tables_exist',
-      message: `${clash.length} table(s) already exist on Bauta: ${clash.slice(0, 10).join(', ')}${clash.length > 10 ? ', …' : ''}`,
+      message: `${clash.length} table(s) already exist on BautaBase: ${clash.slice(0, 10).join(', ')}${clash.length > 10 ? ', …' : ''}`,
     });
   if (inv.auth_references.length && facts.missing_users)
     blockers.push({
       step: 'database',
       code: 'users_first',
-      message: `${inv.auth_references.join(', ')} reference auth.users, and ${facts.missing_users} Supabase user(s) are not on Bauta yet: run \`bauta migrate auth\` first`,
+      message: `${inv.auth_references.join(', ')} reference auth.users, and ${facts.missing_users} Supabase user(s) are not on BautaBase yet: run \`bauta migrate auth\` first`,
     });
   for (const g of gaps(inv, facts))
     blockers.push({
@@ -591,7 +591,7 @@ export function buildPlan(inv: Inventory, facts: TargetFacts): Plan {
     blockers.push({
       step: 'storage',
       code: 'bucket_id',
-      message: `Bucket "${b.id}": Bauta bucket ids are 2-63 lowercase letters, digits, - and _`,
+      message: `Bucket "${b.id}": BautaBase bucket ids are 2-63 lowercase letters, digits, - and _`,
     });
   const extra = extraStoragePolicies(inv, facts);
   if (extra.length)
@@ -608,7 +608,7 @@ export function buildPlan(inv: Inventory, facts: TargetFacts): Plan {
     );
   if (inv.default_privileges)
     warnings.push(
-      `${inv.default_privileges} ALTER DEFAULT PRIVILEGES setting(s) are not copied: tables created later on Bauta get Bauta's default grants.`,
+      `${inv.default_privileges} ALTER DEFAULT PRIVILEGES setting(s) are not copied: tables created later on BautaBase get BautaBase's default grants.`,
     );
   const files = inv.storage.buckets.reduce((n, b) => n + b.objects, 0);
   const bytes = inv.storage.buckets.reduce((n, b) => n + b.bytes, 0);
@@ -761,7 +761,7 @@ export async function copyDatabase(
   };
   if (known.length && !o.allowGaps) {
     result.status = 'stopped';
-    result.error = `${known.length} item(s) can't be reproduced on Bauta; nothing was written`;
+    result.error = `${known.length} item(s) can't be reproduced on BautaBase; nothing was written`;
     return result;
   }
   await mkdir(o.dir, { recursive: true });
@@ -791,7 +791,7 @@ export async function copyDatabase(
   const pubs = new Set(facts.publications);
   const kept = list.stdout.split('\n').filter((line) => {
     if (SKIP_TOC.test(line)) return false;
-    // Publication membership only for a publication Bauta has (supabase_realtime).
+    // Publication membership only for a publication BautaBase has (supabase_realtime).
     const m = /^\d+; \d+ \d+ PUBLICATION TABLE \S+ (\S+) /.exec(line);
     return !m || pubs.has(m[1]);
   });
@@ -825,7 +825,7 @@ export async function copyDatabase(
     `\\i '${restoreSql.replace(/'/g, "''")}'`,
     `SET search_path = '';`,
     // Grants: the API roles' (and the source's own roles') privileges on each object are set to
-    // the source's, on Bauta's side too (Bauta's default privileges included).
+    // the source's, on BautaBase's side too (BautaBase's default privileges included).
     ...[...objects.values()]
       .filter((x) => x.kind !== 'column')
       .flatMap((x) =>
@@ -847,7 +847,11 @@ export async function copyDatabase(
   ];
   const mainSql = path.join(o.dir, 'migrate.sql');
   await writeFile(mainSql, lines.join('\n') + '\n');
-  log(o.dryRun ? 'Rehearsing the restore on Bauta (rolled back at the end)' : 'Restoring into Bauta (one transaction)');
+  log(
+    o.dryRun
+      ? 'Rehearsing the restore on BautaBase (rolled back at the end)'
+      : 'Restoring into BautaBase (one transaction)',
+  );
   const p = await exec('psql', ['-X', '-q', '-1', '-v', 'ON_ERROR_STOP=1', '-f', mainSql], dstEnv);
   const found = /BAUTA_GAPS (\[.*\])/.exec(p.stderr);
   if (found) result.gaps = [...known, ...(JSON.parse(found[1]) as DatabaseResult['gaps'])];
@@ -855,7 +859,7 @@ export async function copyDatabase(
   else if (/BAUTA_DRY_RUN/.test(p.stderr)) result.status = 'dry_run';
   else if (found && !o.allowGaps) {
     result.status = 'stopped';
-    result.error = `${result.gaps.length} item(s) could not be reproduced on Bauta; nothing was written`;
+    result.error = `${result.gaps.length} item(s) could not be reproduced on BautaBase; nothing was written`;
   } else result.error = `Restore failed, nothing was written: ${firstError(p.stderr)}`;
   return result;
 }
@@ -900,7 +904,7 @@ export interface StorageSetup {
 
 /**
  * Buckets (with their settings) and storage policies, in one transaction on the target. A
- * storage policy that can't be created stops it all unless `allowGaps`; storage policies on Bauta
+ * storage policy that can't be created stops it all unless `allowGaps`; storage policies on BautaBase
  * that the source doesn't have stop it unless they are replaced (dropped) or kept on purpose.
  */
 export async function setupStorage(
@@ -919,7 +923,7 @@ export async function setupStorage(
   };
   const bad = inv.storage.buckets.filter((b) => !BUCKET_ID.test(b.id));
   if (bad.length) {
-    out.error = `Bucket id(s) Bauta can't use: ${bad.map((b) => b.id).join(', ')}`;
+    out.error = `Bucket id(s) BautaBase can't use: ${bad.map((b) => b.id).join(', ')}`;
     return out;
   }
   const extra = extraStoragePolicies(inv, facts);
@@ -971,7 +975,7 @@ export async function setupStorage(
     }
     if (out.gaps.length && !o.allowGaps) {
       await t.query('ROLLBACK');
-      out.error = `${out.gaps.length} storage policy(ies) can't be reproduced on Bauta; nothing was written`;
+      out.error = `${out.gaps.length} storage policy(ies) can't be reproduced on BautaBase; nothing was written`;
       return out;
     }
     await t.query('COMMIT');

@@ -136,7 +136,7 @@ export async function tablesPage(params) {
               null,
               tables.length
                 ? S.read_only
-                  ? `The ${S.name} schema is managed by Bauta: browse its rows and structure here, read-only.`
+                  ? `The ${S.name} schema is managed by BautaBase: browse its rows and structure here, read-only.`
                   : 'Pick a table or view in the explorer to browse and edit its rows, structure and policies.'
                 : 'Create a table here, or with SQL. Row level security is on by default.',
             ),
@@ -2526,7 +2526,7 @@ async function triggersTab(t) {
                     'td',
                     null,
                     h('strong', null, x.name),
-                    x.platform ? h('span', { class: 'badge', title: 'Managed by Bauta' }, 'Bauta') : null,
+                    x.platform ? h('span', { class: 'badge', title: 'Managed by BautaBase' }, 'BautaBase') : null,
                   ),
                   h('td', null, `${x.timing} ${x.events.join(' or ')} · for each ${x.level.toLowerCase()}`),
                   h('td', null, h('code', null, x.function)),

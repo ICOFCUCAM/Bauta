@@ -314,7 +314,7 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       challenge = q.code_challenge;
       method = (q.code_challenge_method ?? 's256').toLowerCase() === 'plain' ? 'plain' : 's256';
     }
-    const verifier = b64url(randomBytes(32)); // PKCE between Bauta and the provider
+    const verifier = b64url(randomBytes(32)); // PKCE between BautaBase and the provider
     const nonce = isOidc(p.def) ? b64url(randomBytes(24)) : null; // bound into the signed ID token
     const { authorize } = await endpoints(p);
     const { rows } = await db.query(

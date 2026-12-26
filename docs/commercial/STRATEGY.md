@@ -11,8 +11,8 @@ page offers and what exists are tracked in `docs/roadmap/BEFORE-STRIPE.md`.
 | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Proprietary commercial software, owned by Wankong LLC                                                                                         | Direction agreed; licence text needs legal review and the transition plan (`docs/licensing/`, licensing branch) |
 | One platform, three deployment models: Cloud, Self-Hosted, Enterprise                                                                         | Agreed                                                                                                          |
-| Self-hosted customers run Bauta on infrastructure they choose and pay for                                                                     | Agreed                                                                                                          |
-| Self-hosted customers are not charged by Bauta for their own compute, storage or bandwidth                                                    | Agreed (spec §7, §14)                                                                                           |
+| Self-hosted customers run BautaBase on infrastructure they choose and pay for                                                                 | Agreed                                                                                                          |
+| Self-hosted customers are not charged by BautaBase for their own compute, storage or bandwidth                                                | Agreed (spec §7, §14)                                                                                           |
 | Licensing never shuts down a running backend because the licence service is unreachable; no hidden access; no customer data in licence checks | Agreed (spec §5.4, §19)                                                                                         |
 | Positioning: "Your backend. Your infrastructure. Your control."                                                                               | Agreed; it is already the homepage headline                                                                     |
 
@@ -67,10 +67,10 @@ complex work; no bare price ranges.
 
 **Never charged twice.** Software updates and patches, licence activation, documentation, built-in
 backups and restore tools, and health and usage metrics in Studio are part of the software. Services
-are work Bauta's engineers perform on top of it: performing upgrades, administering backups,
+are work BautaBase's engineers perform on top of it: performing upgrades, administering backups,
 dedicated monitoring, installation help and training.
 
-**Quotations** follow three steps: the customer describes the need; Bauta measures it (systems,
+**Quotations** follow three steps: the customer describes the need; BautaBase measures it (systems,
 data, environments, acceptance criteria); the customer approves a written specification and a fixed
 price before work begins.
 
@@ -112,8 +112,8 @@ Every section of the specification (`SPECIFICATION.md`), where it lives today, a
 | 2   | Vision, differentiation, positioning                                                   | Homepage headline "Your backend. Your infrastructure. Your control."; pricing hero           | G1 (supporting statement on the homepage once Cloud exists) | 🟨                      |
 | 3.1 | Shared platform components                                                             | Product: every component but Deployment Manager UI and Licensing                             | D1–D3, L1–L4                                                | 🟨                      |
 | 3.2 | Logical architecture                                                                   | `/platform` four-tier drawing with "logical view" caption                                    | —                                                           | ✅                      |
-| 4.1 | Cloud: responsibilities of Bauta and of the customer                                   | Pricing page (Cloud panel)                                                                   | O1–O6                                                       | ⬜                      |
-| 4.2 | Self-Hosted: targets, customer control, what Bauta provides                            | Pricing page (Self-Hosted panel, "Runs on")                                                  | L1–L9, D1–D3                                                | 🟨                      |
+| 4.1 | Cloud: responsibilities of BautaBase and of the customer                               | Pricing page (Cloud panel)                                                                   | O1–O6                                                       | ⬜                      |
+| 4.2 | Self-Hosted: targets, customer control, what BautaBase provides                        | Pricing page (Self-Hosted panel, "Runs on")                                                  | L1–L9, D1–D3                                                | 🟨                      |
 | 4.3 | Enterprise: deployment options and capabilities                                        | Pricing page (Enterprise band)                                                               | P2, P3, P8–P13, S2, G3                                      | 🟨                      |
 | 5.1 | Licensing principles                                                                   | Licence draft (`docs/licensing/`, licensing branch)                                          | B4, B5                                                      | 🟨                      |
 | 5.2 | Licence categories (Developer, Professional, Business, Enterprise, Cloud Subscription) | Licence draft has Developer, Self-Hosted, Enterprise, Cloud schedules                        | B10 (align the schedules)                                   | 🟨                      |

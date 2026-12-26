@@ -5,8 +5,8 @@ import { guardedFetch } from '../storage/outbound.js';
 import { VERSION } from '../version.js';
 
 /**
- * Projects and the project switcher (items 488/503). Several Bauta projects can run on one server
- * (`bauta deploy add-project`); each is its own Bauta, database, members and secrets. A project
+ * Projects and the project switcher (items 488/503). Several BautaBase projects can run on one server
+ * (`bauta deploy add-project`); each is its own BautaBase, database, members and secrets. A project
  * learns about its siblings only from the deployment's project list, registry/projects.json,
  * which `bauta deploy add-project` / `remove-project` / `projects` write and mount read-only at
  * /data/deployment. That file holds names, domains and versions, nothing else; every address is

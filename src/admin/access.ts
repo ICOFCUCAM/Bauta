@@ -84,7 +84,7 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'alerts:write': 'Manage alert rules, alert channels and log drains; send your own events into the logs',
   'realtime:broadcast': 'Send server-side broadcasts',
   'access:manage': 'Create and revoke access tokens; manage members',
-  'licence:manage': 'Activate, renew and remove the Bauta licence',
+  'licence:manage': 'Activate, renew and remove the BautaBase licence',
 };
 
 /**
@@ -372,7 +372,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Branches: reading them is project:read; creating, merging and deleting change databases.
   if (route.startsWith('/admin/v1/branches')) return read ? 'project:read' : 'sql:owner';
   // Licensing: anyone who can see the project sees its licence status; changing it is separate.
-  // The licence and policy files that ship with Bauta: anyone who can see the project.
+  // The licence and policy files that ship with BautaBase: anyone who can see the project.
   if (route === '/admin/v1/documents' || route === '/admin/v1/documents/:id') return read ? 'project:read' : undefined;
   if (route === '/admin/v1/licence' || route === '/admin/v1/licence/events' || route === '/admin/v1/licence/updates')
     return read ? 'project:read' : 'licence:manage';
@@ -453,7 +453,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/database/roles/:name/password') return 'sql:owner';
   if (route === '/admin/v1/database/explain')
     return (body as { analyze?: unknown } | undefined)?.analyze === true ? 'sql:owner' : 'sql:read';
-  // The advisor runs Bauta's own lint queries; dismissing a finding changes nothing in the database.
+  // The advisor runs BautaBase's own lint queries; dismissing a finding changes nothing in the database.
   if (route.startsWith('/admin/v1/database/advisor')) return read ? 'project:read' : 'sql:write';
   if (route.startsWith('/admin/v1/database/')) return read ? 'project:read' : 'sql:owner';
   // Foreign data wrappers: reading rows through one reads remote data; everything else is DDL.

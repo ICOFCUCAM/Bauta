@@ -71,7 +71,7 @@ export class Database {
 
   /**
    * `settings` are set on every connection at start-up (e.g. the vault key, design 10): they live
-   * only in Bauta's sessions, never in the database or its backups.
+   * only in BautaBase's sessions, never in the database or its backups.
    */
   constructor(
     connectionString: string,
@@ -320,7 +320,7 @@ export class Database {
   /**
    * A connection for SQL that people type (the SQL editor), as the owner with the start-up
    * settings. It comes from a pool of its own, so whatever the SQL leaves on its session (SET ROLE,
-   * search_path, set_config) can never reach Bauta's own queries, and the session is reset when it
+   * search_path, set_config) can never reach BautaBase's own queries, and the session is reset when it
    * is returned.
    */
   async connectForPeople(): Promise<pg.PoolClient> {
@@ -483,14 +483,14 @@ export async function apiLoginProblem(db: Database): Promise<string | null> {
   }
 }
 
-/** Schemas the restricted SQL role never gets rights on (Bauta's own, and auth's internals). */
+/** Schemas the restricted SQL role never gets rights on (BautaBase's own, and auth's internals). */
 const SQL_ROLE_EXCLUDED =
   /^(bauta|bauta_.*|auth|sentinel|storage|realtime|vault|cron|pgmq|pgsodium|graphql|extensions|supabase_.*|pg_.*|information_schema)$/;
 
 /**
  * Check the restricted SQL role (DATABASE_SQL_URL) and give it its rights: everything on the tables
  * and sequences of `schemas` (but not TRIGGER, whose functions would run with the rights of
- * whoever writes to the table, Bauta's own services included), CREATE in them, read access to the
+ * whoever writes to the table, BautaBase's own services included), CREATE in them, read access to the
  * non-secret columns of auth.users and REFERENCES on auth.users(id). Nothing on bauta.*, auth's
  * internals, storage or sentinel. Run as the owner at every start; returns a problem, or null.
  */

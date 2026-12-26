@@ -30,7 +30,7 @@ export interface SealedStore {
 }
 
 /**
- * Every value Bauta seals with a key derived from BAUTA_JWT_SECRET or VAULT_KEY. A unit test checks
+ * Every value BautaBase seals with a key derived from BAUTA_JWT_SECRET or VAULT_KEY. A unit test checks
  * that each `new SecretBox(…, purpose)` in the source has an entry here, so a new store can't be
  * missed by a rotation.
  */

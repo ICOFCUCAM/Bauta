@@ -1,5 +1,5 @@
 /**
- * OpenAPI 3.1 description of Bauta's platform endpoints, served at
+ * OpenAPI 3.1 description of BautaBase's platform endpoints, served at
  * GET /openapi.json. A test fails if a route exists without documentation here.
  * (Your own tables are described dynamically by GET /rest/v1/ with the service key.)
  */
@@ -102,7 +102,7 @@ export function openApiSpec(): Record<string, unknown> {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'Bauta',
+      title: 'BautaBase',
       version: VERSION,
       description:
         'Backend platform on PostgreSQL with a built-in security layer (Sentinel). ' +
@@ -782,7 +782,7 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/auth/v1/sso/saml/metadata': {
-        get: op('SSO', 'Bauta’s SAML service provider metadata', NONE, {
+        get: op('SSO', 'BautaBase’s SAML service provider metadata', NONE, {
           parameters: [query('download', 'true: as a file')],
           responses: { 200: ok('XML'), ...errors(404) },
         }),
@@ -793,9 +793,9 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/auth/v1/sso/saml/logout': {
-        post: op('SSO', 'Sign out of Bauta and of the identity provider (SAML Single Logout)', USER, {
+        post: op('SSO', 'Sign out of BautaBase and of the identity provider (SAML Single Logout)', USER, {
           description:
-            'Ends the user’s Bauta sessions now. Returns the identity provider’s logout URL to send the browser to, or null when it has no Single Logout endpoint.',
+            'Ends the user’s BautaBase sessions now. Returns the identity provider’s logout URL to send the browser to, or null when it has no Single Logout endpoint.',
           requestBody: body({ type: 'object', properties: { redirect_to: { type: 'string' } } }),
           responses: { 200: ok('{url}'), ...errors(401) },
         }),
@@ -803,7 +803,7 @@ export function openApiSpec(): Record<string, unknown> {
       '/auth/v1/sso/saml/slo': {
         get: op('SSO', 'Single Logout endpoint for the identity provider (HTTP-Redirect, signed messages only)', NONE, {
           description:
-            'A LogoutRequest ends every Bauta session of that user and is answered with a LogoutResponse; a LogoutResponse to Bauta’s own request sends the browser to redirect_to.',
+            'A LogoutRequest ends every BautaBase session of that user and is answered with a LogoutResponse; a LogoutResponse to BautaBase’s own request sends the browser to redirect_to.',
           responses: { 303: ok('To the identity provider or redirect_to'), ...errors(400, 404) },
         }),
       },
@@ -827,7 +827,7 @@ export function openApiSpec(): Record<string, unknown> {
                 attribute_mapping: { type: 'object' },
                 want_encrypted_assertions: {
                   type: 'boolean',
-                  description: 'Refuse assertions not encrypted to Bauta (needs AUTH_SAML_SP_PRIVATE_KEY)',
+                  description: 'Refuse assertions not encrypted to BautaBase (needs AUTH_SAML_SP_PRIVATE_KEY)',
                 },
               },
             }),
@@ -2513,7 +2513,7 @@ export function openApiSpec(): Record<string, unknown> {
               url: { type: 'string', description: 'OPALAVA’s address' },
               enrollment_token: {
                 type: 'string',
-                description: 'One-use token from OPALAVA (a Bauta installation source)',
+                description: 'One-use token from OPALAVA (a BautaBase installation source)',
               },
               name: { type: 'string', description: 'How OPALAVA shows this installation' },
             },
@@ -2559,7 +2559,7 @@ export function openApiSpec(): Record<string, unknown> {
         ),
       },
       '/admin/v1/opalava/rotate-key': {
-        post: op('Admin', 'Replace Bauta’s signing key for OPALAVA (owners)', SERVICE, {
+        post: op('Admin', 'Replace BautaBase’s signing key for OPALAVA (owners)', SERVICE, {
           responses: { 200: ok('The new key id and fingerprint'), ...errors(403, 404, 409, 502) },
         }),
       },
@@ -2608,7 +2608,7 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/opalava/auto-apply': {
         put: op(
           'Admin',
-          'Choose the decision classes Bauta applies without asking (owners; all off by default)',
+          'Choose the decision classes BautaBase applies without asking (owners; all off by default)',
           SERVICE,
           {
             requestBody: body({
@@ -3099,7 +3099,7 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/schedules': {
         get: op(
           'Platform',
-          "Every schedule in one list: SQL cron, scheduled functions, workflows and Bauta's own",
+          "Every schedule in one list: SQL cron, scheduled functions, workflows and BautaBase's own",
           SERVICE,
           {
             description:
@@ -3543,7 +3543,7 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/admin/v1/session/saml/metadata': {
-        get: op('Members', 'Bauta’s SAML service provider metadata for member single sign-on', NONE, {
+        get: op('Members', 'BautaBase’s SAML service provider metadata for member single sign-on', NONE, {
           responses: { 200: ok('SAML metadata XML'), ...errors(404) },
         }),
       },
@@ -3771,7 +3771,7 @@ export function openApiSpec(): Record<string, unknown> {
           SERVICE,
           {
             description:
-              'Schemas the REST API doesn’t expose need sql:read. Bauta’s own schemas are not listed; platform schemas (auth, storage, realtime...) are marked read_only. Studio reads and edits their rows through /rest/v1 with Accept-Profile or Content-Profile, which for those schemas also needs sql:read or sql:write and runs as the database owner.',
+              'Schemas the REST API doesn’t expose need sql:read. BautaBase’s own schemas are not listed; platform schemas (auth, storage, realtime...) are marked read_only. Studio reads and edits their rows through /rest/v1 with Accept-Profile or Content-Profile, which for those schemas also needs sql:read or sql:write and runs as the database owner.',
             parameters: [query('schema', 'The schema (default: the API’s first schema)')],
             responses: { 200: ok('Schema'), ...errors(403, 404) },
           },
@@ -4630,7 +4630,7 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/auth/users/{id}/export': {
         get: op(
           'Auth admin',
-          'Everything Bauta holds about one user: JSON, or a tar archive with their files',
+          'Everything BautaBase holds about one user: JSON, or a tar archive with their files',
           SERVICE,
           {
             parameters: [
@@ -5951,7 +5951,7 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/database/password': {
         post: op(
           'Database',
-          'Rotate the password Bauta connects with (kept in DATABASE_PASSWORD_FILE); shown once',
+          'Rotate the password BautaBase connects with (kept in DATABASE_PASSWORD_FILE); shown once',
           SERVICE,
           {
             requestBody: body({

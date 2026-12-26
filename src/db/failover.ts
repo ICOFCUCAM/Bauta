@@ -12,9 +12,9 @@ import { ident } from './index.js';
  * Database failover (docs/database.md#failover). The database is DATABASE_URL's server plus the
  * standbys in DATABASE_FAILOVER_HOSTS, all copies of one cluster kept by streaming replication.
  *
- * Which server is the primary is decided by PostgreSQL itself, never by a flag Bauta keeps: a
+ * Which server is the primary is decided by PostgreSQL itself, never by a flag BautaBase keeps: a
  * promoted standby starts a new timeline, so the primary is the read-write server on the newest
- * timeline. Every Bauta server applies that same rule, at start-up and every few seconds, so they
+ * timeline. Every BautaBase server applies that same rule, at start-up and every few seconds, so they
  * all follow a failover made by any of them, and none goes back to an old primary that returns.
  *
  * - Planned switchover (primary up): the primary is made read-only, the standby catches up to its
@@ -22,7 +22,7 @@ import { ident } from './index.js';
  * - Promotion (primary down): the standby is promoted as it is; writes it hadn't received are lost
  *   (at most its lag, which the status shows).
  * - Automatic failover (DATABASE_FAILOVER_AUTO): only when the primary has been unreachable for
- *   DATABASE_FAILOVER_AFTER seconds *and the standby has lost it too*. A Bauta server that only
+ *   DATABASE_FAILOVER_AFTER seconds *and the standby has lost it too*. A BautaBase server that only
  *   lost its own network path to the primary never promotes, since the standby still streams.
  */
 
@@ -41,7 +41,7 @@ export interface NodeState {
   receiverAgeSeconds?: number | null;
   /** Whether the WAL receiver's status is visible (pg_read_all_stats), needed for automatic failover. */
   canSeeReceiver?: boolean;
-  /** Whether Bauta's role may run pg_promote(). */
+  /** Whether BautaBase's role may run pg_promote(). */
   canPromote?: boolean;
   /** A standby's distance behind the primary (bytes), as last seen while the primary was up. */
   lagBytes?: number | null;
@@ -254,7 +254,7 @@ export class Failover {
   private timer?: NodeJS.Timeout;
   private busy = false;
   private memory: FailoverEvent[] = [];
-  /** Called after Bauta has moved to a new primary (the pooler, realtime and others follow). */
+  /** Called after BautaBase has moved to a new primary (the pooler, realtime and others follow). */
   readonly onSwitch: ((url: string) => void)[] = [];
 
   constructor(private ctx: Ctx) {
@@ -309,7 +309,7 @@ export class Failover {
       const states = await this.probeAll();
       const cur = states.find((s) => s.host === this.current)!;
       const sys = states.find((s) => s.systemId)?.systemId;
-      // Another Bauta server (or an operator) promoted a standby: follow it.
+      // Another BautaBase server (or an operator) promoted a standby: follow it.
       const newer = states
         .filter(
           (s) =>
@@ -366,7 +366,7 @@ export class Failover {
         if (!s.reachable) reason = `unreachable (${s.error})`;
         else if (s.role !== 'standby') reason = 'not a standby';
         else if (sys && s.systemId !== sys) reason = 'a different database';
-        else if (!s.canPromote) reason = 'Bauta may not promote it (GRANT EXECUTE ON FUNCTION pg_promote TO bauta)';
+        else if (!s.canPromote) reason = 'BautaBase may not promote it (GRANT EXECUTE ON FUNCTION pg_promote TO bauta)';
         else if (!s.canSeeReceiver) reason = "its replication status isn't visible (GRANT pg_read_all_stats TO bauta)";
         else if (s.receiver === 'streaming' && (s.receiverAgeSeconds ?? 0) < cfg.afterSeconds)
           reason = 'it still receives from the primary, so the primary is up: only this server lost it';
@@ -399,7 +399,7 @@ export class Failover {
     });
   }
 
-  /** Promote a standby and move to it. Already promoted (by another Bauta server) counts as done. */
+  /** Promote a standby and move to it. Already promoted (by another BautaBase server) counts as done. */
   private async promoteAndApply(
     host: string,
     kind: FailoverEvent['kind'],
@@ -444,7 +444,7 @@ export class Failover {
     await this.apply(s, kind, actor, detail);
   }
 
-  /** Move Bauta to `to`, the new primary. */
+  /** Move BautaBase to `to`, the new primary. */
   private async apply(
     to: NodeState,
     kind: FailoverEvent['kind'],
@@ -546,7 +546,7 @@ export class Failover {
   }
 
   /**
-   * Planned switchover: no committed write is lost. The databases Bauta owns are made read-only
+   * Planned switchover: no committed write is lost. The databases BautaBase owns are made read-only
    * and its sessions ended; once the standby has replayed the primary's last write it is
    * promoted. If it doesn't catch up within `waitSeconds`, the primary is made writable again.
    */

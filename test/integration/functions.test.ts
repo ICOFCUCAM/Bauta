@@ -199,7 +199,7 @@ test('outbound request bodies count against the egress budget and are refused pa
   );
 });
 
-test('functions can call this Bauta API with the injected URL and anon key', async () => {
+test('functions can call this BautaBase API with the injected URL and anon key', async () => {
   await deploy(
     'notes',
     `Deno.serve(async () => {

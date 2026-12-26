@@ -12,7 +12,7 @@ import { S3_PREFIX } from './s3-api.js';
  *
  * Engines (DuckDB, Spark, Trino, PyIceberg, Snowflake...) connect to the catalog at
  * `/storage/v1/iceberg` with a secret key, use the bucket's name as the warehouse, and read and
- * write the data files through Bauta's S3 API with an S3 access key. Bauta keeps the namespaces
+ * write the data files through BautaBase's S3 API with an S3 access key. BautaBase keeps the namespaces
  * and each table's current metadata, applies commits atomically (checking the commit's
  * requirements), and writes every metadata version as a file in the bucket.
  *
@@ -850,7 +850,7 @@ function catalogRoutes(app: FastifyInstance, ctx: Ctx, catalog: IcebergCatalog) 
     };
   const ns = (req: FastifyRequest) => parseNamespace((req.params as Params).ns);
   const body = (req: FastifyRequest) => (req.body && typeof req.body === 'object' ? (req.body as Json) : {});
-  /** How clients reach the bucket's files: Bauta's S3 API, path-style. */
+  /** How clients reach the bucket's files: BautaBase's S3 API, path-style. */
   const fileConfig = (req: FastifyRequest) => ({
     's3.endpoint': `${req.protocol}://${req.host}${S3_PREFIX}`,
     's3.path-style-access': 'true',

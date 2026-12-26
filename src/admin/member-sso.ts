@@ -17,7 +17,7 @@ import type { MemberService } from './members.js';
  * signature, issuer, audience and expiry are checked, and its email must be verified.
  *
  * Or through a SAML 2.0 identity provider (M6.15): ADMIN_SSO_SAML_METADATA holds its metadata. The
- * flow is SP-initiated only (every response must answer a request Bauta made, once), the assertion
+ * flow is SP-initiated only (every response must answer a request BautaBase made, once), the assertion
  * must be signed by a certificate in that metadata, and replayed assertions are refused. SAML has no
  * "email verified": the address is trusted only within ADMIN_SSO_DOMAINS, which may not be *.
  *
@@ -329,7 +329,7 @@ export function memberSsoRoutes(app: FastifyInstance, ctx: Ctx, members: MemberS
     });
   }
 
-  /** Bauta's service provider metadata, to give the identity provider. Public: no secrets. */
+  /** BautaBase's service provider metadata, to give the identity provider. Public: no secrets. */
   app.get('/admin/v1/session/saml/metadata', async (_req, reply) => {
     idp();
     const xml = generateServiceProviderMetadata({

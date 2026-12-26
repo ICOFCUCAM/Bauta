@@ -9,8 +9,8 @@ import { APPARMOR_PROFILE, apparmorProfile, seccompProfile } from '../functions/
 import { bold, CliError, dim, green, red, yellow, type Io } from './out.js';
 
 const USAGE =
-  'Usage: bauta sandbox profile <apparmor|seccomp>  Print a Bauta container profile, for the host to install\n' +
-  '       bauta sandbox verify [--json]             Inside the Bauta container: check the profiles and the function sandbox';
+  'Usage: bauta sandbox profile <apparmor|seccomp>  Print a BautaBase container profile, for the host to install\n' +
+  '       bauta sandbox verify [--json]             Inside the BautaBase container: check the profiles and the function sandbox';
 
 /** The exact contents of each profile file, as `bauta sandbox profile` prints it. */
 export function profileFile(kind: 'apparmor' | 'seccomp'): string {
@@ -160,7 +160,7 @@ async function verify(io: Io, json: boolean | undefined): Promise<number> {
       io.out(`${c.ok ? green('✓') : c.warn ? yellow('!') : red('✗')} ${bold(c.name)}  ${dim(c.detail)}`);
     io.out(
       failed.length === 0
-        ? green('The function sandbox is working under the Bauta container profiles.')
+        ? green('The function sandbox is working under the BautaBase container profiles.')
         : red(
             `${failed.length} check${failed.length === 1 ? '' : 's'} failed: functions are not sandboxed as documented.`,
           ),

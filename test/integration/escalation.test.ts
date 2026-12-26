@@ -69,7 +69,7 @@ test('the developer role can no longer run SQL as the owner or deploy service-ke
   assert.ok(CUSTOM_ROLE_EXCLUDED.includes('sql:owner') && CUSTOM_ROLE_EXCLUDED.includes('functions:privileged'));
 });
 
-test("a developer's SQL runs as the restricted role: app tables yes, Bauta's own tables no", async () => {
+test("a developer's SQL runs as the restricted role: app tables yes, BautaBase's own tables no", async () => {
   const who = await sql(dev, 'SELECT current_user AS u');
   assert.equal(who.body.results[0].rows[0][0], SQL_ROLE);
   assert.notEqual((await sql(service, 'SELECT current_user AS u')).body.results[0].rows[0][0], SQL_ROLE);
@@ -201,7 +201,7 @@ test('production seeds privileged-access defaults once, when two members can app
 });
 
 test('a table owned by another role (made with psql as postgres) does not stop the SQL role setup', async () => {
-  // In a Docker deployment Bauta connects as an owner role, not a superuser. "GRANT … ON ALL TABLES" failed
+  // In a Docker deployment BautaBase connects as an owner role, not a superuser. "GRANT … ON ALL TABLES" failed
   // as a whole when one table belonged to a role it can't grant for, and the server refused to start.
   const OWNER = 'bauta_owner_grant_test';
   const OTHER = 'bauta_other_grant_test';

@@ -138,7 +138,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /**
    * JWT secret rotation (item 479): where it stands. The secret itself is the root key of what
-   * Bauta seals (stored settings included), so it changes in the environment of every server;
+   * BautaBase seals (stored settings included), so it changes in the environment of every server;
    * re-sealing what is stored is what `rotate-jwt-secret` does, and Studio can run it too.
    */
   app.get('/admin/v1/jwt-secret', async (req) => {
@@ -341,7 +341,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     // Read-only SQL runs on a connection without the vault key, so `sql:read` can't decrypt the
     // vault (whose API needs functions:secrets).
     // All come from pools of their own, and are reset when returned: the SQL can't leave a role or
-    // a setting behind for Bauta's own queries.
+    // a setting behind for BautaBase's own queries.
     const client = restricted ?? (readOnly ? await db.connectWithoutSecrets() : await db.connectForPeople());
     const started = performance.now();
     // CREATE/DROP INDEX CONCURRENTLY, REINDEX CONCURRENTLY, VACUUM...: PostgreSQL refuses them in
