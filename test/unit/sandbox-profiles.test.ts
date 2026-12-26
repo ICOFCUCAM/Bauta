@@ -78,10 +78,27 @@ test("the AppArmor profile keeps Docker's rules and changes only what bubblewrap
   // The changes: user namespaces, and bubblewrap's mounts in place of "deny mount".
   assert.ok(p.includes('  userns,\n'));
   assert.doesNotMatch(p, /^\s*deny mount/m);
-  const mounts = p.split('\n').filter((l) => /^\s+(mount|pivot_root)\b/.test(l));
-  assert.equal(mounts.length, 12);
-  // No mount rule names a target outside bubblewrap's own scratch roots.
-  for (const l of mounts) assert.match(l, /-> \/(newroot\/|oldroot\/|tmp\/|proc\/,|,)|\/(tmp|newroot)\/,$/, l);
+  // Exactly these mount and root-change rules, each for one step of bubblewrap's setup and limited to
+  // /, /tmp, /proc, /newroot and /oldroot in the mount namespace it has just created: adding or
+  // widening one has to change this list.
+  const mounts = p
+    .split('\n')
+    .filter((l) => /^\s+(mount|pivot_root)\b/.test(l))
+    .map((l) => l.trim());
+  assert.deepEqual(mounts, [
+    'mount options in (rw, rslave, silent) -> /,',
+    'mount options in (rw, rprivate, silent) -> /oldroot/,',
+    'mount options in (rw, bind, rbind, silent) /oldroot/proc/ -> /proc/,',
+    'mount options in (rw, bind, rbind, silent) /tmp/newroot/ -> /tmp/newroot/,',
+    'mount fstype=tmpfs options in (rw, nosuid, nodev, silent) tmpfs -> /tmp/,',
+    'mount fstype=tmpfs options in (rw, nosuid, nodev, silent) tmpfs -> /newroot/{,**},',
+    'mount fstype=devpts options in (rw, nosuid, noexec, silent) devpts -> /newroot/dev/pts/,',
+    'mount options in (rw, bind, rbind, silent) /oldroot/** -> /newroot/{,**},',
+    'mount options in (rw, bind, rbind, silent) /newroot/{,**} -> /newroot/{,**},',
+    'mount options in (ro, rw, remount, bind, nosuid, nodev, noexec, relatime, silent) -> /newroot/{,**},',
+    'pivot_root oldroot=/tmp/oldroot/ /tmp/,',
+    'pivot_root oldroot=/newroot/ /newroot/,',
+  ]);
   assert.throws(() => apparmorProfile('Bad Name'));
 });
 
