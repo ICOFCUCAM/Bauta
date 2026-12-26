@@ -35,7 +35,7 @@ export async function overviewPage() {
   return h(
     'div',
     { class: 'overview' },
-    pageHeader('Overview', quickActions(), `Bauta ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
+    pageHeader('Overview', quickActions(), `BautaBase ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
     // The order answers the questions in the order people ask them: is everything working, what
     // needs me, what is this project, what changed, and how it is run. Real telemetry only (M4.C5).
     zone(

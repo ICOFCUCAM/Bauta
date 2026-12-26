@@ -1,6 +1,7 @@
 import type { Database } from '../db/index.js';
 import type { Config } from '../config.js';
 import { percentile, LATENCY_BUCKETS } from './telemetry.js';
+import { REPLACED_SQL } from './replaced.js';
 
 /**
  * The command centre (transformation plan, phase A): a live map of this installation and capacity
@@ -439,8 +440,10 @@ export async function topology(
     (await safely(
       async () =>
         (
-          await db.query<{ id: string; hostname: string; version: string; age: number }>(
-            `SELECT id, hostname, version, extract(epoch FROM now() - last_seen)::float AS age FROM sentinel.nodes
+          await db.query<{ id: string; hostname: string; version: string; age: number; replaced: boolean }>(
+            `SELECT id, hostname, version, extract(epoch FROM now() - last_seen)::float AS age,
+                    (last_seen < now() - interval '2 minutes' AND ${REPLACED_SQL}) AS replaced
+               FROM sentinel.nodes n
               WHERE last_seen > now() - interval '1 hour' ORDER BY hostname, id LIMIT 50`,
           )
         ).rows,
@@ -452,8 +455,12 @@ export async function topology(
       id: `server:${s.id}`,
       label: s.hostname,
       layer: 'servers',
-      status: s.age > 120 ? 'fail' : 'ok',
-      detail: s.age > 120 ? `Stopped reporting ${Math.round(s.age / 60)} min ago` : `Bauta ${s.version}`,
+      status: s.replaced ? 'off' : s.age > 120 ? 'fail' : 'ok',
+      detail: s.replaced
+        ? `Replaced by a newer server ${Math.round(s.age / 60)} min ago (a deploy or restart)`
+        : s.age > 120
+          ? `Stopped reporting ${Math.round(s.age / 60)} min ago`
+          : `BautaBase ${s.version}`,
       metrics: [
         { label: 'CPU (BautaBase)', value: cpu ? Number(cpu.value) : null, unit: 'percent' },
         { label: 'Memory (BautaBase)', value: rss ? Number(rss.value) : null, unit: 'bytes' },

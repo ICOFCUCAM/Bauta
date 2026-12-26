@@ -5,6 +5,7 @@ import type { Database } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
 import { validateWebhookUrl } from '../webhooks/index.js';
 import { percentile } from './telemetry.js';
+import { serversDownSql } from './replaced.js';
 
 /**
  * Alerting (design 07): rules evaluated every minute by one server; an incident opens when a rule
@@ -329,9 +330,7 @@ export class AlertEngine {
         return s.lastPassedDrillAt ? Math.round(((Date.now() - s.lastPassedDrillAt) / 86_400_000) * 10) / 10 : 1e6;
       }
       case 'servers_down':
-        return one(
-          `SELECT count(*) AS v FROM sentinel.nodes WHERE last_seen < now() - interval '2 minutes' AND last_seen > now() - interval '1 hour'`,
-        );
+        return one(serversDownSql('v'));
       case 'monthly_active_users':
         return one(`SELECT count(*) AS v FROM auth.users WHERE last_sign_in_at > now() - interval '30 days'`);
       case 'egress_bytes_month':
