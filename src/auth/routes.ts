@@ -173,7 +173,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   async function userDetails(c: DbLike, user: UserRow) {
     // One at a time: `c` may be a single transaction connection, which can't run queries concurrently.
     const identities = await c.query(
-      // identity_id too: supabase-js unlinkIdentity() sends it (Bauta's id is the same value).
+      // identity_id too: supabase-js unlinkIdentity() sends it (BautaBase's id is the same value).
       `SELECT id, id AS identity_id, user_id, provider, email, identity_data, created_at, last_sign_in_at
          FROM auth.identities WHERE user_id = $1`,
       [user.id],

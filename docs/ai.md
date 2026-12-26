@@ -1,6 +1,6 @@
 # AI assistants and AI agents
 
-Bauta works with AI in two ways:
+BautaBase works with AI in two ways:
 
 - **The assistant** in Studio answers questions about your database and helps change it. It uses Claude and reads your actual schema, statistics and query plans.
 - **The MCP server** lets the AI coding agents you already use (Claude Code, Cursor, VS Code and others) inspect and work on the project.
@@ -43,7 +43,7 @@ The operations tools only read. They let it answer "why is the API failing?" fro
 
 **Changes are proposals.** Each one shows the SQL with a _Review & run…_ button. That opens the same review as every change in Studio: risk check, preview on a copy or live (rolled back), then run.
 
-**What it can read.** Queries run as `service_role`, so they see app tables (RLS bypassed). They can't reach Bauta's own schema (keys, sessions, tokens) or superuser functions such as `pg_read_file`.
+**What it can read.** Queries run as `service_role`, so they see app tables (RLS bypassed). They can't reach BautaBase's own schema (keys, sessions, tokens) or superuser functions such as `pg_read_file`.
 
 **What it sends to the provider.** It sends your questions and the schema, and what the operations tools return (above). By default it never sends row values: `run_query` returns the column names and row count only. `AI_ALLOW_DATA=true` lets it see up to 50 rows per query.
 
@@ -111,7 +111,7 @@ claude mcp add --transport http --scope project bauta https://api.example.com/mc
 | `get_project_config`                          | URL, public key, connection strings (no password) | `project:read`                                                                                                   |
 | `list_edge_functions`, `list_storage_buckets` |                                                   | `functions:read`, `storage:read`                                                                                 |
 
-**Prompts.** The server also offers four prompts, which are recipes for safe work on Bauta: `add_table`, `secure_tables`, `debug_slow_query` and `write_migration`.
+**Prompts.** The server also offers four prompts, which are recipes for safe work on BautaBase: `add_table`, `secure_tables`, `debug_slow_query` and `write_migration`.
 
 **Permission controls.** Each tool call is an internal request made with the agent's own token, so the same rules apply as for any client:
 
@@ -128,7 +128,7 @@ Two more protections:
 
 ## Instructions for coding agents
 
-Studio → Connect also shows an `AGENTS.md` (or `CLAUDE.md`, `.cursorrules`) for your repository. It tells coding agents how to use Bauta safely:
+Studio → Connect also shows an `AGENTS.md` (or `CLAUDE.md`, `.cursorrules`) for your repository. It tells coding agents how to use BautaBase safely:
 
 - only the public key in client code;
 - row level security on every table;

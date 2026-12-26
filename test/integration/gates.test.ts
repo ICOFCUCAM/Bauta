@@ -54,7 +54,7 @@ test('the document has a schema version, every gate, and honest results for a te
   assert.equal(byId(d, 'api-login-role').status, 'fail');
   assert.equal(d.result, 'fail');
   // A cluster listening on localhost only passes. CI's container listens on every address, and only its
-  // network keeps it private, which Bauta can't see: that is a warning, never a pass.
+  // network keeps it private, which BautaBase can't see: that is a warning, never a pass.
   const listen = (await s.ctx.db.query(`SHOW listen_addresses`)).rows[0].listen_addresses as string;
   const localOnly = listen.split(',').every((a) => ['localhost', '127.0.0.1', '::1', ''].includes(a.trim()));
   assert.equal(

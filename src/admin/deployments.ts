@@ -8,7 +8,7 @@ import { VERSION } from '../version.js';
  *
  * A deployment is recorded when a server starts on a version this project has not run before,
  * when `bauta upgrade` finishes, or when an external deployer reports one (the owner chose
- * "DeployPro calls Bauta": DeployPro posts here after its own build). GitHub deploy runs are listed
+ * "DeployPro calls BautaBase": DeployPro posts here after its own build). GitHub deploy runs are listed
  * with them. Nothing is inferred: each row is something that happened.
  */
 

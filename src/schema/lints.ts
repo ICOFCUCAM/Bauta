@@ -6,7 +6,7 @@ import { BATCH9_RULES } from './health-lints.js';
  * The advisor's rule catalogue (gap batch 3): every check the advisor runs, with its category,
  * default level and an explanation, so Studio can list the rules, and administrators can turn a
  * rule off or change its level (bauta.advisor_rules). Also the checks added in batch 3: the
- * security and performance lints a Supabase project gets, adapted to Bauta.
+ * security and performance lints a Supabase project gets, adapted to BautaBase.
  */
 
 export type Level = 'error' | 'warn' | 'info';
@@ -245,7 +245,7 @@ export const RULES: Rule[] = [
     'configuration',
     'info',
     'Database connections are not encrypted',
-    'The database server has ssl off, or Bauta doesn’t require it (DATABASE_REQUIRE_TLS). Enforce TLS when the database is reached over a network.',
+    'The database server has ssl off, or BautaBase doesn’t require it (DATABASE_REQUIRE_TLS). Enforce TLS when the database is reached over a network.',
   ),
   r(
     'network_restrictions_unset',
@@ -844,7 +844,7 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
         level: 'info',
         title:
           s?.ssl === 'on'
-            ? 'The database is reached over the network but Bauta does not require TLS'
+            ? 'The database is reached over the network but BautaBase does not require TLS'
             : 'The database server has TLS off and is reached over the network',
         detail: 'Turn ssl on in PostgreSQL, add sslmode=verify-full to DATABASE_URL and set DATABASE_REQUIRE_TLS=true.',
       });

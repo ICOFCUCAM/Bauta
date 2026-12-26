@@ -18,7 +18,7 @@ import { UpdateChecker } from './updates.js';
  *   DELETE /admin/v1/licence         remove the active licence                          (licence:manage)
  *   GET    /admin/v1/licence/events  activation history                                 (project:read)
  *   GET    /admin/v1/licence/updates latest signed release, and whether it is authorised  (project:read)
- *   GET    /admin/v1/documents       the licence and policy files that ship with Bauta    (project:read)
+ *   GET    /admin/v1/documents       the licence and policy files that ship with BautaBase    (project:read)
  *   GET    /admin/v1/documents/:id   one of them, as plain text, from this installation    (project:read)
  */
 

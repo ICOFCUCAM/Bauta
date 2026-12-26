@@ -87,7 +87,7 @@ test('implicit flow: new user is created with a verified email and linked identi
   assert.equal(landing.origin + landing.pathname, 'https://app.example.com/after');
   const f = new URLSearchParams(landing.hash.slice(1));
   assert.ok(f.get('access_token'), landing.hash);
-  // Bauta used PKCE with the provider too.
+  // BautaBase used PKCE with the provider too.
   assert.ok(seen.tokenRequests.at(-1)!.get('code_verifier'));
 
   const me = await s.app.inject({

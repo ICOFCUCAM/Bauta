@@ -31,7 +31,7 @@ export async function exportUser(id) {
       h(
         'p',
         null,
-        'Everything Bauta holds about this user: their account (without the password hash), login providers, MFA factors, sessions, audit trail entries, the files they own, and their rows in tables found by foreign key or mapped under Data requests.',
+        'Everything BautaBase holds about this user: their account (without the password hash), login providers, MFA factors, sessions, audit trail entries, the files they own, and their rows in tables found by foreign key or mapped under Data requests.',
       ),
       h('p', { class: 'muted' }, 'The export is recorded in the audit log.'),
       h(

@@ -127,7 +127,7 @@ export async function licencePage() {
             l ? h('button', { class: 'ghost', onclick: remove }, 'Remove') : null,
           ]
         : [],
-      'Your Bauta licence for this installation. Checked on this server: it works offline and never shares your data.',
+      'Your BautaBase licence for this installation. Checked on this server: it works offline and never shares your data.',
     ),
     h(
       'div',
@@ -251,7 +251,7 @@ export async function licencePage() {
 }
 
 /**
- * Sentinel and the licence: whether it runs, why, and until when. Bauta's built-in protections
+ * Sentinel and the licence: whether it runs, why, and until when. BautaBase's built-in protections
  * never depend on this.
  * @param {any} s
  */
@@ -295,7 +295,7 @@ function sentinelCard(s) {
 
 /**
  * Updates (BEFORE-STRIPE L6, L10): the latest signed release, read only when asked. Its signature
- * is verified on this server against the release keys built into Bauta; the request sends nothing
+ * is verified on this server against the release keys built into BautaBase; the request sends nothing
  * about this installation.
  */
 function updatesCard() {
@@ -387,7 +387,7 @@ async function showDocument(d) {
 }
 
 /**
- * The documents that come with Bauta, and where this project's team gets help. The licence and
+ * The documents that come with BautaBase, and where this project's team gets help. The licence and
  * policy files are served by this installation (no GitHub needed, so offline installations can
  * open them); the support contact is the operator's own (Settings → General).
  * @param {string | null} support @param {{ id: string; file: string; title: string; what: string; available: boolean }[]} docs
@@ -447,7 +447,7 @@ function documentsCard(support, docs) {
     h(
       'p',
       { class: 'muted' },
-      'Security problems in Bauta itself: report them privately as SECURITY.md describes, never in a public issue.',
+      'Security problems in BautaBase itself: report them privately as SECURITY.md describes, never in a public issue.',
     ),
   );
 }

@@ -7,7 +7,7 @@ import { VERSION } from '../../src/version.js';
 test('the CLI reference has every command of the help text, in its sections', () => {
   const r = cliReference();
   assert.equal(r.version, VERSION);
-  assert.match(r.summary, /^bauta \S+: develop and manage Bauta projects$/);
+  assert.match(r.summary, /^bauta \S+: develop and manage BautaBase projects$/);
   const titles = r.sections.map((s) => s.title);
   for (const t of ['Local development', 'Migrations', 'Edge Functions', 'Remote project', 'Operations'])
     assert.ok(titles.includes(t), t);

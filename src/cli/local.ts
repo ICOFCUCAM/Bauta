@@ -40,7 +40,7 @@ const SAMPLE_SEED = `-- Development data, loaded by \`bauta db reset\` and on th
 -- Runs as the database owner, so row level security doesn't apply here.
 `;
 
-const SAMPLE_FUNCTION = `// A Bauta Edge Function (Deno). Deployed by \`bauta start\` and \`bauta functions deploy\`.
+const SAMPLE_FUNCTION = `// A BautaBase Edge Function (Deno). Deployed by \`bauta start\` and \`bauta functions deploy\`.
 Deno.serve(async (req) => {
   const { name = 'world' } = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
   return Response.json({ message: \`Hello, \${name}!\` });
@@ -118,7 +118,9 @@ export async function init(
     await writeFile(f, content(`http://localhost:${config.api.port}`));
     created.push(rel);
   }
-  io.out(green(`Created a Bauta project "${name}" in ${pdir}${template ? ` from the ${opts.template} template` : ''}`));
+  io.out(
+    green(`Created a BautaBase project "${name}" in ${pdir}${template ? ` from the ${opts.template} template` : ''}`),
+  );
   for (const c of created) io.out(dim(`  + ${c}`));
   io.out('');
   io.out(bold('Next steps'));

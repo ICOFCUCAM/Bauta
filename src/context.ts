@@ -171,7 +171,7 @@ export async function requireUser(ctx: Ctx, req: FastifyRequest): Promise<Claims
   const c = await claimsFor(ctx, req);
   if (c.role !== 'authenticated' || !c.sub)
     throw new ApiError(401, 'A signed-in user token is required', 'not_signed_in');
-  // A token Bauta issued to an OAuth app (gap batch 6) reads data under RLS, but never manages the
+  // A token BautaBase issued to an OAuth app (gap batch 6) reads data under RLS, but never manages the
   // account: no password, email, factor, identity or consent changes. It may only end its own session.
   if (typeof c.client_id === 'string' && c.iss === 'bauta') {
     const ownLogout =

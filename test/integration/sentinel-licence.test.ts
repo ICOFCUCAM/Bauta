@@ -8,7 +8,7 @@ import { freshServer, newIp } from './helpers.js';
 
 /**
  * Sentinel needs a licence on self-hosted installations (owner decision, December 2026): without
- * one, Sentinel's protections and workspace are off on the server side, while Bauta's built-in
+ * one, Sentinel's protections and workspace are off on the server side, while BautaBase's built-in
  * protections keep running. Cloud licences and licences in their grace period keep it on; an
  * installation upgraded from a version before this keeps it for 30 days.
  */

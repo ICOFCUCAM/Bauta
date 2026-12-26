@@ -8,7 +8,7 @@ import { splitStatements, stripComments } from '../schema/risk.js';
  * auth_logs, storage_logs, realtime_logs, postgres_logs, security_logs, webhook_logs, admin_logs,
  * function_logs, requests, metrics, spans, cron_runs, pipeline_logs, replica_logs, pooler_logs, custom_logs,
  * auth_audit, storage_access). It runs as bauta_log_reader, a role that can
- * read those views and nothing else of Bauta's, in a READ ONLY transaction with a timeout.
+ * read those views and nothing else of BautaBase's, in a READ ONLY transaction with a timeout.
  * `:since` and `:until` stand for the chosen time range.
  */
 

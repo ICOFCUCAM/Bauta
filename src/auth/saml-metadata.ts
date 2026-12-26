@@ -46,7 +46,7 @@ export function parseIdpMetadata(xml: string) {
   }
   if (!certificates.length) throw new ApiError(400, 'Metadata has no signing certificate', 'saml_metadata_invalid');
   const nameIdFormat = idp.getElementsByTagNameNS(MD, 'NameIDFormat')[0]?.textContent?.trim() || null;
-  // Single Logout (M6.15): the HTTP-Redirect binding, the one Bauta speaks.
+  // Single Logout (M6.15): the HTTP-Redirect binding, the one BautaBase speaks.
   const slo = Array.from(idp.getElementsByTagNameNS(MD, 'SingleLogoutService')).find((x) =>
     x.getAttribute('Binding')?.endsWith('HTTP-Redirect'),
   );

@@ -8,7 +8,7 @@ import { snapshot } from '../../src/schema/catalog.js';
 
 /**
  * AI assistants (design 10), against a fake Messages API that replays scripted model turns and
- * records what Bauta sent: the tool loop, the tools' results, the data policy, proposals, the
+ * records what BautaBase sent: the tool loop, the tools' results, the data policy, proposals, the
  * policy tester, and the request shape (model, effort, caching, fallbacks).
  */
 const DB = 'bauta_test_ai';

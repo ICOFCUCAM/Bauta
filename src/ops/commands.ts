@@ -14,7 +14,7 @@ import { diagnoseEnv, type Check } from './diagnostics.js';
  *   node dist/index.js rotate-jwt-secret [--dry-run|--status]  re-seal stored secrets after changing BAUTA_JWT_SECRET
  *   node dist/index.js pg-upgrade --to <url> [--check] [--keep-writable]  copy everything to a newer PostgreSQL server
  *   node dist/index.js pg-upgrade --data-dir <dir> --new-data-dir <dir> [--link|--clone] [--check]  pg_upgrade in place
- *   node dist/index.js licence <status|installation-id|activate <file|->|deactivate>  the Bauta licence, offline
+ *   node dist/index.js licence <status|installation-id|activate <file|->|deactivate>  the BautaBase licence, offline
  */
 export async function runServerCommand(
   command: string,
@@ -49,7 +49,11 @@ export async function runServerCommand(
     if (command === 'migrate') {
       const applied = await db.migrate(cfg.migrationsDir);
       for (const m of applied) out(`applied ${m.source}/${m.name}`);
-      out(applied.length ? `${applied.length} migrations applied (Bauta ${VERSION})` : `Up to date (Bauta ${VERSION})`);
+      out(
+        applied.length
+          ? `${applied.length} migrations applied (BautaBase ${VERSION})`
+          : `Up to date (BautaBase ${VERSION})`,
+      );
       return 0;
     }
     if (command === 'invite-owner') {

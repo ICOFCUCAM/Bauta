@@ -15,10 +15,10 @@ import { parseIdpMetadata } from './saml-metadata.js';
 export { parseIdpMetadata };
 
 /**
- * SAML 2.0 single sign-on (gap batch 6). Bauta is the service provider; each company's identity
+ * SAML 2.0 single sign-on (gap batch 6). BautaBase is the service provider; each company's identity
  * provider (Okta, Entra ID, Google Workspace, OneLogin, JumpCloud...) is registered with its
  * metadata and the email domains it answers for. Users sign in with the SP-initiated flow only:
- * every response must answer a request Bauta made (no unsolicited, IdP-initiated responses).
+ * every response must answer a request BautaBase made (no unsolicited, IdP-initiated responses).
  */
 
 const RELAY_TTL_SEC = 600;
@@ -53,7 +53,7 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
   const spEntityId = () => `${cfg.auth.externalUrl}/auth/v1/sso/saml/metadata`;
   const acsUrl = () => `${cfg.auth.externalUrl}/auth/v1/sso/saml/acs`;
   const sloUrl = () => `${cfg.auth.externalUrl}/auth/v1/sso/saml/slo`;
-  /** Bauta's own key: assertions encrypted to it are decrypted, and requests are signed with it. */
+  /** BautaBase's own key: assertions encrypted to it are decrypted, and requests are signed with it. */
   const spKey = () => cfg.auth.saml.spPrivateKey;
   const spCert = () => cfg.auth.saml.spCertificate;
 
@@ -157,7 +157,7 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
       identifierFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
       wantAssertionsSigned: true,
       logoutCallbackUrl: sloUrl(),
-      // With Bauta's key: the certificate to encrypt assertions to, and to check signed requests.
+      // With BautaBase's key: the certificate to encrypt assertions to, and to check signed requests.
       ...(spCert() && { decryptionPvk: spKey(), decryptionCert: spCert(), publicCerts: spCert() }),
     });
     const download = (req.query as { download?: string }).download === 'true';
@@ -240,8 +240,8 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   /**
-   * The user signs out of Bauta and of their identity provider. Bauta's sessions end now; the
-   * answer is the provider's logout URL (a signed LogoutRequest when Bauta has its key), or null
+   * The user signs out of BautaBase and of their identity provider. BautaBase's sessions end now; the
+   * answer is the provider's logout URL (a signed LogoutRequest when BautaBase has its key), or null
    * when the provider has no Single Logout endpoint.
    */
   app.post('/auth/v1/sso/saml/logout', async (req) => {
@@ -287,8 +287,8 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /**
    * The identity provider's side, HTTP-Redirect binding: a signed LogoutRequest (the user signed
-   * out elsewhere: their Bauta sessions end, and Bauta answers with a LogoutResponse), or the
-   * signed LogoutResponse to Bauta's own request (back to where the user was going). Unsigned
+   * out elsewhere: their BautaBase sessions end, and BautaBase answers with a LogoutResponse), or the
+   * signed LogoutResponse to BautaBase's own request (back to where the user was going). Unsigned
    * messages are refused.
    */
   app.get('/auth/v1/sso/saml/slo', async (req, reply) => {
@@ -509,7 +509,7 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
     acs_url: acsUrl(),
     slo_url: sloUrl(),
     metadata_url: spEntityId(),
-    // Whether Bauta has its own key: needed to receive encrypted assertions.
+    // Whether BautaBase has its own key: needed to receive encrypted assertions.
     encryption: Boolean(spCert()),
   });
 
@@ -520,7 +520,7 @@ export function ssoRoutes(app: FastifyInstance, ctx: Ctx) {
     if (v && !spCert())
       throw new ApiError(
         400,
-        'Encrypted assertions need Bauta’s own key: set AUTH_SAML_SP_PRIVATE_KEY and AUTH_SAML_SP_CERTIFICATE',
+        'Encrypted assertions need BautaBase’s own key: set AUTH_SAML_SP_PRIVATE_KEY and AUTH_SAML_SP_CERTIFICATE',
         'saml_sp_key_missing',
       );
     return v;

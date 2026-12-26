@@ -697,7 +697,7 @@ export class PgUpgrader {
       job.step = 'done';
       job.finished_at = new Date().toISOString();
       job.next_steps = [
-        `Set DATABASE_URL to the new server (${job.target}) and restart Bauta.`,
+        `Set DATABASE_URL to the new server (${job.target}) and restart BautaBase.`,
         job.read_only
           ? 'The old databases stay read-only, so nothing is written there by mistake. After switching, keep the old server until you are sure, then remove it.'
           : 'Anything written to the old databases after the copy is not in the new server.',

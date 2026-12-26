@@ -6,7 +6,7 @@ import type pg from 'pg';
  * a scratch database and a remote project the same way).
  *
  * Platform schemas (auth, storage, bauta, sentinel, realtime, system catalogs) are left out:
- * they belong to Bauta's own migrations. Objects that belong to extensions are left out too.
+ * they belong to BautaBase's own migrations. Objects that belong to extensions are left out too.
  */
 
 export const PLATFORM_SCHEMAS = [

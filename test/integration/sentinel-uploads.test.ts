@@ -321,7 +321,7 @@ test('request bodies are inspected whole up to SENTINEL_INSPECT_BYTES; longer on
   }
 });
 
-test('posture audit: a proxy Bauta does not trust, and TRUST_PROXY=true reachable from the internet', async () => {
+test('posture audit: a proxy BautaBase does not trust, and TRUST_PROXY=true reachable from the internet', async () => {
   assert.ok(!(await findings()).some((f) => f.id.startsWith('proxy-')));
   const via = (peer: string, n: number) =>
     Promise.all(

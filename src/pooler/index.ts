@@ -1,6 +1,6 @@
 // The built-in connection pooler (items 78, 603, 604): PostgreSQL's wire protocol on two ports,
 // transaction mode (a server connection per transaction) and session mode (one per client
-// session), in front of the database Bauta uses. No other process or image.
+// session), in front of the database BautaBase uses. No other process or image.
 //
 // Clients log in with SCRAM-SHA-256 against the role's stored verifier; the client key that
 // proves gives the pooler its own logins to PostgreSQL as that role, so it never holds a
@@ -505,7 +505,7 @@ export class Pooler {
     }
   }
 
-  /** Looks up the role's SCRAM verifier (pg_authid, or bauta.pooler_auth when Bauta isn't a superuser). */
+  /** Looks up the role's SCRAM verifier (pg_authid, or bauta.pooler_auth when BautaBase isn't a superuser). */
   private async secretOf(
     user: string,
   ): Promise<{ secret: string | null; valid_until: Date | null; can_login: boolean } | undefined> {
@@ -523,7 +523,7 @@ export class Pooler {
         code: '58000',
         message: 'The pooler cannot read role passwords',
         detail: (e as Error).message,
-        hint: 'Bauta connects as a role that cannot read pg_authid: create bauta.pooler_auth as a superuser (see docs/database.md#connection-pooler).',
+        hint: 'BautaBase connects as a role that cannot read pg_authid: create bauta.pooler_auth as a superuser (see docs/database.md#connection-pooler).',
       });
     }
   }

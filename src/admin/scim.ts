@@ -9,7 +9,7 @@ import type { MemberService } from './members.js';
 
 /**
  * SCIM 2.0 (RFC 7643, 7644) provisioning (M6.15, D-9). An identity provider (Okta, Entra ID,
- * OneLogin, JumpCloud...) keeps Bauta's people in step with its directory:
+ * OneLogin, JumpCloud...) keeps BautaBase's people in step with its directory:
  *
  * - /scim/v2: the project's users (auth.users). Groups become `app_metadata.groups`, in every
  *   access token, so RLS policies can use them.

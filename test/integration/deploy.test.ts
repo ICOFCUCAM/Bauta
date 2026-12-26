@@ -99,7 +99,7 @@ test('deploy init writes a secure deployment; secrets are private and valid prod
   assert.equal(await main(['deploy', 'init', path.join(work, 'x'), '--domain', 'not a domain', '--yes'], capture()), 1);
 });
 
-test('deploy init --clamav runs ClamAV beside Bauta; without it, no scanner and no extra memory', async () => {
+test('deploy init --clamav runs ClamAV beside BautaBase; without it, no scanner and no extra memory', async () => {
   const dir = path.join(work, 'deploy-clamav');
   assert.equal(await main(['deploy', 'init', dir, '--domain', 'api.example.com', '--clamav', '--yes'], capture()), 0);
   const compose = await readFile(path.join(dir, 'docker-compose.yml'), 'utf8');
@@ -122,7 +122,7 @@ test('deploy init --clamav runs ClamAV beside Bauta; without it, no scanner and 
   );
 });
 
-test('deploy init --embeddings runs the local embedding model beside Bauta, unpublished', async () => {
+test('deploy init --embeddings runs the local embedding model beside BautaBase, unpublished', async () => {
   const dir = path.join(work, 'deploy-embeddings');
   assert.equal(
     await main(['deploy', 'init', dir, '--domain', 'api.example.com', '--embeddings', '--yes'], capture()),
@@ -368,7 +368,7 @@ test('generated stacks limit memory, CPUs and processes for every service (M6.3)
       const svc = /^ {2}([a-z-]+):/m.exec(b)![1];
       for (const key of ['mem_limit', 'cpus', 'pids_limit'])
         assert.match(b, new RegExp(`\\n {4}${key}: \\$\\{[A-Z]+_[A-Z]+:-[0-9.]+[gm]?\\}`), `${name}/${svc} has ${key}`);
-      // Third-party images take a digest from .env; Bauta's own already did.
+      // Third-party images take a digest from .env; BautaBase's own already did.
       const image = /\n {4}image: (\S+)/.exec(b)![1];
       assert.match(image, /\$\{[A-Z]+_IMAGE_DIGEST:-\}$/, `${name}/${svc} image ${image} can be pinned`);
     }

@@ -18,7 +18,7 @@ function card(root, ...children) {
       h(
         'aside',
         { class: 'login-brand', 'aria-hidden': 'true' },
-        h('div', { class: 'brand big' }, h('span', { class: 'logo' }, icon('shield')), 'Bauta'),
+        h('div', { class: 'brand big' }, h('span', { class: 'logo' }, icon('shield')), 'BautaBase'),
         h(
           'div',
           { class: 'login-pitch' },
@@ -41,7 +41,7 @@ function card(root, ...children) {
         h(
           'div',
           { class: 'card login-card' },
-          h('div', { class: 'brand big' }, h('span', { class: 'logo' }, icon('shield')), 'Bauta Studio'),
+          h('div', { class: 'brand big' }, h('span', { class: 'logo' }, icon('shield')), 'BautaBase Studio'),
           ...children,
         ),
       ),
@@ -421,7 +421,7 @@ export async function mfaSetupScreen(root, done, required) {
                 src: setup.qr_code,
                 width: 200,
                 height: 200,
-                alt: 'QR code for adding Bauta Studio to an authenticator app',
+                alt: 'QR code for adding BautaBase Studio to an authenticator app',
               })
             : null,
           h(
@@ -487,7 +487,11 @@ export function acceptScreen(root, token, done) {
         },
       },
       h('h2', null, 'Join the project'),
-      h('p', { class: 'muted' }, 'You were invited to administer this Bauta project. Choose your name and a password.'),
+      h(
+        'p',
+        { class: 'muted' },
+        'You were invited to administer this BautaBase project. Choose your name and a password.',
+      ),
       h('label', null, h('span', null, 'Your name'), name),
       h('label', null, h('span', null, 'Password'), pw),
       h('label', null, h('span', null, 'Repeat the password'), pw2),

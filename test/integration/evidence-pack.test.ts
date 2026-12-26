@@ -335,7 +335,7 @@ test('bauta evidence export and verify', async () => {
     delete process.env.BAUTA_URL;
     delete process.env.BAUTA_TOKEN;
   }
-  // Auditors without Bauta: tar, openssl and sha256sum are enough.
+  // Auditors without BautaBase: tar, openssl and sha256sum are enough.
   const x = path.join(dir, 'x');
   await mkdir(x);
   execFileSync('tar', ['-xzf', out, '-C', x]);

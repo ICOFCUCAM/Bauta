@@ -5,7 +5,7 @@ import { VERSION } from '../version.js';
  * (GET /admin/v1/cli), so the two cannot differ. `bold` styles the headings (a terminal's, or none).
  */
 export function cliHelp(bold: (s: string) => string = (s) => s): string {
-  return `${bold('bauta')} ${VERSION}: develop and manage Bauta projects
+  return `${bold('bauta')} ${VERSION}: develop and manage BautaBase projects
 
 ${bold('Local development')}
   init [dir] [--name n]          Create bauta/ (config, migrations, functions, seed, .env)
@@ -54,7 +54,7 @@ ${bold('Moving from Supabase')}
   migrate storage [--s3-endpoint u --s3-access-key-id k]   Buckets, storage policies, files (resumes)
   migrate validate               Compare rows, policies, functions, grants, files; non-zero on a difference
   migrate cutover                The final delta and the URLs and keys to switch (changes nothing)
-                                 (--target-db: the Bauta database; default the local stack's)
+                                 (--target-db: the BautaBase database; default the local stack's)
 
 ${bold('Users and auth')}
   users list [search] [--json]   Users, with their status and last sign-in
@@ -100,7 +100,7 @@ ${bold('Remote project')}
   opalava connect <url> <enrollment-token> [--name n]   Connect to OPALAVA (shows both fingerprints)
   opalava status [--json]        The OPALAVA connection: keys, last batch and poll, spool, decisions
   opalava confirm [<keyId> <fingerprint>]   Confirm an OPALAVA key after comparing its fingerprint
-  opalava rotate-key             Replace Bauta's signing key for OPALAVA
+  opalava rotate-key             Replace BautaBase's signing key for OPALAVA
   opalava disconnect --yes       Disconnect and lift every restriction OPALAVA caused
 
 ${bold('Operations')}
@@ -110,24 +110,24 @@ ${bold('Operations')}
                                  Deployment security gates: is this installation production-ready?
                                  (exit 1 when a gate fails; --strict: when any gate is not pass)
   evidence export [--remote] [--from d] [--to d] [--out f]   A signed compliance evidence pack for a period
-  sandbox profile <apparmor|seccomp>   Print a Bauta container profile, for the host to install
-  sandbox verify [--json]        In the Bauta container: check its profiles and the Edge Functions sandbox
+  sandbox profile <apparmor|seccomp>   Print a BautaBase container profile, for the host to install
+  sandbox verify [--json]        In the BautaBase container: check its profiles and the Edge Functions sandbox
                                  (default: the last 90 days; owners and admins)
   evidence verify <pack> [--fingerprint hex]   Check a pack offline: signature, key and every file
   deploy init --domain d [--email e] [--pitr] [--clamav] [--embeddings] [--yes]  A secure production deployment (Docker + HTTPS)
   deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--unlisted] [--dir deploy]
-                                 Another project on the same server: its own database and Bauta, one Caddy
+                                 Another project on the same server: its own database and BautaBase, one Caddy
   deploy projects [--dir deploy] The projects on this server (and refresh the list Studio shows)
   deploy pin [dir] [--pull]      Pin PostgreSQL, Caddy and ClamAV to the digests this server has
   deploy remove-project <name> --yes [--confirm-name <name>] [--no-backup] [--last] [--dir deploy]
                                  Delete one project: final backup to removed/, then its containers,
                                  volumes, files and Caddy site (refused without --yes and the name)
   deploy add-standby [--dir deploy] [--primary-ip a --standby-ip b]
-                                 A standby database Bauta can fail over to (same server, or a second one)
+                                 A standby database BautaBase can fail over to (same server, or a second one)
   deploy add-standby --refresh-scripts [--dir deploy]
                                  Rewrite only the standby's scripts with this version's (after an upgrade)
   deploy add-app-server --app-ip a [--primary-ip b] [--port 8000] [--dir deploy]
-                                 Another server running Bauta on the same database; Caddy balances over both
+                                 Another server running BautaBase on the same database; Caddy balances over both
   upgrade --to X.Y.Z [--dir deploy]   Verify the signed release and the licence, backup, rehearsal on a copy,
                                       switch, automatic rollback [--manifest file|url] [--allow-downgrade]
                                       [--allow-unsigned: development deployments only]

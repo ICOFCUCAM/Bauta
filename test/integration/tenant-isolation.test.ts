@@ -169,7 +169,7 @@ test('reads: filters, or, counts, HEAD, CSV, aggregates and JSON paths see only 
 test('anonymous callers and forged roles see nothing', async () => {
   const r = await api(null, 'GET', '/rest/v1/notes');
   assert.ok(r.statusCode === 401 || r.statusCode === 403 || (r.statusCode === 200 && r.body === '[]'), r.body);
-  // A validly signed token naming a role Bauta doesn't impersonate falls back to anon, never the owner.
+  // A validly signed token naming a role BautaBase doesn't impersonate falls back to anon, never the owner.
   for (const role of [OWNER, 'postgres', 'bauta', 'pg_read_all_data']) {
     const forged = await s.ctx.jwt.signClaims({ role, sub: bob.id });
     const f = await api(null, 'GET', '/rest/v1/notes', undefined, { authorization: `Bearer ${forged}` });
@@ -266,7 +266,7 @@ test('RPC: functions run with the caller’s rights; names and arguments are not
   assert.equal(extra.statusCode, 400);
 });
 
-test('schemas Bauta manages are out of reach through profiles', async () => {
+test('schemas BautaBase manages are out of reach through profiles', async () => {
   for (const profile of ['auth', 'bauta', 'storage', 'pg_catalog', 'vault']) {
     for (const [method, header] of [
       ['GET', 'accept-profile'],

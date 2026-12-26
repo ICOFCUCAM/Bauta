@@ -4,7 +4,7 @@ import { copyText, h, icon, pageHeader } from '../dom.js';
 import { TARGETS } from './connect.js';
 
 /**
- * Client libraries (M4.C3): every Bauta SDK in the repository, its version, how to install it
+ * Client libraries (M4.C3): every BautaBase SDK in the repository, its version, how to install it
  * (the same text Connect shows, from each README) and the first lines of code, with this project's
  * address and public key. None is on a package registry yet, and the page says so: the install
  * lines take the library from the repository. Only the public key is shown.
@@ -53,7 +53,7 @@ export const LIBRARIES = [
     id: 'swift',
     name: 'Swift',
     language: 'Swift',
-    pkg: 'Bauta',
+    pkg: 'BautaBase',
     version: 'main',
     path: 'clients/swift',
     target: 'swift',
@@ -73,7 +73,7 @@ export const LIBRARIES = [
     id: 'csharp',
     name: 'C# and .NET',
     language: 'C#',
-    pkg: 'Bauta',
+    pkg: 'BautaBase',
     version: '0.10.0',
     path: 'clients/csharp',
     target: 'csharp',
@@ -110,7 +110,7 @@ export async function librariesPage() {
     pageHeader(
       'Client libraries',
       null,
-      'The Bauta SDKs, each in the repository with its tests. None is on a package registry yet: the install lines take it from the repository.',
+      'The BautaBase SDKs, each in the repository with its tests. None is on a package registry yet: the install lines take it from the repository.',
     ),
     h(
       'div',

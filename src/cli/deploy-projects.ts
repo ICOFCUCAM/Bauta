@@ -9,14 +9,14 @@ import { newSecret } from './project.js';
 import { realExec, type Exec } from '../ops/compose-runtime.js';
 
 /**
- * Several Bauta projects on one server (`bauta deploy add-project`). One Caddy, in the deployment
+ * Several BautaBase projects on one server (`bauta deploy add-project`). One Caddy, in the deployment
  * folder, is the only public service: it serves every project's domain over HTTPS. Each project
- * lives in projects/<name>/ with its own PostgreSQL and Bauta containers, database, secrets,
+ * lives in projects/<name>/ with its own PostgreSQL and BautaBase containers, database, secrets,
  * volumes, backups and memory limits — the same layout as a `bauta deploy init` folder, so
  * `bauta upgrade --dir deploy/projects/<name>` and the other commands work per project.
  *
  * Isolation: projects share no database, role, secret or volume; their databases are on private
- * networks of their own. Only the Bauta containers join the shared "edge" network, where Caddy
+ * networks of their own. Only the BautaBase containers join the shared "edge" network, where Caddy
  * reaches each by a name of its own (bauta-<name>).
  */
 
@@ -42,7 +42,7 @@ export interface AddProjectOptions {
 
 /**
  * The deployment's project list (items 488/503): registry/projects.json in the deployment folder,
- * mounted read-only into each listed project's Bauta at /data/deployment. Only what every member
+ * mounted read-only into each listed project's BautaBase at /data/deployment. Only what every member
  * of a sibling project could learn from DNS anyway: names, public addresses and versions. Never a
  * secret, a path or a database detail. Studio's project switcher reads it; switching is a link to
  * the other project's Studio, where people sign in with that project's own accounts.
@@ -100,7 +100,7 @@ export const edgeCaddyfile = (
 ${email ? `{\n\temail ${email}\n}\n\n` : ''}import /etc/caddy/sites/*.Caddyfile
 `;
 
-/** A project's site in Caddy: its domain, proxied to its own Bauta container. */
+/** A project's site in Caddy: its domain, proxied to its own BautaBase container. */
 export const projectCaddyfile = (
   name: string,
   domain: string,
@@ -114,7 +114,7 @@ ${domain} {
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	# Only this project's Bauta knows the secret (TRUST_PROXY_SECRET), so the other projects on the
+	# Only this project's BautaBase knows the secret (TRUST_PROXY_SECRET), so the other projects on the
 	# shared network can't choose the client address it sees.
 	reverse_proxy bauta-${name}:8000 {
 		header_up X-Bauta-Proxy-Secret "${proxySecret}"
@@ -141,7 +141,7 @@ ${limits('DB', '1g', '1', 512)}    restart: unless-stopped
       BAUTA_API_DB_PASSWORD: \${BAUTA_API_DB_PASSWORD:-}
       BAUTA_SQL_DB_PASSWORD: \${BAUTA_SQL_DB_PASSWORD:-}
       BAUTA_PITR: '${o.pitr ? '1' : ''}'
-    # Only this project's Bauta reaches it: the network below is this project's own.
+    # Only this project's BautaBase reaches it: the network below is this project's own.
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./initdb:/docker-entrypoint-initdb.d:ro
@@ -170,7 +170,7 @@ ${o.listed === false ? '' : mountLines(`../../${REGISTRY_DIR}`)}    read_only: t
     tmpfs: [/tmp]
     security_opt:
       - no-new-privileges:true
-      # Docker's own profiles, unless the Bauta container profiles are installed on the host
+      # Docker's own profiles, unless the BautaBase container profiles are installed on the host
       # (docs/functions.md#os-sandbox). They apply to this container only.
       - apparmor=\${BAUTA_APPARMOR_PROFILE:-docker-default}
       - seccomp=\${BAUTA_SECCOMP_PROFILE:-builtin}
@@ -216,10 +216,10 @@ Keep a copy of \`BACKUP_ENCRYPTION_KEY\` (bauta.env) somewhere else: backups can
 `;
 }
 
-const rootReadme = `# Bauta projects on this server
+const rootReadme = `# BautaBase projects on this server
 
 Caddy (this folder) serves every project in \`projects/\` over HTTPS (its site is in \`sites/\`); each runs its own
-PostgreSQL and Bauta.
+PostgreSQL and BautaBase.
 
 1. Point each project's domain (DNS A/AAAA record) at this server; open ports 80 and 443.
 2. \`docker compose up -d\` here, then \`docker compose up -d\` in each \`projects/<name>/\`.
@@ -239,14 +239,14 @@ export async function layoutOf(dir: string): Promise<Layout> {
   const single = /\n {2}bauta:\n/.test(text);
   if (!text.includes(EDGE_NETWORK)) {
     if (single) return 'single';
-    throw new CliError(`${compose} isn't a Bauta deployment.`);
+    throw new CliError(`${compose} isn't a BautaBase deployment.`);
   }
   return single ? 'single-converted' : 'edge';
 }
 
 /**
  * Lets a `bauta deploy init` deployment host more projects: its Caddy joins the edge network and
- * reads projects/, and its own Bauta gets a name of its own there. Only the generated text is
+ * reads projects/, and its own BautaBase gets a name of its own there. Only the generated text is
  * edited; a file that was changed by hand is left alone, with the steps to do it by hand.
  */
 export async function convertSingle(dir: string): Promise<string[]> {
@@ -256,7 +256,7 @@ export async function convertSingle(dir: string): Promise<string[]> {
   let caddy = await readFile(caddyPath, 'utf8');
   const edits: [string, string, string][] = [
     [
-      'compose: Bauta keeps a name of its own',
+      'compose: BautaBase keeps a name of its own',
       "    expose: ['8000']\n",
       "    expose: ['8000']\n    networks:\n      default:\n        aliases: [bauta-main]\n",
     ],
@@ -265,7 +265,7 @@ export async function convertSingle(dir: string): Promise<string[]> {
       '      - caddy-config:/config\n',
       '      - caddy-config:/config\n      - ./sites:/etc/caddy/sites:ro\n    networks: [default, edge]\n',
     ],
-    ['compose: Bauta reads the project list', MOUNT_ANCHOR, MOUNT_ANCHOR + mountLines(`./${REGISTRY_DIR}`)],
+    ['compose: BautaBase reads the project list', MOUNT_ANCHOR, MOUNT_ANCHOR + mountLines(`./${REGISTRY_DIR}`)],
   ];
   for (const [what, from, to] of edits) {
     if (compose.split(from).length !== 2)
@@ -415,7 +415,7 @@ export async function addProject(io: Io, o: AddProjectOptions) {
   );
   await write('.gitignore', '.env\nbauta.env\n.upgrade.json\n');
   await write('README.md', projectReadme(name, domain));
-  created.push(`projects/${name}/ (its own database, Bauta, secrets mode 600, backups)`, `sites/${name}.Caddyfile`);
+  created.push(`projects/${name}/ (its own database, BautaBase, secrets mode 600, backups)`, `sites/${name}.Caddyfile`);
   created.push(...(await syncRegistry(dir)));
 
   io.out(green(bold(`Added project ${name} (${domain}) to ${dir}`)));
@@ -493,7 +493,7 @@ export async function writeRegistry(dir: string): Promise<string> {
 }
 
 /**
- * Mount the registry into a listed project's Bauta (compose files written before the registry
+ * Mount the registry into a listed project's BautaBase (compose files written before the registry
  * existed). Only the generated text is edited: 'manual' when the file was changed by hand.
  */
 export async function ensureRegistryMount(composePath: string, rel: string): Promise<'present' | 'added' | 'manual'> {

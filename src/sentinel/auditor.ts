@@ -207,7 +207,7 @@ export class Auditor {
       f.push({
         id: 'db-superuser',
         level: 'medium',
-        title: 'Bauta connects to Postgres as a superuser',
+        title: 'BautaBase connects to Postgres as a superuser',
         detail:
           'If any SQL injection exists in custom functions, a superuser connection allows reading files and running programs on the DB host.',
         fix: 'Create a dedicated owner role (CREATE ROLE bauta LOGIN CREATEROLE ...) and use it in DATABASE_URL.',
@@ -283,7 +283,7 @@ export class Auditor {
           id: 'sql-role-not-configured',
           level: this.cfg.env === 'production' ? 'medium' : 'low',
           title: 'Developers have no restricted SQL role',
-          detail: `${devs} active member(s) without sql:owner: their read-only SQL runs as the database owner (which can read Bauta's own tables), and they can't change data or schema with SQL.`,
+          detail: `${devs} active member(s) without sql:owner: their read-only SQL runs as the database owner (which can read BautaBase's own tables), and they can't change data or schema with SQL.`,
           fix: 'Create a login role for developer SQL (CREATE ROLE bauta_sql LOGIN NOINHERIT PASSWORD …; GRANT anon, authenticated TO bauta_sql; GRANT bauta_sql TO <owner>, as a superuser) and set DATABASE_SQL_URL. See docs/deployment.md#the-sql-role-for-developers.',
         });
     }
@@ -346,7 +346,7 @@ export class Auditor {
         level: 'low',
         title: 'SMS codes can be sent to any country',
         detail:
-          'SMS pumping fraud usually targets expensive international destinations. Bauta caps and detects it, but an allow-list removes the risk for countries you do not serve.',
+          'SMS pumping fraud usually targets expensive international destinations. BautaBase caps and detects it, but an allow-list removes the risk for countries you do not serve.',
         fix: 'Set AUTH_SMS_ALLOWED_COUNTRIES to the calling codes of your users, e.g. 1,44,49.',
       });
     }
@@ -359,7 +359,7 @@ export class Auditor {
         level: 'info',
         title: 'Microsoft work accounts are linked by email only when Microsoft verified it',
         detail:
-          'Any Entra tenant admin can put any email on their accounts, so Bauta trusts a work account email only with the xms_edov claim. Without it, those users get a separate account instead of being linked.',
+          'Any Entra tenant admin can put any email on their accounts, so BautaBase trusts a work account email only with the xms_edov claim. Without it, those users get a separate account instead of being linked.',
         fix: 'In your Entra app registration, add the optional claims "email" and "xms_edov" to the ID token.',
       });
     }
@@ -404,7 +404,7 @@ export class Auditor {
         level: this.cfg.env === 'production' ? 'high' : 'medium',
         title: 'Edge Functions run without the OS sandbox',
         detail: `Function processes are held by Deno's permissions only: ${sb.reason}. A flaw in Deno would give a function the server's files and user.`,
-        fix: 'Install bubblewrap (apt-get install bubblewrap) and allow user namespaces where Bauta runs, then restart. See docs/functions.md, "OS sandbox".',
+        fix: 'Install bubblewrap (apt-get install bubblewrap) and allow user namespaces where BautaBase runs, then restart. See docs/functions.md, "OS sandbox".',
       });
     }
     // Audit anchors (M2.9): the chains against the newest anchor, and whether anchors are being kept.
@@ -629,15 +629,15 @@ export class Auditor {
       }
     }
 
-    // How clients reach the server: a proxy Bauta doesn't trust, or a trust anyone can abuse.
+    // How clients reach the server: a proxy BautaBase doesn't trust, or a trust anyone can abuse.
     const px = this.sentinel.proxySummary();
     if (px.untrusted >= 20 && px.untrusted * 4 >= px.requests) {
       f.push({
         id: 'proxy-not-trusted',
         level: 'high',
-        title: 'Requests come through a proxy that Bauta does not trust',
+        title: 'Requests come through a proxy that BautaBase does not trust',
         detail: `${px.untrusted} of ${px.requests} recent requests came from ${px.untrustedPeer} with an X-Forwarded-For header, but TRUST_PROXY is off. Every client then has the proxy's address: one client's rate limit, lockout or block applies to all of them, and the security log can't tell attackers apart.`,
-        fix: `Set TRUST_PROXY to your proxy's address or range (e.g. TRUST_PROXY=${px.untrustedPeer}), or to the number of proxies in front of Bauta (TRUST_PROXY=1).`,
+        fix: `Set TRUST_PROXY to your proxy's address or range (e.g. TRUST_PROXY=${px.untrustedPeer}), or to the number of proxies in front of BautaBase (TRUST_PROXY=1).`,
       });
     }
     if (px.spoofable >= 5) {
@@ -645,7 +645,7 @@ export class Auditor {
         id: 'proxy-trust-spoofable',
         level: 'high',
         title: 'Clients can choose their own address',
-        detail: `TRUST_PROXY=true believes X-Forwarded-For from anyone, and ${px.spoofable} recent requests reached Bauta from public addresses (e.g. ${px.spoofablePeer}) with that header. A client can send a new made-up address with each request and escape rate limits, lockouts and blocks.`,
+        detail: `TRUST_PROXY=true believes X-Forwarded-For from anyone, and ${px.spoofable} recent requests reached BautaBase from public addresses (e.g. ${px.spoofablePeer}) with that header. A client can send a new made-up address with each request and escape rate limits, lockouts and blocks.`,
         fix: 'Set TRUST_PROXY to your proxy addresses or ranges (e.g. TRUST_PROXY=10.0.0.0/8) or to a hop count (TRUST_PROXY=1), or set TRUST_PROXY_SECRET and have your proxy send it in X-Bauta-Proxy-Secret, or make sure only your proxy can reach the server.',
       });
     }
@@ -682,7 +682,7 @@ export class Auditor {
         title: 'Uploaded files are not scanned for viruses',
         detail:
           'Content checks catch disguised programs and pages, but not malware in documents, archives or real programs.',
-        fix: 'Run ClamAV (clamd) next to Bauta and set SENTINEL_CLAMAV=host:3310.',
+        fix: 'Run ClamAV (clamd) next to BautaBase and set SENTINEL_CLAMAV=host:3310.',
       });
     }
     if (this.cfg.sentinel.largeBodies === 'inspect' && this.sentinel.largeBodies > 0) {

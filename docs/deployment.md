@@ -1,6 +1,6 @@
 # Deploying to production
 
-![Self-hosting: Bauta, Sentinel, PostgreSQL, storage, backups and Caddy on your own server with Docker](images/architecture/self-hosting.svg)
+![Self-hosting: BautaBase, Sentinel, PostgreSQL, storage, backups and Caddy on your own server with Docker](images/architecture/self-hosting.svg)
 
 ## The quick way: `bauta deploy init`
 
@@ -16,12 +16,12 @@ ssh you@server 'cd deploy && docker compose exec bauta node dist/index.js invite
 What you get:
 
 - **Network:** PostgreSQL 17 is never exposed to the internet. Caddy is the only public service, with automatic HTTPS (Let's Encrypt) and security headers.
-- **Bauta runs locked down:** pinned version, read-only root filesystem, no Linux capabilities, `no-new-privileges`.
-- **Database access:** Bauta connects as a **non-superuser** owner role created on first start. The app container never sees the superuser password: `.env` is for Compose, `bauta.env` for the app, and both are mode `0600`.
+- **BautaBase runs locked down:** pinned version, read-only root filesystem, no Linux capabilities, `no-new-privileges`.
+- **Database access:** BautaBase connects as a **non-superuser** owner role created on first start. The app container never sees the superuser password: `.env` is for Compose, `bauta.env` for the app, and both are mode `0600`.
 - **Generated secrets:** database passwords, a 64-character JWT secret, and a backup encryption key.
 - **Production defaults:** daily encrypted backups with restore tests, MFA required for owners and admins, `NODE_ENV=production`.
 - **The first owner** is created with a one-time invitation from `invite-owner`, so no key needs copying.
-- **Virus scanning, with `--clamav`:** a ClamAV container beside Bauta (not published, about 1.5 GB of memory) scans every upload up to 100 MiB. While it can't scan (for a few minutes on the first start, while it loads its signatures), uploads are refused.
+- **Virus scanning, with `--clamav`:** a ClamAV container beside BautaBase (not published, about 1.5 GB of memory) scans every upload up to 100 MiB. While it can't scan (for a few minutes on the first start, while it loads its signatures), uploads are refused.
 - **Only Caddy can name the client's address:** it sends `TRUST_PROXY_SECRET` with each request, so another container can't pretend to be any address and escape Sentinel's limits.
 - **Resource limits:** every service has a memory, CPU and process limit, so one runaway service can't starve the others. Change them in `.env` with `<SERVICE>_MEMORY`, `<SERVICE>_CPUS` and `<SERVICE>_PIDS`, where `<SERVICE>` is `DB`, `BAUTA`, `CADDY` or `CLAMAV`. The defaults:
 
@@ -32,15 +32,15 @@ What you get:
   | `CADDY`  | 512 MB | 1    | 256       |
   | `CLAMAV` | 2 GB   | 1    | 256       |
 
-  Each project from `add-project` defaults to 1 GB and 1 CPU for its database and for Bauta. A standby uses `STANDBY_*`.
+  Each project from `add-project` defaults to 1 GB and 1 CPU for its database and for BautaBase. A standby uses `STANDBY_*`.
 
-- **Pinned images:** Bauta's own image is pinned to the signed release digest by `bauta upgrade`. For PostgreSQL, Caddy and ClamAV, run `bauta deploy pin <dir>` once the images are on the server. It writes the digests the server actually has to `.env` (`POSTGRES_IMAGE_DIGEST`, `CADDY_IMAGE_DIGEST`, `CLAMAV_IMAGE_DIGEST`), and from then on Compose runs exactly those builds, even if the tag moves upstream. To move to a tag's newest build, run `bauta deploy pin <dir> --pull`, then `docker compose up -d`. Compose files generated before this command existed gain the digest variable the first time you pin.
+- **Pinned images:** BautaBase's own image is pinned to the signed release digest by `bauta upgrade`. For PostgreSQL, Caddy and ClamAV, run `bauta deploy pin <dir>` once the images are on the server. It writes the digests the server actually has to `.env` (`POSTGRES_IMAGE_DIGEST`, `CADDY_IMAGE_DIGEST`, `CLAMAV_IMAGE_DIGEST`), and from then on Compose runs exactly those builds, even if the tag moves upstream. To move to a tag's newest build, run `bauta deploy pin <dir> --pull`, then `docker compose up -d`. Compose files generated before this command existed gain the digest variable the first time you pin.
 
 CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagnostics, and runs an upgrade, on every push.
 
 ## Several projects on one server
 
-One Bauta installation is one project: one database, one set of users, one set of keys. To run several apps on one server, give each its own project with `bauta deploy add-project`. They share only Caddy (ports 80 and 443).
+One BautaBase installation is one project: one database, one set of users, one set of keys. To run several apps on one server, give each its own project with `bauta deploy add-project`. They share only Caddy (ports 80 and 443).
 
 ```bash
 npx bauta deploy add-project flyttgo --domain api.flyttgo.com --email you@example.com
@@ -56,27 +56,27 @@ ssh you@server 'cd deploy/projects/flyttgo && docker compose exec bauta node dis
 deploy/
   docker-compose.yml, Caddyfile   Caddy: HTTPS for every domain
   sites/<name>.Caddyfile          one site per project (all Caddy can see)
-  projects/<name>/                a complete deployment: PostgreSQL + Bauta, .env, bauta.env, initdb/, README.md
+  projects/<name>/                a complete deployment: PostgreSQL + BautaBase, .env, bauta.env, initdb/, README.md
   registry/projects.json          the project list Studio shows (names, domains, versions: no secrets)
   removed/<name>-<time>/          final backups taken by remove-project (mode 700)
 ```
 
 **What each project has of its own:** a PostgreSQL container and data volume, its database roles, generated secrets (database passwords, JWT secret, backup encryption key), files, functions, backups (and point-in-time recovery with `--pitr`), its domain and site URL, and memory limits (`BAUTA_MEMORY` and `DB_MEMORY` in its `.env`, 1 GB each by default). A project that runs out of memory is restarted alone; the others keep running.
 
-**What is shared:** Caddy, and the `bauta-edge` network that connects Caddy to each project's Bauta container (by the name `bauta-<name>`). Databases are never on it: each is on its project's own network. Caddy mounts only `sites/`, so it never sees a project's secrets.
+**What is shared:** Caddy, and the `bauta-edge` network that connects Caddy to each project's BautaBase container (by the name `bauta-<name>`). Databases are never on it: each is on its project's own network. Caddy mounts only `sites/`, so it never sees a project's secrets.
 
 **Day to day,** a project folder works like a `deploy init` folder: `bauta upgrade --to X.Y.Z --dir deploy/projects/<name>` upgrades one project (backup, rehearsal, automatic rollback), `bauta link` and `bauta doctor --remote` work against its domain, and Studio is at `https://<domain>/studio`. After adding a project to a running server, start it, then run `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile` in `deploy/`.
 
-**Projects in Studio.** `add-project`, `remove-project` and `projects` write `registry/projects.json`: each project's name, domain, Studio address and version, nothing else. Each listed project's Bauta mounts the `registry/` folder read-only at `/data/deployment` (`BAUTA_PROJECTS_REGISTRY`), and Studio shows the list in a project picker in the sidebar and on the **Projects** page (status and version come from each project's public `/health`). Switching opens the other project's Studio, where you sign in with that project's own account: no session, key or permission carries over, and a project never reads another's secrets. Project folders made before the list existed get the mount on the next `add-project` (run `docker compose up -d` in them). A project for someone else (an agency's client, say) can be added with `--unlisted`: it is left out of the list, and its own Studio gets no list. The Projects page also builds the exact `add-project` command from a form; Studio never runs Docker, so creating a project stays a command on the server.
+**Projects in Studio.** `add-project`, `remove-project` and `projects` write `registry/projects.json`: each project's name, domain, Studio address and version, nothing else. Each listed project's BautaBase mounts the `registry/` folder read-only at `/data/deployment` (`BAUTA_PROJECTS_REGISTRY`), and Studio shows the list in a project picker in the sidebar and on the **Projects** page (status and version come from each project's public `/health`). Switching opens the other project's Studio, where you sign in with that project's own account: no session, key or permission carries over, and a project never reads another's secrets. Project folders made before the list existed get the mount on the next `add-project` (run `docker compose up -d` in them). A project for someone else (an agency's client, say) can be added with `--unlisted`: it is left out of the list, and its own Studio gets no list. The Projects page also builds the exact `add-project` command from a form; Studio never runs Docker, so creating a project stays a command on the server.
 
 **Sizing.** Start with the defaults, watch real use with `docker stats` once the apps have traffic, then set each project's limits to what it needs, leaving memory for the system and Caddy. Each database keeps PostgreSQL's default `shared_buffers` (128 MB).
 
-**A server made with `deploy init`** takes more projects too: the first `add-project` points its Caddy at `sites/` and gives its Bauta the name `bauta-main` (`deploy projects` lists it as `main`). Run `docker compose up -d` in `deploy/` afterwards. If `docker-compose.yml` or `Caddyfile` were edited by hand, `add-project` changes nothing and asks you to make these changes yourself:
+**A server made with `deploy init`** takes more projects too: the first `add-project` points its Caddy at `sites/` and gives its BautaBase the name `bauta-main` (`deploy projects` lists it as `main`). Run `docker compose up -d` in `deploy/` afterwards. If `docker-compose.yml` or `Caddyfile` were edited by hand, `add-project` changes nothing and asks you to make these changes yourself:
 
 1. In `docker-compose.yml`, under the `bauta` service, add `networks: { default: { aliases: [bauta-main] } }`; under `caddy`, add the volume `./sites:/etc/caddy/sites:ro` and `networks: [default, edge]`; at the end, add `networks: { edge: { name: bauta-edge } }`.
 2. In `Caddyfile`, proxy to `bauta-main:8000` instead of `bauta:8000`, and add `import /etc/caddy/sites/*.Caddyfile` at the end.
 
-**When to use another server instead:** an app with stricter security or compliance needs (separate machine, separate administrators), one large enough to need the whole machine, or one that must keep running when this server is down. Projects on one server share its disk, CPU, kernel and Docker daemon; a project's Bauta container can reach the others' over `bauta-edge` (as anyone can through Caddy).
+**When to use another server instead:** an app with stricter security or compliance needs (separate machine, separate administrators), one large enough to need the whole machine, or one that must keep running when this server is down. Projects on one server share its disk, CPU, kernel and Docker daemon; a project's BautaBase container can reach the others' over `bauta-edge` (as anyone can through Caddy).
 
 ## Custom domain
 
@@ -91,7 +91,7 @@ Settings → General → **Custom domain** walks through it and checks it:
 
 | Where                                                 | Command                                                                                                                                                                   |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| On the server, even when Bauta won't start            | `docker compose run --rm bauta node dist/index.js check` (`exec` needs it running)                                                                                        |
+| On the server, even when BautaBase won't start        | `docker compose run --rm bauta node dist/index.js check` (`exec` needs it running)                                                                                        |
 | From your machine, against a running server           | `bauta doctor --remote` (after `bauta link`; the token needs `security:read`)                                                                                             |
 | A settings file, before the first start               | `bauta doctor --env-file deploy/bauta.env`                                                                                                                                |
 | Production readiness, for people and deployment tools | `bauta gates --remote [--json]` (with `BAUTA_URL` and `BAUTA_TOKEN`, no project folder is needed; see [deployment security gates](security.md#deployment-security-gates)) |
@@ -154,7 +154,7 @@ What each command that changes a deployment promises. CI runs each one against a
 | Command                        | Changes                                                                                                                                                      | Never                                                                                                                | Run twice                                         | Checked in CI                                                                                                                                                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `deploy init`                  | Writes a new folder (compose, Caddyfile, secrets mode 600)                                                                                                   | Writes into a folder that has a deployment; starts anything                                                          | Refused                                           | Starts healthy, HTTPS, diagnostics, first owner                                                                                                                |
-| `deploy add-project <name>`    | Adds `projects/<name>/` (own database, secrets, network) and `sites/<name>.Caddyfile`; converts a `deploy init` folder into a projects server the first time | Touches another project's database, secrets or files; starts anything                                                | Refused for a name that exists                    | Two projects, each served on its own domain; a table in one isn't in the other; neither project's Bauta can reach the other's database                         |
+| `deploy add-project <name>`    | Adds `projects/<name>/` (own database, secrets, network) and `sites/<name>.Caddyfile`; converts a `deploy init` folder into a projects server the first time | Touches another project's database, secrets or files; starts anything                                                | Refused for a name that exists                    | Two projects, each served on its own domain; a table in one isn't in the other; neither project's BautaBase can reach the other's database                     |
 | `deploy add-standby`           | Adds the standby service (or `standby-server/` for another server), the replication login, `DATABASE_FAILOVER_HOSTS`                                         | Restarts or promotes anything                                                                                        | Refused                                           | The standby is in recovery, follows the primary (a new table appears on it) and the primary reports it in `pg_stat_replication`                                |
 | `deploy add-app-server`        | Adds `app-server-<ip>/`, publishes the database on the private IP, lets that IP in, load-balances Caddy                                                      | Publishes the database on a public address; runs with files on this server's disk                                    | Refused for an IP already added                   | Generated files ([tests](../test/integration/deploy-app-server.test.ts)); no second machine in CI                                                              |
 | `deploy remove-project <name>` | Final backup to `removed/<name>-<time>/` (refusing to remove without a database dump), then `docker compose down --volumes`, deletes the folder and its site | Runs without `--yes` and the name typed again; removes the last project (without `--last`) or `main`                 | Refused (nothing left to remove)                  | Refused without `--yes` and with the wrong name; the backup holds a dump; no containers or volumes left; the other project still answers; the last one is kept |
@@ -164,7 +164,7 @@ What each command that changes a deployment promises. CI runs each one against a
 
 ## Deployment history
 
-Bauta keeps a record of every deployment of the project (`GET /admin/v1/deployments`, Studio →
+BautaBase keeps a record of every deployment of the project (`GET /admin/v1/deployments`, Studio →
 Infrastructure → Deployments, and the latest five on the Overview):
 
 - **Server start:** the first time a server starts on a version (and release) the project has not run
@@ -199,10 +199,10 @@ promoted between them by this. Branches keep their own switcher.
 
 - [ ] `NODE_ENV=production`. The server refuses to start without a JWT secret, or with Sentinel disabled.
 - [ ] `BAUTA_JWT_SECRET` set to at least 48 random bytes (`openssl rand -base64 48`) and stored in a secret manager.
-- [ ] Bauta connects as a **dedicated, non-superuser** database role (see below).
+- [ ] BautaBase connects as a **dedicated, non-superuser** database role (see below).
 - [ ] PostgreSQL is not reachable from the internet.
 - [ ] TLS terminates at a reverse proxy or load balancer. `TRUST_PROXY=true` only if that proxy overwrites `X-Forwarded-For`.
-- [ ] A network-level DDoS provider (Cloudflare, AWS Shield with CloudFront, Google Cloud Armor, Fastly, Akamai or your host's filtering) is in front of the server. Sentinel guards the application: it limits and blocks HTTP requests that reach Bauta, but can't absorb a volumetric flood that fills the link or the server first. Set `TRUST_PROXY` to the provider's address ranges.
+- [ ] A network-level DDoS provider (Cloudflare, AWS Shield with CloudFront, Google Cloud Armor, Fastly, Akamai or your host's filtering) is in front of the server. Sentinel guards the application: it limits and blocks HTTP requests that reach BautaBase, but can't absorb a volumetric flood that fills the link or the server first. Set `TRUST_PROXY` to the provider's address ranges.
 - [ ] `CORS_ORIGINS` lists your web app's origins instead of `*`.
 - [ ] `/metrics` is scraped with the service key, and `/health/ready` is wired to the orchestrator.
 - [ ] `GET /sentinel/v1/audit` reports no critical or high findings.
@@ -212,7 +212,7 @@ promoted between them by this. Branches keep their own switcher.
 
 ## Database role
 
-Run Bauta as a dedicated **non-superuser** owner. A superuser connection lets any injection flaw in your own SQL functions read files and run programs on the database host, so the audit reports it as a finding.
+Run BautaBase as a dedicated **non-superuser** owner. A superuser connection lets any injection flaw in your own SQL functions read files and run programs on the database host, so the audit reports it as a finding.
 
 Run the bootstrap script once as a superuser. It creates the owner and the `anon`, `authenticated` and `service_role` roles. `service_role` needs `BYPASSRLS`, which only a superuser can grant.
 
@@ -232,11 +232,11 @@ CREATE ROLE bauta_api LOGIN NOINHERIT PASSWORD '<strong password>';
 GRANT anon, authenticated TO bauta_api;
 ```
 
-Then set `DATABASE_API_URL=postgres://bauta_api:…@db:5432/app` (same server and database as `DATABASE_URL`) and restart. Bauta refuses to start if the role can do more than become `anon` or `authenticated`.
+Then set `DATABASE_API_URL=postgres://bauta_api:…@db:5432/app` (same server and database as `DATABASE_URL`) and restart. BautaBase refuses to start if the role can do more than become `anon` or `authenticated`.
 
 ### The SQL role for developers
 
-Owners and admins run SQL as the database owner (`sql:owner`). Everyone else who may write SQL (the `developer` role, custom roles, scoped tokens with `sql:write`, MCP agents) runs it as a third role, which has rights on your app schemas only: nothing on Bauta's own tables (`bauta.*`), auth's internals or Sentinel. That's what stops a developer from making themselves an owner. `bauta deploy init` and `bauta deploy add-project` create it as `bauta_sql`. For a deployment made before, run this once as a superuser:
+Owners and admins run SQL as the database owner (`sql:owner`). Everyone else who may write SQL (the `developer` role, custom roles, scoped tokens with `sql:write`, MCP agents) runs it as a third role, which has rights on your app schemas only: nothing on BautaBase's own tables (`bauta.*`), auth's internals or Sentinel. That's what stops a developer from making themselves an owner. `bauta deploy init` and `bauta deploy add-project` create it as `bauta_sql`. For a deployment made before, run this once as a superuser:
 
 ```sql
 CREATE ROLE bauta_sql LOGIN NOINHERIT PASSWORD '<strong password>';
@@ -244,13 +244,13 @@ GRANT anon, authenticated TO bauta_sql;
 GRANT bauta_sql TO bauta;   -- the role DATABASE_URL logs in as
 ```
 
-Then set `DATABASE_SQL_URL=postgres://bauta_sql:…@db:5432/app` and restart. At every start Bauta checks the role (no superuser, owner, `service_role` or row-level-security bypass) and grants it, on `public` and the API's schemas, everything on tables and sequences except `TRIGGER`, `CREATE`, and the default privileges for what comes later. It also gets the non-secret columns of `auth.users` and `REFERENCES` on `auth.users(id)`. Without the role, members without `sql:owner` can still run read-only SQL, but not write with SQL (`403 sql_role_not_configured`), and the posture audit says so.
+Then set `DATABASE_SQL_URL=postgres://bauta_sql:…@db:5432/app` and restart. At every start BautaBase checks the role (no superuser, owner, `service_role` or row-level-security bypass) and grants it, on `public` and the API's schemas, everything on tables and sequences except `TRIGGER`, `CREATE`, and the default privileges for what comes later. It also gets the non-secret columns of `auth.users` and `REFERENCES` on `auth.users(id)`. Without the role, members without `sql:owner` can still run read-only SQL, but not write with SQL (`403 sql_role_not_configured`), and the posture audit says so.
 
 What developers can't do with it: change tables an owner or a migration created (`ALTER`, triggers; data is fine). To hand a table to developers, an owner runs `ALTER TABLE … OWNER TO bauta_sql`. Owner-level work (migrations, database objects, cron jobs, branches, wrappers, pipelines, replicas) needs `sql:owner`.
 
 ## Your own schema
 
-Put your migrations in a directory, named `NNNN_description.sql`, and set `MIGRATIONS_DIR`. They run after Bauta's core migrations, each in a transaction, and are recorded with a checksum:
+Put your migrations in a directory, named `NNNN_description.sql`, and set `MIGRATIONS_DIR`. They run after BautaBase's core migrations, each in a transaction, and are recorded with a checksum:
 
 ```
 migrations-app/
@@ -280,7 +280,7 @@ readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5
 terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)
 ```
 
-On `SIGTERM`, Bauta stops background jobs and accepting connections, closes realtime sockets, lets requests in flight finish (including Edge Function invocations), then stops the function and image workers, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
+On `SIGTERM`, BautaBase stops background jobs and accepting connections, closes realtime sockets, lets requests in flight finish (including Edge Function invocations), then stops the function and image workers, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
 
 ## Observability
 
@@ -312,7 +312,7 @@ Several instances can run behind a load balancer. With Docker, `bauta deploy add
 
 ## A second app server
 
-Database failover (`bauta deploy add-standby`) keeps the data safe when the database's server fails; a second app server keeps the API answering when Bauta's server fails. `bauta deploy add-app-server` prepares a folder for another server that runs Bauta against the same database, and makes Caddy on the first server balance requests over both:
+Database failover (`bauta deploy add-standby`) keeps the data safe when the database's server fails; a second app server keeps the API answering when BautaBase's server fails. `bauta deploy add-app-server` prepares a folder for another server that runs BautaBase against the same database, and makes Caddy on the first server balance requests over both:
 
 ```bash
 npx bauta deploy add-app-server --app-ip 10.0.0.3 --primary-ip 10.0.0.2   # the two servers' private IPs
@@ -322,9 +322,9 @@ Before it does anything, stored files must be in an S3-compatible bucket (`STORA
 
 What it changes:
 
-- **The database** is published on the first server's private IP only (`10.0.0.2:5432`; already done if a standby is on another server), and `initdb/02-app-server-<ip>.sh` adds a `pg_hba.conf` rule for Bauta's two roles from the new server. Run it once on the existing database (the command prints how); a new database volume runs it by itself.
+- **The database** is published on the first server's private IP only (`10.0.0.2:5432`; already done if a standby is on another server), and `initdb/02-app-server-<ip>.sh` adds a `pg_hba.conf` rule for BautaBase's two roles from the new server. Run it once on the existing database (the command prints how); a new database volume runs it by itself.
 - **Caddy** sends requests to whichever server has the fewest connections (`least_conn`). It checks `/health/live` on each server every 5 seconds, and a request that can't reach a server is retried on another for up to 10 seconds, which then skips that server for 30 seconds. Realtime clients reconnect to the other server if theirs stops. Backup and point-in-time recovery requests (`/admin/v1/backups…`) go to the first server while it is up, where their files are.
-- **`app-server-<ip>/`** is the folder to copy to the new server: Bauta only (the same image, read-only, no capabilities), published on its private IP (`--port`, default 8000), and a copy of `bauta.env` with the same secrets, the database at the first server's private IP, and backups and point-in-time recovery off (`BACKUP_ENABLED=false`, `PITR_ENABLED=false`). They keep running on the first server.
+- **`app-server-<ip>/`** is the folder to copy to the new server: BautaBase only (the same image, read-only, no capabilities), published on its private IP (`--port`, default 8000), and a copy of `bauta.env` with the same secrets, the database at the first server's private IP, and backups and point-in-time recovery off (`BACKUP_ENABLED=false`, `PITR_ENABLED=false`). They keep running on the first server.
 - **Sentinel's limits** are shared: `SENTINEL_STORE=memory` becomes `postgres` on both servers (`redis` is kept).
 
 Then: start the database (`docker compose up -d db`), run the `pg_hba.conf` script, start the new server (`docker compose up -d` in its folder), and reload Caddy (`docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`). Run the command again with another `--app-ip` for a third server. For a project on a shared server (`--dir deploy/projects/<name>`), its site in `sites/<name>.Caddyfile` is changed; give each project's app server its own `--port`.
@@ -366,4 +366,4 @@ Afterwards move the final backup off the server, remove the domain's DNS record,
 
 ## Backups
 
-Bauta backs up the database and storage files together every day, and test-restores each backup. For production, set `BACKUP_DIR` to another disk or a network volume, and set `BACKUP_ENCRYPTION_KEY`. See [backups.md](backups.md), which also covers point-in-time recovery.
+BautaBase backs up the database and storage files together every day, and test-restores each backup. For production, set `BACKUP_DIR` to another disk or a network volume, and set `BACKUP_ENCRYPTION_KEY`. See [backups.md](backups.md), which also covers point-in-time recovery.

@@ -4,7 +4,7 @@ Register items: OPS-08, OPS-09, OPS-22, OPS-23, OPS-26, X-07, X-17 (build order 
 
 ## Goal
 
-> A team without DevOps staff can put Bauta on a server securely, know when something is wrong and why, and upgrade without fear: every upgrade is rehearsed on a copy of their data first, and can be undone.
+> A team without DevOps staff can put BautaBase on a server securely, know when something is wrong and why, and upgrade without fear: every upgrade is rehearsed on a copy of their data first, and can be undone.
 
 ## 1. `bauta deploy init`: a secure deployment from one command
 
@@ -12,7 +12,7 @@ Writes a `deploy/` folder for a single server with Docker:
 
 | File                 | Contents                                                                                                                                                                                                                                                                |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker-compose.yml` | PostgreSQL 17 (not published to the internet; health-checked), Bauta (read-only root filesystem, `no-new-privileges`, health-checked, pinned version), Caddy (the only public service: ports 80/443, automatic HTTPS)                                                   |
+| `docker-compose.yml` | PostgreSQL 17 (not published to the internet; health-checked), BautaBase (read-only root filesystem, `no-new-privileges`, health-checked, pinned version), Caddy (the only public service: ports 80/443, automatic HTTPS)                                               |
 | `Caddyfile`          | HTTPS for the domain, security headers, `X-Forwarded-For` set by Caddy (so `TRUST_PROXY=true` is safe)                                                                                                                                                                  |
 | `.env`               | Generated secrets: database passwords, a 64-character JWT secret, a backup encryption key. Production settings: `NODE_ENV=production`, HTTPS URLs, daily encrypted backups, required MFA for owners and admins, optional PITR. Mode `0600`, and listed in `.gitignore`. |
 | `initdb/01-bauta.sh` | Runs once when the database is created: a **non-superuser** owner role, the API roles, and (with `--pitr`) `REPLICATION` plus a replication line in `pg_hba.conf`                                                                                                       |
@@ -61,7 +61,7 @@ For deployments made by `deploy init`, run in `deploy/`:
 1. **Preflight:** the stack is healthy and the diagnostics pass.
 2. **Safety backup:** a new backup, which must pass its restore test.
 3. **Rehearsal:** the backup is restored into a scratch database, and the **new version's** migrations run against it (`docker run <new image> node dist/index.js migrate`). If they fail, the upgrade stops here: nothing has changed.
-4. **Switch:** pull the new image, set `BAUTA_VERSION`, recreate the Bauta container, and wait for `/health/ready` to report the new version.
+4. **Switch:** pull the new image, set `BAUTA_VERSION`, recreate the BautaBase container, and wait for `/health/ready` to report the new version.
 5. **Rollback, automatically:** if the new version doesn't become ready, the previous version is started again. If the previous version can't start either (the new migrations changed the schema), the safety backup is restored in place.
 6. **Record:** every step goes in `deploy/.upgrade.json`, and `bauta upgrade --rollback` undoes the last upgrade on request.
 

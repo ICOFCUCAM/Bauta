@@ -70,7 +70,7 @@ const channelKey = (topic: string, priv: boolean) => `${priv ? 'p' : 'o'}:${topi
 
 /**
  * Broadcast and Presence. Messages fan out through Postgres NOTIFY so every
- * Bauta instance delivers them; presence is gossiped the same way with
+ * BautaBase instance delivers them; presence is gossiped the same way with
  * periodic re-announcement, and entries from instances that stop announcing
  * expire. Private channels are authorized by RLS on realtime.messages.
  */

@@ -85,7 +85,7 @@ const metadata = () => `<?xml version="1.0"?>
   </md:IDPSSODescriptor>
 </md:EntityDescriptor>`;
 
-/** XML Encryption of the signed assertion to Bauta's certificate: AES-256-GCM, key by RSA-OAEP. */
+/** XML Encryption of the signed assertion to BautaBase's certificate: AES-256-GCM, key by RSA-OAEP. */
 function encrypt(assertion: string, cert: string) {
   const key = randomBytes(32);
   const iv = randomBytes(12);
@@ -167,11 +167,11 @@ const logoutRequest = (nameId: string) => {
   return `<samlp:LogoutRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_l${randomUUID()}" Version="2.0" IssueInstant="${now.toISOString()}" NotOnOrAfter="${new Date(now.getTime() + 300_000).toISOString()}" Destination="${s.ctx.cfg.auth.externalUrl}/auth/v1/sso/saml/slo"><saml:Issuer>${IDP}</saml:Issuer><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">${nameId}</saml:NameID><samlp:SessionIndex>_s42</samlp:SessionIndex></samlp:LogoutRequest>`;
 };
 
-test('SAML: Bauta’s metadata offers encryption and logout; encrypted assertions are decrypted and can be required', async () => {
+test('SAML: BautaBase’s metadata offers encryption and logout; encrypted assertions are decrypted and can be required', async () => {
   const meta = await req('GET', '/auth/v1/sso/saml/metadata');
   assert.match(meta.body, /SingleLogoutService[^>]+\/auth\/v1\/sso\/saml\/slo/);
   assert.match(meta.body, /KeyDescriptor use="encryption"/);
-  assert.ok(meta.body.includes(body(sp.cert)), 'Bauta’s certificate is published for encryption');
+  assert.ok(meta.body.includes(body(sp.cert)), 'BautaBase’s certificate is published for encryption');
 
   const created = await req(
     'POST',
@@ -185,7 +185,7 @@ test('SAML: Bauta’s metadata offers encryption and logout; encrypted assertion
   assert.equal(provider.saml.want_encrypted_assertions, false);
   assert.equal(provider.sp.encryption, true);
 
-  // Encrypted to Bauta: decrypted, then its signature checked.
+  // Encrypted to BautaBase: decrypted, then its signature checked.
   await signIn(provider.id, 'enc@corp.example', sp.cert);
   // Encrypted to someone else's key: refused.
   const wrongKey = await acs(
@@ -210,12 +210,12 @@ test('SAML: Bauta’s metadata offers encryption and logout; encrypted assertion
   await req('DELETE', `/auth/v1/admin/sso/providers/${provider.id}`, undefined, service);
 });
 
-test('SAML Single Logout: the identity provider signs a user out of Bauta, and Bauta signs them out of it', async () => {
+test('SAML Single Logout: the identity provider signs a user out of BautaBase, and BautaBase signs them out of it', async () => {
   const provider = (
     await req('POST', '/auth/v1/admin/sso/providers', { metadata_xml: metadata(), domains: ['corp.example'] }, service)
   ).json();
 
-  // IdP-initiated: a signed LogoutRequest ends every Bauta session of that user, and Bauta answers.
+  // IdP-initiated: a signed LogoutRequest ends every BautaBase session of that user, and BautaBase answers.
   const a1 = await signIn(provider.id, 'ada@corp.example');
   const a2 = await signIn(provider.id, 'ada@corp.example');
   const bob = await signIn(provider.id, 'bob@corp.example');
@@ -230,7 +230,7 @@ test('SAML Single Logout: the identity provider signs a user out of Bauta, and B
   const answer = new URL(out.headers.location as string);
   assert.equal(answer.origin + answer.pathname, 'https://idp.example/slo');
   assert.equal(answer.searchParams.get('RelayState'), 'back');
-  assert.ok(answer.searchParams.get('Signature'), 'Bauta signs its LogoutResponse with its own key');
+  assert.ok(answer.searchParams.get('Signature'), 'BautaBase signs its LogoutResponse with its own key');
   assert.match(inflate(answer.searchParams.get('SAMLResponse')!), /LogoutResponse[\s\S]+status:Success/);
   const a1r = await refresh(a1.refresh);
   assert.notEqual(a1r.statusCode, 200, a1r.body);
@@ -241,7 +241,7 @@ test('SAML Single Logout: the identity provider signs a user out of Bauta, and B
   );
   assert.equal(audited.rows[0].n, 1);
 
-  // SP-initiated: the user signs out of Bauta (sessions end now) and is sent to the IdP.
+  // SP-initiated: the user signs out of BautaBase (sessions end now) and is sent to the IdP.
   const c = await signIn(provider.id, 'cy@corp.example');
   assert.equal((await req('POST', '/auth/v1/sso/saml/logout', {})).statusCode, 401, 'needs a signed-in user');
   const site = s.ctx.cfg.auth.siteUrl.replace(/\/$/, '');
@@ -249,11 +249,11 @@ test('SAML Single Logout: the identity provider signs a user out of Bauta, and B
   assert.equal(go.statusCode, 200, go.body);
   const url = new URL(go.json().url);
   assert.equal(url.origin + url.pathname, 'https://idp.example/slo');
-  assert.ok(url.searchParams.get('Signature'), 'Bauta signs its LogoutRequest');
+  assert.ok(url.searchParams.get('Signature'), 'BautaBase signs its LogoutRequest');
   const sent = inflate(url.searchParams.get('SAMLRequest')!);
   assert.match(sent, /cy@corp\.example/);
   assert.match(sent, /_s42/);
-  assert.notEqual((await refresh(c.refresh)).statusCode, 200, 'Bauta’s sessions end before the IdP answers');
+  assert.notEqual((await refresh(c.refresh)).statusCode, 200, 'BautaBase’s sessions end before the IdP answers');
   const requestId = /\bID="([^"]+)"/.exec(sent)![1];
 
   // A logout request is never taken as a pending sign-in.
@@ -273,7 +273,7 @@ test('SAML Single Logout: the identity provider signs a user out of Bauta, and B
   // A LogoutResponse to no request of ours is refused.
   assert.equal((await slo(redirectQuery('SAMLResponse', logoutResponse('_nope'), idp.key))).statusCode, 400);
 
-  // A user who didn't sign in with SAML signs out of Bauta only.
+  // A user who didn't sign in with SAML signs out of BautaBase only.
   const local = await req('POST', '/auth/v1/signup', { email: 'local@example.com', password: 'a-long-password-1' });
   if (local.json().access_token) {
     const r = await req('POST', '/auth/v1/sso/saml/logout', {}, local.json().access_token);

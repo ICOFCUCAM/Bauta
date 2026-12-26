@@ -27,7 +27,7 @@ What must be finished **before** Stripe is fully configured is in [BEFORE-STRIPE
 | --- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | 7   | Homepage "Start building" quick start; `/docs/quick-start` (from README "Quick start")              | `git clone https://github.com/ICOFCUCAM/Bauta` | The licensed install: buy or start a plan → licence key → `bauta deploy init` pulling the image from the private registry (or a download) | Stripe; licence keys; private registry (`docs/licensing/LICENCE_TRANSITION_PLAN.md` §5A, on the licensing branch) |
 | 8   | SDK install steps: `/docs/client-python`, `/docs/client-dart`, `/docs/client-swift`, `/docs/client` | Install from the GitHub repository             | Install from npm, PyPI, pub.dev and Maven, or from the public SDK repository                                                              | Same as 6                                                                                                         |
-| 9   | Footer base line                                                                                    | "Apache-2.0 · Bauta"                           | "© 2026 Wankong LLC. Bauta is proprietary software."                                                                                      | The licence switch                                                                                                |
+| 9   | Footer base line                                                                                    | "Apache-2.0 · BautaBase"                       | "© 2026 Wankong LLC. BautaBase is proprietary software."                                                                                  | The licence switch                                                                                                |
 
 ## Add new, required by Stripe
 
@@ -51,9 +51,9 @@ Worth building, but they need something that needs the owner's approval first.
 
 ## Not adding back
 
-| Removed                                                                       | Why not                                                                                   |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Footer → Project → "Contributing" (`726e052`)                                 | Bauta doesn't take outside contributions. A public SDK repository can have its own guide. |
-| Link to the screenshot script (`726e052`)                                     | Internal tooling; the note now says the screenshots are captured from the product itself. |
-| "Open source" wording (`be2d407`)                                             | Not accurate: Bauta is proprietary.                                                       |
-| Release procedure (`docs/releasing.md`), not published in `/docs` (`eae23b7`) | Internal maintainer process.                                                              |
+| Removed                                                                       | Why not                                                                                       |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Footer → Project → "Contributing" (`726e052`)                                 | BautaBase doesn't take outside contributions. A public SDK repository can have its own guide. |
+| Link to the screenshot script (`726e052`)                                     | Internal tooling; the note now says the screenshots are captured from the product itself.     |
+| "Open source" wording (`be2d407`)                                             | Not accurate: BautaBase is proprietary.                                                       |
+| Release procedure (`docs/releasing.md`), not published in `/docs` (`eae23b7`) | Internal maintainer process.                                                                  |

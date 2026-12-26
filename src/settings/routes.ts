@@ -98,7 +98,7 @@ export function settingsRoutes(app: FastifyInstance, ctx: Ctx, store: SettingsSt
       if (!mine.rows[0]?.ssl)
         throw new ApiError(
           422,
-          'Bauta’s database connection is not encrypted, so it could not start again: add sslmode=require (or verify-full) to DATABASE_URL and turn ssl on in PostgreSQL first',
+          'BautaBase’s database connection is not encrypted, so it could not start again: add sslmode=require (or verify-full) to DATABASE_URL and turn ssl on in PostgreSQL first',
           'would_break_startup',
         );
     }
@@ -183,7 +183,11 @@ export function settingsRoutes(app: FastifyInstance, ctx: Ctx, store: SettingsSt
     await requireService(ctx, req);
     const body = (req.body ?? {}) as { values?: unknown; format?: unknown };
     if (body.format !== undefined && body.format !== 'bauta-settings')
-      throw new ApiError(400, 'This is not a Bauta settings file (format must be "bauta-settings")', 'invalid_file');
+      throw new ApiError(
+        400,
+        'This is not a BautaBase settings file (format must be "bauta-settings")',
+        'invalid_file',
+      );
     if (!body.values || typeof body.values !== 'object' || Array.isArray(body.values))
       throw new ApiError(400, 'Send a settings file: {"values": {"SETTING": value}}');
     const changes: {
@@ -246,9 +250,9 @@ export function settingsRoutes(app: FastifyInstance, ctx: Ctx, store: SettingsSt
       await mailer.verify();
       await mailer.send({
         to,
-        subject: 'Bauta test email',
-        text: 'This is a test email from your Bauta project. Your email settings work.',
-        html: '<p>This is a test email from your Bauta project. Your email settings work.</p>',
+        subject: 'BautaBase test email',
+        text: 'This is a test email from your BautaBase project. Your email settings work.',
+        html: '<p>This is a test email from your BautaBase project. Your email settings work.</p>',
       });
     } catch (e) {
       throw new ApiError(502, `The email server refused: ${(e as Error).message}`, 'smtp_error');

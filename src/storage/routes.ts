@@ -2,7 +2,7 @@ import { parseFormUpload } from './multipart.js';
 
 /**
  * Supabase's storage client builds full URLs by prefixing /storage/v1 itself, so it gets paths
- * relative to it (design 10); Bauta's clients get the full path, as documented.
+ * relative to it (design 10); BautaBase's clients get the full path, as documented.
  */
 const forClient = (req: { headers: Record<string, unknown> }, path: string) =>
   /^supabase-/.test(String(req.headers['x-client-info'] ?? '')) ? path.replace(/^\/storage\/v1/, '') : path;

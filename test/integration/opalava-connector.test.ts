@@ -268,7 +268,7 @@ async function user(email: string) {
   };
 }
 
-/** The userRef OPALAVA would see for a user, by making Bauta send an event about them. */
+/** The userRef OPALAVA would see for a user, by making BautaBase send an event about them. */
 async function userRefFor(id: string) {
   s.ctx.sentinel.record({ ip: '203.0.113.200', kind: 'token_reuse', severity: 4, detail: { user_id: id } });
   await s.ctx.sentinel.flush();
@@ -337,7 +337,7 @@ test('every test vector: keys, canonical forms, signed messages and decisions', 
     results.add(got);
   }
   assert.ok(results.has('held') && results.has('protocol_mismatch') && results.has('valid'));
-  // The event cases: the fake OPALAVA's checker agrees with every one, and Bauta's sanitizer never
+  // The event cases: the fake OPALAVA's checker agrees with every one, and BautaBase's sanitizer never
   // lets a refused one through as it is.
   const evs = VECTORS.events.cases as { name: string; event: Record<string, unknown>; expected: string }[];
   assert.equal(evs.length, 19);
@@ -658,7 +658,7 @@ test('a decision inside the notBefore grace is valid but waits until notBefore',
   assert.equal(feedback('decision.applied', later.decisionId).length, 1);
 });
 
-test('the other actions, each with Bauta’s own mechanism', async () => {
+test('the other actions, each with BautaBase’s own mechanism', async () => {
   const ada = await user('ada.opalava@example.com');
   const ref = await userRefFor(ada.id);
   assert.match(ref, /^u_[0-9a-f]{32}$/);
@@ -898,7 +898,7 @@ test('events carry no email, token, body, query string or file name', async () =
     assert.ok(cleanEvent(e), 'every event passes the allowlist');
     assert.deepEqual(cleanEvent(e), e);
   }
-  // Every batch is signed with Bauta's key, in sequence, with the audit chain head.
+  // Every batch is signed with BautaBase's key, in sequence, with the audit chain head.
   for (const b of sent) {
     assert.ok(verifySignature(opa.bautaKey, b.payload, b.signature));
     assert.ok(b.payload.auditHead === null || /^[0-9a-f]{64}$/.test((b.payload.auditHead as { hash: string }).hash));
@@ -911,7 +911,7 @@ test('events carry no email, token, body, query string or file name', async () =
 });
 
 test('409 with expected: the batch is resent under the expected sequence, ahead or behind', async () => {
-  // OPALAVA already has more than Bauta thinks (e.g. Bauta's database was restored): Bauta sends
+  // OPALAVA already has more than BautaBase thinks (e.g. BautaBase's database was restored): BautaBase sends
   // the same events again under the sequence OPALAVA expects, so none are lost.
   const next = (await status()).events.next_sequence;
   opa.once.push({ status: 409, body: { error: 'sequence_conflict', expected: next + 3 } });
@@ -928,7 +928,7 @@ test('409 with expected: the batch is resent under the expected sequence, ahead 
     'the events of the conflicting batch are sent',
   );
   assert.equal((await status()).events.next_sequence, next + 4);
-  // OPALAVA lost batches it had accepted: Bauta sends under the expected sequence, counting them as dropped.
+  // OPALAVA lost batches it had accepted: BautaBase sends under the expected sequence, counting them as dropped.
   s.ctx.sentinel.record({ ip: '203.0.113.41', kind: 'rate_limited', severity: 2 });
   await s.ctx.sentinel.flush();
   const lostFrom = opa.batches.at(-1)!.payload.sequence;
@@ -999,7 +999,7 @@ test('while OPALAVA is unreachable requests are unaffected and the spool stays b
   s.ctx.cfg.opalava.spoolMaxRows = 50_000;
 });
 
-test('Bauta rotates its key; batches are then signed with the new one', async () => {
+test('BautaBase rotates its key; batches are then signed with the new one', async () => {
   const r = await admin('POST', '/admin/v1/opalava/rotate-key');
   assert.equal(r.statusCode, 200, r.body);
   assert.equal(r.json().opalava_shows_same, true);
@@ -1055,7 +1055,7 @@ test('a credential OPALAVA revokes marks the connection revoked and sending stop
   assert.equal((await admin('POST', '/admin/v1/opalava/disconnect')).statusCode, 200);
 });
 
-test('after a 401, applied restrictions stay until they expire or Bauta disconnects', async () => {
+test('after a 401, applied restrictions stay until they expire or BautaBase disconnects', async () => {
   opa.decisions = [];
   const r = await admin('POST', '/admin/v1/opalava/connect', { url: opa.url, enrollment_token: 'oet_valid_token_3' });
   assert.equal(r.statusCode, 200, r.body);

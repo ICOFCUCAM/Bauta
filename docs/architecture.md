@@ -2,10 +2,10 @@
 
 ![Applications reach PostgreSQL through Sentinel; Auth, Storage, Realtime, Edge Functions and Webhooks run on it, on your own infrastructure](images/architecture/overview.svg)
 
-Bauta is a single Node.js process in front of PostgreSQL. All authorization lives in the database. The HTTP layer handles authentication, translation and defence.
+BautaBase is a single Node.js process in front of PostgreSQL. All authorization lives in the database. The HTTP layer handles authentication, translation and defence.
 
 ```
-             ┌──────────────────────────── Bauta ────────────────────────────┐
+             ┌──────────────────────────── BautaBase ────────────────────────────┐
  client ───▶ │ Sentinel (onRequest)  →  route  →  Sentinel (preHandler, body)  →  │
              │   blocklist · rate limit · WAF on path/query/headers              │
              │                                                                   │

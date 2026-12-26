@@ -11,7 +11,7 @@ import { parseEnv } from '../../src/cli/project.js';
 import type { Io } from '../../src/cli/out.js';
 import { loadConfig } from '../../src/config.js';
 
-/** `bauta deploy add-standby`: the standby database Bauta fails over to (docs/database.md#failover). */
+/** `bauta deploy add-standby`: the standby database BautaBase fails over to (docs/database.md#failover). */
 let work: string;
 const capture = (): Io & { text: () => string } => {
   const lines: string[] = [];
@@ -39,7 +39,7 @@ after(async () => {
   await rm(work, { recursive: true, force: true });
 });
 
-test('a standby on the same server: valid compose, private secrets, Bauta set up to fail over', async () => {
+test('a standby on the same server: valid compose, private secrets, BautaBase set up to fail over', async () => {
   const dir = path.join(work, 'one');
   assert.equal((await run('deploy', 'init', dir, '--domain', 'api.example.com', '--yes')).code, 0);
   const r = await run('deploy', 'add-standby', '--dir', dir);

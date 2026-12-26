@@ -111,7 +111,7 @@ export interface WriteInput {
    */
   replaces?: string | null;
   /**
-   * The file comes from a client (not Bauta itself): run Sentinel's upload checks on it. `ip` is
+   * The file comes from a client (not BautaBase itself): run Sentinel's upload checks on it. `ip` is
    * the uploader's address, for the security log.
    */
   inspect?: { ip?: string };
@@ -188,7 +188,7 @@ export class StorageEngine {
     return b;
   }
 
-  /** Should new files in this bucket be encrypted by Bauta? */
+  /** Should new files in this bucket be encrypted by BautaBase? */
   private encrypts(b: BucketRow) {
     if (!(b.encrypted || this.cfg.storage.encryption.all)) return false;
     if (!this.keys)

@@ -5,7 +5,7 @@ import { canSee, refresh, reportError } from '../main.js';
 
 /**
  * Settings → OPALAVA and Operate → Security decisions (docs/security.md#opalava-connector).
- * Bauta connects to OPALAVA; OPALAVA never connects to Bauta. Decisions are applied only for the
+ * BautaBase connects to OPALAVA; OPALAVA never connects to BautaBase. Decisions are applied only for the
  * classes an owner made automatic, or here by an admin, and never before the owner has confirmed
  * that OPALAVA's key fingerprints match what OPALAVA's own screen shows.
  */
@@ -79,14 +79,14 @@ export async function opalavaPage() {
             name: 'enrollment_token',
             label: 'Enrollment token',
             required: true,
-            hint: 'In OPALAVA, create a "Bauta installation" source: it shows a one-use token that expires within 24 hours.',
+            hint: 'In OPALAVA, create a "BautaBase installation" source: it shows a one-use token that expires within 24 hours.',
           },
           { name: 'name', label: 'Name shown in OPALAVA', placeholder: 'Production' },
         ],
         'Connect',
         {
           intro:
-            'Bauta makes every connection: it sends security events (metadata only) and fetches signed decisions. OPALAVA gets no credential for Bauta.',
+            'BautaBase makes every connection: it sends security events (metadata only) and fetches signed decisions. OPALAVA gets no credential for BautaBase.',
         },
       );
       if (!v) return;
@@ -117,7 +117,7 @@ export async function opalavaPage() {
         h(
           'p',
           { class: 'muted' },
-          'Nothing is sent anywhere while Bauta is not connected. Once connected, every decision class is off by default: decisions wait in Security decisions for an admin.',
+          'Nothing is sent anywhere while BautaBase is not connected. Once connected, every decision class is off by default: decisions wait in Security decisions for an admin.',
         ),
       ),
     );
@@ -147,7 +147,7 @@ export async function opalavaPage() {
   const disconnect = async () => {
     if (
       !(await confirmDialog(
-        'Disconnect from OPALAVA? Bauta tells OPALAVA if it can, forgets the credential and OPALAVA’s keys, and lifts every restriction OPALAVA caused.',
+        'Disconnect from OPALAVA? BautaBase tells OPALAVA if it can, forgets the credential and OPALAVA’s keys, and lifts every restriction OPALAVA caused.',
         'Disconnect',
       ))
     )
@@ -194,8 +194,11 @@ export async function opalavaPage() {
             h('button', { class: 'ghost', onclick: autoApply }, 'Automatic classes'),
             h(
               'button',
-              { class: 'ghost', onclick: act(() => api.post('/admin/v1/opalava/rotate-key'), 'Bauta’s key replaced') },
-              'Rotate Bauta’s key',
+              {
+                class: 'ghost',
+                onclick: act(() => api.post('/admin/v1/opalava/rotate-key'), 'BautaBase’s key replaced'),
+              },
+              'Rotate BautaBase’s key',
             ),
             h('button', { class: 'danger', onclick: disconnect }, 'Disconnect'),
           ]
@@ -222,7 +225,7 @@ export async function opalavaPage() {
       h(
         'div',
         { class: 'card' },
-        h('h2', null, 'Bauta’s key'),
+        h('h2', null, 'BautaBase’s key'),
         h('p', { class: 'muted' }, 'OPALAVA shows this fingerprint for this installation.'),
         fingerprint(s.bauta_key.fingerprint_display),
         h('p', { class: 'fine muted' }, s.bauta_key.key_id),

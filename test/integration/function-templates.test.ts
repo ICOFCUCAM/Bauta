@@ -303,7 +303,7 @@ test('send emails: the key goes as a bearer token, the email API’s answer come
   const sent = seen.filter((x) => x.path === '/emails').at(-1)!;
   assert.equal(sent.headers.authorization, 'Bearer re_test_key');
   assert.deepEqual(sent.body, {
-    from: 'Bauta <onboarding@resend.dev>',
+    from: 'BautaBase <onboarding@resend.dev>',
     to: 'ada@example.com',
     subject: 'Hi',
     html: '<p>Hello</p>',

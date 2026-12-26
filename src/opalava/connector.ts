@@ -49,10 +49,10 @@ import {
 } from './protocol.js';
 
 /**
- * The OPALAVA connector, Bauta's side of protocol bauta-opalava/1 (docs/security.md#opalava-connector).
+ * The OPALAVA connector, BautaBase's side of protocol bauta-opalava/1 (docs/security.md#opalava-connector).
  *
- * Bauta makes every connection: it enrolls, sends events and fetches decisions; OPALAVA never
- * calls Bauta. Off until an owner connects. Collecting, sending, fetching and expiring run on the
+ * BautaBase makes every connection: it enrolls, sends events and fetches decisions; OPALAVA never
+ * calls BautaBase. Off until an owner connects. Collecting, sending, fetching and expiring run on the
  * leader only, from a timer, never in a request. Every decision is checked (protocol §6.2), stored
  * with its outcome, and applied only for action classes the owner switched to automatic, or by an
  * admin from the Security decisions inbox; never before the owner has confirmed OPALAVA's key
@@ -68,7 +68,7 @@ const TICK_MS = 1_000;
 const SOURCE_BATCH = 2_000;
 const FETCH_TIMEOUT_MS = 15_000;
 
-/** Decisions that never reached Bauta's checks for the content: their ids are not trusted. */
+/** Decisions that never reached BautaBase's checks for the content: their ids are not trusted. */
 const UNAUTHENTIC: CheckResult[] = ['protocol_mismatch', 'unknown_key', 'bad_signature', 'wrong_installation'];
 
 /**
@@ -170,7 +170,7 @@ export interface DecisionRow {
   lifted_at: Date | null;
 }
 
-/** A decision Bauta refuses for its own reasons (reported as local_policy). */
+/** A decision BautaBase refuses for its own reasons (reported as local_policy). */
 class LocalPolicy extends Error {}
 
 const nowIso = () => new Date().toISOString();
@@ -229,7 +229,7 @@ export class OpalavaConnector {
       const conn = await this.connection();
       if (!conn) return;
       // Revoked by OPALAVA (§7): nothing is sent or fetched, but restrictions already applied
-      // still expire on their own schedule until Bauta disconnects.
+      // still expire on their own schedule until BautaBase disconnects.
       if (conn.status !== 'active') return void (await this.step('expire', () => this.expire()));
       const now = Date.now();
       await this.step('collect', () => this.collect(conn));
@@ -382,8 +382,8 @@ export class OpalavaConnector {
     if (new URL(url).search || new URL(url).hash) throw new ApiError(400, 'The OPALAVA URL must not have a query');
     const token = typeof input.enrollmentToken === 'string' ? input.enrollmentToken.trim() : '';
     if (!token || token.length > 500 || !/^[\x21-\x7e]+$/.test(token))
-      throw new ApiError(400, 'enrollmentToken is required (from OPALAVA: a Bauta installation source)');
-    const name = String(input.name ?? (this.ctx.cfg.projectName || 'Bauta')).slice(0, 100) || 'Bauta';
+      throw new ApiError(400, 'enrollmentToken is required (from OPALAVA: a BautaBase installation source)');
+    const name = String(input.name ?? (this.ctx.cfg.projectName || 'BautaBase')).slice(0, 100) || 'BautaBase';
     const kp = generateKeyPair();
     const keyId = keyIdFor();
     const priv = privateKeyFromDer(kp.privateDer);
@@ -427,7 +427,7 @@ export class OpalavaConnector {
     const returned = String(b.bautaKeyFingerprint ?? '')
       .replace(/\s+/g, '')
       .toLowerCase();
-    if (returned !== mine && returned !== mine.slice(0, 32)) fail('it shows another fingerprint for Bauta’s key');
+    if (returned !== mine && returned !== mine.slice(0, 32)) fail('it shows another fingerprint for BautaBase’s key');
     const keys = Array.isArray(b.opalavaKeys) ? b.opalavaKeys.slice(0, 20) : [];
     if (!keys.length) fail('no OPALAVA keys');
     const pinned: { keyId: string; publicKey: string; fp: string }[] = [];
@@ -631,7 +631,7 @@ export class OpalavaConnector {
 
   // ------------------------------------------------------------------ events (§5)
 
-  /** Read what happened since the cursors from Bauta's own records, into the spool. */
+  /** Read what happened since the cursors from BautaBase's own records, into the spool. */
   async collect(conn: ConnRow) {
     const cur = { ...conn.cursors };
     const refs = this.refMaker(conn);
@@ -727,7 +727,7 @@ export class OpalavaConnector {
     if (r.status === 409 && Number.isSafeInteger(r.json?.expected) && (r.json!.expected as number) >= 1) {
       const expected = r.json!.expected as number;
       // This batch goes again under the sequence OPALAVA expects (§5). When OPALAVA is ahead (this
-      // sequence was accepted with another payload, e.g. after Bauta's database was restored), it
+      // sequence was accepted with another payload, e.g. after BautaBase's database was restored), it
       // does not hold these events, and ignores any whose id it already has. When it is behind
       // (it lost batches it had accepted), the events of the lost batches are counted as dropped.
       const lost = (
@@ -858,7 +858,7 @@ export class OpalavaConnector {
       now: Date.now(),
     };
     const unconfirmed = new Map(keys.filter((k) => !k.confirmed_at).map((k) => [k.key_id, k.public_key]));
-    // Signed by a key Bauta pinned but the owner has not confirmed yet: verified and held, never applied.
+    // Signed by a key BautaBase pinned but the owner has not confirmed yet: verified and held, never applied.
     const result = checkDecision(msg, {
       ...state,
       confirmedKey: (id) => confirmed.get(id),
@@ -1088,7 +1088,7 @@ export class OpalavaConnector {
     return rows[0];
   }
 
-  // ------------------------------------------------------------------ applying (Bauta's policy)
+  // ------------------------------------------------------------------ applying (BautaBase's policy)
 
   private async apply(row: DecisionRow, by: string): Promise<DecisionRow> {
     const action = row.action as Action;
@@ -1208,7 +1208,7 @@ export class OpalavaConnector {
     }
   }
 
-  /** Do what the decision says with Bauta's own mechanisms; returns the restriction to record, if any. */
+  /** Do what the decision says with BautaBase's own mechanisms; returns the restriction to record, if any. */
   private async perform(
     row: DecisionRow,
     action: Action,
@@ -1516,7 +1516,7 @@ export class OpalavaConnector {
     return { ...s.spool, by_type: Object.fromEntries(types.rows.map((r) => [r.type, r.n])) };
   }
 
-  /** Verify a signed message against Bauta's own current key (tests and diagnostics). */
+  /** Verify a signed message against BautaBase's own current key (tests and diagnostics). */
   async verifyOwn(msg: SignedMessage) {
     const conn = await this.connection();
     return !!conn && verifySignature(conn.public_key, msg.payload, msg.signature);

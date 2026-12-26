@@ -232,7 +232,7 @@ function pgStatus(code: string): [number, string] | undefined {
   return undefined;
 }
 
-/** PostgREST's error codes for the equivalent Bauta errors, for Supabase clients (design 10). */
+/** PostgREST's error codes for the equivalent BautaBase errors, for Supabase clients (design 10). */
 const POSTGREST_CODES: Record<string, string> = {
   not_single: 'PGRST116',
   unknown_relation: 'PGRST205',
@@ -269,7 +269,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
               }),
             },
           },
-    // A hop count trusts that many proxies nearest to Bauta (the types take it as a function).
+    // A hop count trusts that many proxies nearest to BautaBase (the types take it as a function).
     trustProxy:
       typeof cfg.sentinel.trustProxy === 'number'
         ? (
@@ -460,7 +460,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     if (m.type === 'access') access.forgetRemote(m);
   });
   // Schema changes reach every server: the one that saw the change tells the others at once, and
-  // each checks every few seconds for DDL run outside Bauta (psql, a migration tool).
+  // each checks every few seconds for DDL run outside BautaBase (psql, a migration tool).
   schema.onChange = () => void coordinator.publish({ type: 'schema' });
   coordinator.on((m) => {
     if (m.type === 'schema') void schema.reloadIfChanged().catch((e) => warn(`schema reload failed: ${e.message}`));
@@ -1207,7 +1207,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     downloads,
   });
   // The Sentinel workspace's API needs the licence too (server-side, not only hidden in Studio).
-  // The audit log (/sentinel/v1/audit-log…) is Bauta's own and is always available. Callers are
+  // The audit log (/sentinel/v1/audit-log…) is BautaBase's own and is always available. Callers are
   // authenticated first, so the licence state is told only to administrators.
   const ADVANCED_SENTINEL = new Set([
     'POST /sentinel/v1/rules',

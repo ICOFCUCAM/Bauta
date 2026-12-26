@@ -15,7 +15,7 @@ import type { DbLike, UserRow } from './users.js';
  * Device trust and sign-in risk.
  *
  * A device is a browser or app a user signs in from. The app sends a long-lived random identifier
- * of its own in the X-Device-Id header (kept in local storage, for example); Bauta stores only an
+ * of its own in the X-Device-Id header (kept in local storage, for example); BautaBase stores only an
  * HMAC of it, so the table can't be used to recognise a device elsewhere. Without the header (any
  * Supabase client as it is) the device is told apart by its user agent instead, and marked
  * unidentified. Each session records its device; signing a device out ends its sessions.

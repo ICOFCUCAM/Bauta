@@ -1118,7 +1118,7 @@ export class PitrService {
     if (!existsSync(path.join(directory, 'postgresql.conf'))) {
       await writeFile(
         path.join(directory, 'postgresql.conf'),
-        "# Created by Bauta: the source server keeps its configuration outside the data directory.\nlisten_addresses = 'localhost'\n",
+        "# Created by BautaBase: the source server keeps its configuration outside the data directory.\nlisten_addresses = 'localhost'\n",
       );
       rec.details.push('The source keeps postgresql.conf outside its data directory: a minimal one was written');
     }
@@ -1132,7 +1132,7 @@ export class PitrService {
       path.join(directory, 'postgresql.auto.conf'),
       [
         '',
-        `# Added by Bauta point-in-time recovery ${rec.id}`,
+        `# Added by BautaBase point-in-time recovery ${rec.id}`,
         `restore_command = 'test -f "bauta_wal/%f" && cp "bauta_wal/%f" "%p"'`,
         `recovery_target_time = '${pgRecoveryTime(rec.target_time)}'`,
         `recovery_target_action = 'promote'`,
@@ -1511,11 +1511,11 @@ It replays the WAL to the target time, then promotes itself. Look at the data.
 
 ## Switch over
 
-1. Stop Bauta (or put it behind a maintenance page) and stop the old PostgreSQL.
+1. Stop BautaBase (or put it behind a maintenance page) and stop the old PostgreSQL.
 2. Either run PostgreSQL on this folder in place of the old data directory (for Docker: copy it into the
    database volume, owned by the postgres user, mode 0700), or keep it where it is and point
    \`DATABASE_URL\` at it.
-3. Start Bauta. Take a new base backup from Studio (Backups → Point-in-time recovery): recovery
+3. Start BautaBase. Take a new base backup from Studio (Backups → Point-in-time recovery): recovery
    started a new timeline.
 
 Stored files are not part of point-in-time recovery: keep the current \`STORAGE_DIR\`, or restore the

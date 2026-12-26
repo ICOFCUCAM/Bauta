@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Bauta's architecture artwork, in three levels, generated from one set of parts so every
+ * BautaBase's architecture artwork, in three levels, generated from one set of parts so every
  * surface shares the same geometry, palette and materials:
  *
  *   Level 1 (hero)     – the full architecture on the homepage (hand-built in site/index.html).
@@ -228,7 +228,7 @@ const LEVEL2 = {
     svg(
       360,
       240,
-      'PostgreSQL at the centre of Bauta: one database, standing on its own plinth',
+      'PostgreSQL at the centre of BautaBase: one database, standing on its own plinth',
       `<ellipse cx="180" cy="150" rx="170" ry="100" fill="url(#wash)"/>
 <ellipse cx="180" cy="226" rx="150" ry="12" fill="url(#ground)"/>
 ${FoundationTier(180, 186, 110, 122, 202, 128, 222)}
@@ -254,7 +254,7 @@ ${caps(180, 215, 'PostgreSQL', 8.5, '#ffffff', ' text-anchor="middle"')}`,
     svg(
       380,
       240,
-      'PostgreSQL connected to the five Bauta services: Auth, Storage, Realtime, Edge Functions and Webhooks',
+      'PostgreSQL connected to the five BautaBase services: Auth, Storage, Realtime, Edge Functions and Webhooks',
       `<ellipse cx="190" cy="130" rx="190" ry="120" fill="url(#wash)"/>
 ${SERVICES.map((_, i) => ServiceConnection(132, 84 + i * 18, 186, 14 + i * 44 + 18)).join('\n')}
 ${PostgreSQLNode(18, 50, 114, 140)}
@@ -271,7 +271,7 @@ ${text(228, 14 + i * 44 + 23, t, 13, C.ink, 650)}
     svg(
       380,
       240,
-      'The Bauta foundation: database, services and Sentinel security on infrastructure you host yourself',
+      'The BautaBase foundation: database, services and Sentinel security on infrastructure you host yourself',
       `<ellipse cx="190" cy="140" rx="190" ry="110" fill="url(#wash)"/>
 <ellipse cx="190" cy="226" rx="180" ry="12" fill="url(#ground)"/>
 ${FoundationTier(190, 186, 158, 172, 196, 180, 222, 'Your infrastructure · Self-hosted')}
@@ -345,9 +345,9 @@ const LEVEL3 = {
     return svg(
       W,
       H,
-      'Bauta architecture: applications send requests through Sentinel to PostgreSQL, on which Auth, Storage, Realtime, Edge Functions and Webhooks run, all on your own infrastructure',
+      'BautaBase architecture: applications send requests through Sentinel to PostgreSQL, on which Auth, Storage, Realtime, Edge Functions and Webhooks run, all on your own infrastructure',
       `${frame(W, H)}
-${caps(24, 40, 'Bauta · Architecture', 11, C.green)}
+${caps(24, 40, 'BautaBase · Architecture', 11, C.green)}
 ${DiagramNode(200, 60, 210, 54, 'apps', 'Applications', 'Web · Mobile · Server · Internal')}
 ${arrow(305, 114, 305, 146)}
 ${DiagramNode(200, 146, 210, 54, 'shield', 'Sentinel', 'Request inspection', 'sentinel')}
@@ -363,9 +363,9 @@ ${InfrastructureBand(24, 384, 712, 52, 'Your infrastructure · Self-hosted with 
     svg(
       720,
       300,
-      'Every Bauta API reaches PostgreSQL as the caller: REST, GraphQL, Realtime and Storage requests run inside a transaction with the caller’s role, so row level security decides',
+      'Every BautaBase API reaches PostgreSQL as the caller: REST, GraphQL, Realtime and Storage requests run inside a transaction with the caller’s role, so row level security decides',
       `${frame(720, 300)}
-${caps(24, 40, 'Bauta · Database', 11, C.green)}
+${caps(24, 40, 'BautaBase · Database', 11, C.green)}
 ${['REST /rest/v1', 'GraphQL /graphql/v1', 'Realtime', 'Storage'].map((t, i) => DiagramNode(24, 62 + i * 54, 200, 42, ['apps', 'functions', 'realtime', 'storage'][i], t)).join('\n')}
 ${[0, 1, 2, 3].map((i) => arrow(224, 83 + i * 54, 300, 150)).join('\n')}
 <rect x="300" y="110" width="160" height="80" rx="10" fill="#e3f4e9" stroke="${C.green}" stroke-width="1.5"/>
@@ -383,7 +383,7 @@ ${text(24, 288, 'Every request runs in a transaction with the caller’s role; r
       320,
       'Sentinel inspects every request before routing (blocklist, rate limits, WAF), again after body parsing, and watches the outcome; rejected requests never reach the database',
       `${frame(760, 320)}
-${caps(24, 40, 'Bauta · Sentinel', 11, C.green)}
+${caps(24, 40, 'BautaBase · Sentinel', 11, C.green)}
 ${DiagramNode(24, 118, 116, 54, 'globe', 'Request')}
 ${[
   ['onRequest', 'Blocklist · rate limit · WAF', 'shield', 'sentinel'],
@@ -407,7 +407,7 @@ ${DiagramNode(464, 236, 136, 48, 'db', 'PostgreSQL', '', 'pg')}`,
     svg(
       760,
       300,
-      'Auth requests pass Sentinel to Bauta Auth, which keeps users, sessions and identities in the auth schema of your PostgreSQL',
+      'Auth requests pass Sentinel to BautaBase Auth, which keeps users, sessions and identities in the auth schema of your PostgreSQL',
       RequestFlowDiagram('auth', 'Auth', 'Users & access', [
         'Users, sessions, factors and linked identities live in the auth schema of your database.',
         'Tokens are signed with your keys; auth.uid() exposes the user to row level security.',
@@ -460,9 +460,9 @@ ${DiagramNode(464, 236, 136, 48, 'db', 'PostgreSQL', '', 'pg')}`,
     svg(
       760,
       300,
-      'Database webhooks: a row change queues an event in the same transaction; Bauta delivers it signed to your endpoint, with retries',
+      'Database webhooks: a row change queues an event in the same transaction; BautaBase delivers it signed to your endpoint, with retries',
       `${frame(760, 300)}
-${caps(24, 40, 'Bauta · Webhooks', 11, C.green)}
+${caps(24, 40, 'BautaBase · Webhooks', 11, C.green)}
 ${DiagramNode(24, 118, 190, 54, 'db', 'PostgreSQL', 'Row inserted or updated', 'pg')}
 ${arrow(214, 145, 314, 145)}${text(264, 132, 'same transaction', 10.5, C.muted, 500, ' text-anchor="middle"')}
 ${DiagramNode(314, 118, 160, 54, 'webhooks', 'Webhooks', 'Queued event')}
@@ -476,12 +476,12 @@ ${text(24, 242, '• Deliveries are signed, retried with backoff, and can be rep
     svg(
       720,
       330,
-      'Self-hosting: Bauta, PostgreSQL and Sentinel run on your own server with Docker; your data stays on your infrastructure',
+      'Self-hosting: BautaBase, PostgreSQL and Sentinel run on your own server with Docker; your data stays on your infrastructure',
       `${frame(720, 330)}
-${caps(24, 40, 'Bauta · Self-hosting', 11, C.green)}
+${caps(24, 40, 'BautaBase · Self-hosting', 11, C.green)}
 <rect x="24" y="60" width="672" height="250" rx="14" fill="#f1f7f3" stroke="${C.line}"/>
 ${caps(44, 84, 'Your server · Docker Compose', 10, C.green)}
-${DiagramNode(44, 100, 200, 54, 'server', 'Bauta', 'APIs · Studio · Functions')}
+${DiagramNode(44, 100, 200, 54, 'server', 'BautaBase', 'APIs · Studio · Functions')}
 ${DiagramNode(260, 100, 200, 54, 'shield', 'Sentinel', 'In the request path', 'sentinel')}
 ${DiagramNode(476, 100, 200, 54, 'db', 'PostgreSQL', 'Your data', 'pg')}
 ${DiagramNode(44, 176, 200, 54, 'disk', 'Storage', 'Disk or S3-compatible')}

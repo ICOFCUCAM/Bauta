@@ -93,7 +93,7 @@ function showOnce(title, value, note) {
 // ---------------------------------------------------------------------------- keys
 
 /**
- * JWT secret rotation (item 479). The secret is the root key of what Bauta seals (stored settings
+ * JWT secret rotation (item 479). The secret is the root key of what BautaBase seals (stored settings
  * included), so the new one goes in the environment of every server; re-sealing what is stored
  * with it is the same as `rotate-jwt-secret`, and runs here with a confirmation and an audit entry.
  */
@@ -154,7 +154,7 @@ async function jwtSecretCard() {
     h(
       'p',
       { class: 'muted' },
-      'BAUTA_JWT_SECRET signs the legacy keys and users’ tokens (unless a signing key does) and is the root key of everything Bauta stores sealed. It lives in the environment, not here, because the stored settings are sealed with it too.',
+      'BAUTA_JWT_SECRET signs the legacy keys and users’ tokens (unless a signing key does) and is the root key of everything BautaBase stores sealed. It lives in the environment, not here, because the stored settings are sealed with it too.',
     ),
     h(
       'ol',
@@ -442,7 +442,7 @@ const { data, error } = await bauta.from('todos').select('*');`;
       h(
         'p',
         { class: 'muted' },
-        'For your servers only: they act as service_role and bypass row level security. Bauta refuses them from browser pages on other sites. Give each server its own key, so one can be revoked without touching the others.',
+        'For your servers only: they act as service_role and bypass row level security. BautaBase refuses them from browser pages on other sites. Give each server its own key, so one can be revoked without touching the others.',
       ),
       table('secret'),
     ),

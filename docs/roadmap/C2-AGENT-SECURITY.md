@@ -47,7 +47,7 @@ which C2 plugs into).
  │ Control DB         metadata only (C1)        │                   │   re-verifies the job, then runs it   │
  └──────────────────────────────────────────────┘                   │   from built-in templates via Docker  │
                                                                     │          ▼                            │
- OFFLINE (owner)                                                    │ Project stacks: Postgres, Bauta,      │
+ OFFLINE (owner)                                                    │ Project stacks: Postgres, BautaBase,      │
    Root trust key: signs the job-signing key set,                   │ backups; one network and volume each  │
    the agent CA and agent releases. Never online.                   └───────────────────────────────────────┘
 ```
@@ -57,7 +57,7 @@ which C2 plugs into).
   Docker access; to reach the executor an attacker must also present a job signed by the job
   signer, which the executor checks again.
 - **One agent per host**, installed by the owner with `bauta-agent enrol`. It ships in the same
-  signed release as Bauta (`node dist/agent/main.js`), no new image.
+  signed release as BautaBase (`node dist/agent/main.js`), no new image.
 - **No listener anywhere on the host.** The agent dials out. Nothing administrative is exposed.
 - **The gateway is not the control API.** It has its own address (proposed
   `agents.control.bautabase.no`), its own port, accepts only client certificates from the agent
@@ -203,18 +203,18 @@ the host; the control plane must sign a new job.
 
 The catalogue is code in the executor. The control plane cannot extend it.
 
-| Kind              | Parameters (closed)                      | What it touches                                        | Destructive | Rollback / safety                                                   |
-| ----------------- | ---------------------------------------- | ------------------------------------------------------ | ----------- | ------------------------------------------------------------------- |
-| `project.create`  | size, Postgres major, browser public key | New network, volume, Postgres, Bauta from templates    | No          | Any failed step removes what was made                               |
-| `project.resize`  | size                                     | Memory and CPU limits of that project's containers     | No          | Previous limits restored if health fails                            |
-| `project.pause`   | none                                     | Stops that project's containers; data stays            | No          | `project.resume`                                                    |
-| `project.resume`  | none                                     | Starts them                                            | No          | none needed                                                         |
-| `project.backup`  | none                                     | Runs the project's own backup to its region bucket     | No          | none needed                                                         |
-| `project.delete`  | none                                     | Stops containers; volume kept 7 days, marked for purge | Soft        | `project.restore` within 7 days                                     |
-| `project.restore` | none                                     | Undoes a soft delete                                   | No          | none needed                                                         |
-| `project.purge`   | none                                     | Removes the volume after the 7 days                    | **Yes**     | Needs a second confirmation (below); backups follow their retention |
-| `host.drain`      | none                                     | Stops accepting new projects                           | No          | `host.undrain`                                                      |
-| `agent.update`    | release version and sequence             | Installs a newer signed release (section 11)           | No          | Automatic return to the previous release if health fails            |
+| Kind              | Parameters (closed)                      | What it touches                                         | Destructive | Rollback / safety                                                   |
+| ----------------- | ---------------------------------------- | ------------------------------------------------------- | ----------- | ------------------------------------------------------------------- |
+| `project.create`  | size, Postgres major, browser public key | New network, volume, Postgres, BautaBase from templates | No          | Any failed step removes what was made                               |
+| `project.resize`  | size                                     | Memory and CPU limits of that project's containers      | No          | Previous limits restored if health fails                            |
+| `project.pause`   | none                                     | Stops that project's containers; data stays             | No          | `project.resume`                                                    |
+| `project.resume`  | none                                     | Starts them                                             | No          | none needed                                                         |
+| `project.backup`  | none                                     | Runs the project's own backup to its region bucket      | No          | none needed                                                         |
+| `project.delete`  | none                                     | Stops containers; volume kept 7 days, marked for purge  | Soft        | `project.restore` within 7 days                                     |
+| `project.restore` | none                                     | Undoes a soft delete                                    | No          | none needed                                                         |
+| `project.purge`   | none                                     | Removes the volume after the 7 days                     | **Yes**     | Needs a second confirmation (below); backups follow their retention |
+| `host.drain`      | none                                     | Stops accepting new projects                            | No          | `host.undrain`                                                      |
+| `agent.update`    | release version and sequence             | Installs a newer signed release (section 11)            | No          | Automatic return to the previous release if health fails            |
 
 Not in the catalogue, on purpose: running a command, reading or exporting customer data,
 changing firewall rules, editing arbitrary files, pulling an image named by the job, anything
@@ -253,7 +253,7 @@ host or born there for that operation.
 
 ## 11. Agent updates and binary integrity
 
-- The agent is part of the Bauta release, which is already signed (release manifest, pinned
+- The agent is part of the BautaBase release, which is already signed (release manifest, pinned
   release keys, monotonic sequence; `src/ops/release.ts`).
 - `agent.update` carries only a version and its sequence. The agent fetches the manifest itself,
   verifies it against the release keys built into the running version, refuses a lower sequence
@@ -443,7 +443,7 @@ how the design meets them:
 5. **Per-host backup permissions: conditional approval.** Each host gets its own credentials
    that can only write under its own prefix, cannot list, read or delete other hosts' backups,
    cannot delete existing backups and cannot change retention or locks. This must be enforced by
-   the storage provider's own permissions, not by Bauta's path checks. Backups are verified
+   the storage provider's own permissions, not by BautaBase's path checks. Backups are verified
    independently of the host that wrote them. **Open: the owner needs the provider's name; I
    check its permission model against these points before C2c.** If it cannot enforce them, the
    fallback is one bucket per host (still with provider-enforced, write-only credentials).

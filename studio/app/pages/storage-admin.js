@@ -1104,7 +1104,7 @@ async function s3Page() {
             row('Files are kept in', s.backend.description),
             row('Bucket encryption (S3 side)', s.backend.sse ?? 'the bucket’s default'),
             row(
-              'Encryption by Bauta',
+              'Encryption by BautaBase',
               s.encryption.available
                 ? `${s.encryption.providers.join(' + ')} · active key ${s.encryption.active_key}${s.encryption.all_buckets ? ' · every bucket' : ' · buckets marked encrypted'}`
                 : 'not configured',

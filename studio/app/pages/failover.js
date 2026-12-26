@@ -96,7 +96,7 @@ export async function failoverTab() {
       h(
         'p',
         { class: 'muted' },
-        'Standbys are streaming copies of the database. If the primary fails, one takes over and every Bauta server moves to it; a primary that comes back is never used again until it is rebuilt as a standby.',
+        'Standbys are streaming copies of the database. If the primary fails, one takes over and every BautaBase server moves to it; a primary that comes back is never used again until it is rebuilt as a standby.',
       ),
     ),
     h(
@@ -191,7 +191,7 @@ export async function failoverTab() {
             ),
             e.from_host ? code(e.from_host) : '—',
             e.to_host ? code(e.to_host) : '—',
-            e.actor ?? (e.kind === 'automatic' ? 'Bauta' : '—'),
+            e.actor ?? (e.kind === 'automatic' ? 'BautaBase' : '—'),
           ]),
         )
       : empty('No failovers yet.'),

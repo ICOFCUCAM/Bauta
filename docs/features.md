@@ -1,6 +1,6 @@
-# Bauta feature inventory
+# BautaBase feature inventory
 
-Bauta is a self-hosted backend for web and mobile apps, built on PostgreSQL. It works much like Supabase: you write your tables and row level security (RLS) policies in SQL, and Bauta gives you a REST API, user accounts, live updates, file storage, server-side functions and an admin dashboard on top. Unlike Supabase, it also ships **Sentinel**, a built-in security layer that blocks attacks and audits your setup.
+BautaBase is a self-hosted backend for web and mobile apps, built on PostgreSQL. It works much like Supabase: you write your tables and row level security (RLS) policies in SQL, and BautaBase gives you a REST API, user accounts, live updates, file storage, server-side functions and an admin dashboard on top. Unlike Supabase, it also ships **Sentinel**, a built-in security layer that blocks attacks and audits your setup.
 
 - **Version:** 0.10.0 (`src/version.ts`, kept in sync with `package.json` by a unit test)
 - **Stack:** Node.js 22 (works on Node 20+), TypeScript, Fastify 5, PostgreSQL 14 to 17
@@ -166,9 +166,9 @@ Source: `src/auth/oauth.ts`, `src/auth/providers.ts`.
 - **Built-in providers:** Apple, Microsoft (`azure` or `microsoft`), Google, GitHub, GitLab (including self-hosted), Discord, Slack (`slack` or `slack_oidc`) and LinkedIn (`linkedin` or `linkedin_oidc`). Each is turned on with `AUTH_<PROVIDER>_CLIENT_ID` and `AUTH_<PROVIDER>_SECRET`.
 - **Any OpenID Connect provider** through discovery (Keycloak, Okta, Auth0, Zitadel, Authentik, Entra B2C…): `AUTH_OIDC_PROVIDERS=keycloak,okta` with `AUTH_OIDC_<NAME>_ISSUER`, `_CLIENT_ID`, `_SECRET`, `_NAME` and `_SCOPES`.
 - Endpoint overrides for GitHub Enterprise and similar: `AUTH_<PROVIDER>_AUTHORIZE_URL`, `_TOKEN_URL`, `_USERINFO_URL`, `_EMAILS_URL`, `_ISSUER`.
-- **Apple:** Bauta generates and renews Apple's short-lived client secret from your signing key (`AUTH_APPLE_TEAM_ID`, `_KEY_ID`, `_PRIVATE_KEY`). The name Apple sends on first sign-in is saved as `full_name`.
+- **Apple:** BautaBase generates and renews Apple's short-lived client secret from your signing key (`AUTH_APPLE_TEAM_ID`, `_KEY_ID`, `_PRIVATE_KEY`). The name Apple sends on first sign-in is saved as `full_name`.
 - **Microsoft:** `AUTH_AZURE_TENANT` (`common`, `organizations`, `consumers` or a tenant id). Work emails are trusted for account linking only when the `xms_edov` claim says the domain owner verified them ("nOAuth" protection). Multi-tenant tokens must come from the user's own tenant.
-- Flow security: single-use `state` that expires after 10 minutes; PKCE both between Bauta and the provider and between your app and Bauta; auth codes that expire after 5 minutes and work once.
+- Flow security: single-use `state` that expires after 10 minutes; PKCE both between BautaBase and the provider and between your app and BautaBase; auth codes that expire after 5 minutes and work once.
 - OpenID Connect identities come only from the **signed ID token**: provider keys (asymmetric algorithms only), issuer, audience, `azp`, expiry, and a per-sign-in nonce are all checked.
 - Linking to an existing account by email happens only when both the provider and the existing account have verified the email (guards against account takeover).
 - Users can unlink an identity (`DELETE /auth/v1/user/identities/{id}`).
@@ -241,7 +241,7 @@ The full guide is [storage.md](storage.md). Source: `src/storage/` (design 06).
 - **Retention:** governance and compliance locks, legal holds, enforced in the database (`423 Locked`).
 - **Quotas:** per bucket (bytes, files) and per user, checked under a lock.
 - **Lifecycle rules:** delete or move old files, expire old versions, with preview.
-- **Encryption** by Bauta (AES-256-GCM per 64 KiB segment, per-file keys wrapped by local keys or AWS KMS, rotation), plus S3 server-side encryption.
+- **Encryption** by BautaBase (AES-256-GCM per 64 KiB segment, per-file keys wrapped by local keys or AWS KMS, rotation), plus S3 server-side encryption.
 - **Per-bucket CORS** and default cache settings.
 - **CDN purges** (Cloudflare, Fastly, Bunny, or a signed webhook) when public files change.
 - **Replication** of chosen buckets to a second store (S3 or disk), queued and retried.
@@ -294,7 +294,7 @@ Guides: [ai.md](ai.md), [api.md](api.md#graphql-graphqlv1), [database.md](databa
 - **MCP server** for coding agents (Claude Code, Cursor, VS Code), with scoped tokens, audit, and writes off by default; Claude.ai, ChatGPT and other MCP clients sign in with a member's approval ([api-access.md](api-access.md)).
 - **GraphQL** at `/graphql/v1`, shaped like pg_graphql, under RLS.
 - **Database branches:** copies of the database, merged back as migrations with conflict detection, per-PR branches from CI.
-- **Vault and queues:** encrypted secrets readable from SQL on Bauta's connections; pgmq-compatible queues.
+- **Vault and queues:** encrypted secrets readable from SQL on BautaBase's connections; pgmq-compatible queues.
 - **Supabase compatibility:**
   - `@supabase/supabase-js` works unchanged: auth, queries, RPC, storage, realtime (Phoenix protocol, database changes through the `supabase_realtime` publication);
   - PostgREST error codes;
@@ -376,7 +376,7 @@ Source: `src/functions/runtime.ts`, `routes.ts`, `scheduler.ts`, `cron.ts`, `mig
 
 - **Each request runs in a fresh Deno process with no permissions**, which is never reused for another request.
 - No file access (only read access to its own source), no environment variables beyond `BAUTA_URL`, `BAUTA_ANON_KEY`, the opt-in service key and your secrets, and no subprocesses, native code (FFI) or open ports.
-- No direct network access. `fetch` goes through Bauta's egress gateway, which:
+- No direct network access. `fetch` goes through BautaBase's egress gateway, which:
   - refuses private, loopback, link-local and cloud-metadata addresses in any notation, and checks DNS again at connection time (defeats DNS rebinding)
   - enforces `allowed_hosts`
   - follows redirects one checked hop at a time, and drops `Authorization` and `Cookie` when the origin changes
@@ -469,14 +469,14 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
   - If the store fails, counting continues locally and catches up when it is back.
   - Custom rules and revoked tokens and sessions also reach every server at once.
   - The report lists the servers; the posture audit flags unshared counters and failing syncs.
-- `SENTINEL_ALLOWLIST` lists IPs that are never limited or blocked. `TRUST_PROXY` takes proxy addresses and CIDR ranges, a hop count, or `true`; the posture audit flags an untrusted proxy in front of Bauta and a `TRUST_PROXY=true` that the internet can reach.
+- `SENTINEL_ALLOWLIST` lists IPs that are never limited or blocked. `TRUST_PROXY` takes proxy addresses and CIDR ranges, a hop count, or `true`; the posture audit flags an untrusted proxy in front of BautaBase and a `TRUST_PROXY=true` that the internet can reach.
 - Request bodies are inspected whole up to `SENTINEL_INSPECT_BYTES` (256 KiB); longer ones have their start and end inspected, or are refused with `SENTINEL_LARGE_BODIES=reject`.
 - **Uploaded files are checked on every write path** (Storage API, signed uploads, TUS, S3, imports): programs or pages disguised as images and documents are refused, script in SVGs is flagged, and with `SENTINEL_CLAMAV` every file is scanned by ClamAV as it streams in.
 - Counters have hard caps (200,000 active windows per server), so floods from rotating IPs can't exhaust memory. Events are written in batches every 2 seconds.
 
 ### Signed rule feed
 
-- New signatures arrive without upgrading Bauta: `SENTINEL_RULE_FEED_URL` and `SENTINEL_RULE_FEED_PUBLIC_KEY`, checked every `SENTINEL_RULE_FEED_INTERVAL` (default 1 hour). `POST /sentinel/v1/rules/update` checks now.
+- New signatures arrive without upgrading BautaBase: `SENTINEL_RULE_FEED_URL` and `SENTINEL_RULE_FEED_PUBLIC_KEY`, checked every `SENTINEL_RULE_FEED_INTERVAL` (default 1 hour). `POST /sentinel/v1/rules/update` checks now.
 - Feeds must be signed with Ed25519 (`npm run sign-feed`). Unsigned, tampered and plain-HTTP feeds are refused.
 - The last good feed is saved in the database, so it survives restarts and feed outages.
 
@@ -581,7 +581,7 @@ Full guide: [access.md](access.md). Code: `src/admin/access.ts`.
 
 ## 9. Client libraries
 
-All six clients cover database queries (filters, ordering, paging, counts, single rows, upsert, RPC), auth with automatic token refresh, storage including image transforms, realtime (table changes, broadcast, presence, automatic reconnection) and Edge Functions. Each one is tested in CI against a real Bauta server.
+All six clients cover database queries (filters, ordering, paging, counts, single rows, upsert, RPC), auth with automatic token refresh, storage including image transforms, realtime (table changes, broadcast, presence, automatic reconnection) and Edge Functions. Each one is tested in CI against a real BautaBase server.
 
 | Client                      | Package / location                                             | Platforms                                                                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -636,7 +636,7 @@ Full guide: [cli.md](cli.md). Code: `src/cli/`.
 ### Docker and deployment
 
 - Multi-stage `Dockerfile` on `node:22-bookworm-slim` (Debian, because Deno needs glibc). Runs as the non-root `node` user, with a built-in health check.
-- `docker-compose.yml`: PostgreSQL 16 plus Bauta, read-only root filesystem, `no-new-privileges`, and volumes for the database, storage and functions.
+- `docker-compose.yml`: PostgreSQL 16 plus BautaBase, read-only root filesystem, `no-new-privileges`, and volumes for the database, storage and functions.
 - `scripts/bootstrap-roles.sql` creates a **non-superuser** owner role plus `anon`, `authenticated` and `service_role`. Start-up fails with a clear message if the roles are missing.
 - Several servers can run behind a load balancer. Migrations, IP blocks, rules, events and function schedules are coordinated through Postgres.
 - Backups: built in (see [Backups and recovery](#backups-and-recovery) below).
@@ -684,7 +684,7 @@ Full guide: [backups.md](backups.md). Code: `src/backup/`.
 
 Guide: [deployment.md](deployment.md). Code: `src/cli/deploy.ts`, `src/ops/`.
 
-- **`bauta deploy init`:** PostgreSQL (private), Bauta (read-only, no capabilities, non-superuser database role) and Caddy (automatic HTTPS), with generated secrets split between Compose and the app. Production defaults: encrypted backups and required MFA. Optional PITR.
+- **`bauta deploy init`:** PostgreSQL (private), BautaBase (read-only, no capabilities, non-superuser database role) and Caddy (automatic HTTPS), with generated secrets split between Compose and the app. Production defaults: encrypted backups and required MFA. Optional PITR.
 - **Server commands:** `node dist/index.js migrate | check | invite-owner <email> | restore-backup <id> | copy-storage <fs|s3> <fs|s3>`.
 - **Diagnostics:** `GET /admin/v1/diagnostics` (`security:read`), `bauta doctor`, offline with `--env-file`. They cover configuration, database, migrations, security, disks, tools and services, each failure with its fix.
 - **`bauta upgrade`:** preflight, safety backup with restore test, rehearsal of the new migrations on a restored copy, switch, wait for the new release to be ready, automatic rollback, and an exact restore as the last resort. `--rollback` undoes it on request. Every step is recorded in `.upgrade.json`.
@@ -709,5 +709,5 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 
 The item-by-item comparison with Supabase's dashboard is in [the gap analysis](audit/2026-12-supabase-dashboard-gaps.md). It is being closed in batches. These are still open:
 
-- **Hosting.** There is no multi-project hosting: you run one Bauta instance per project.
+- **Hosting.** There is no multi-project hosting: you run one BautaBase instance per project.
 - **Studio sign-in.** Studio members sign in with a password (and TOTP) or OpenID Connect single sign-on, not SAML or passkeys. SAML single sign-on is for your app's users.

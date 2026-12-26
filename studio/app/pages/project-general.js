@@ -651,7 +651,7 @@ function tlsCard(t) {
               h(
                 'tr',
                 null,
-                h('th', { scope: 'row' }, 'Bauta’s connection is encrypted'),
+                h('th', { scope: 'row' }, 'BautaBase’s connection is encrypted'),
                 h('td', null, on(t.connection.encrypted), t.connection.protocol ? ` ${t.connection.protocol}` : ''),
               ),
               h(
@@ -716,7 +716,7 @@ function passwordCard() {
             ? 'A password must be 16 to 128 printable characters, without spaces'
             : undefined,
         intro:
-          'Bauta switches to the new database password at once and keeps it in DATABASE_PASSWORD_FILE. Anything else that connects with this role (psql, other servers, tools) needs the new password; restart the other servers afterwards.',
+          'BautaBase switches to the new database password at once and keeps it in DATABASE_PASSWORD_FILE. Anything else that connects with this role (psql, other servers, tools) needs the new password; restart the other servers afterwards.',
       },
     );
     if (!v) return;
@@ -748,7 +748,7 @@ function passwordCard() {
     h(
       'p',
       null,
-      'Reset the password of the role Bauta connects as. The new one is tested before it is kept, and put back if a new connection fails. Needs DATABASE_PASSWORD_FILE on a persistent volume.',
+      'Reset the password of the role BautaBase connects as. The new one is tested before it is kept, and put back if a new connection fails. Needs DATABASE_PASSWORD_FILE on a persistent volume.',
     ),
     h(
       'div',
@@ -866,7 +866,7 @@ function ssoCard(issuer, saml) {
                 null,
                 row('Sign-in page', h('code', null, r.sso_url)),
                 row('Signing certificates', String(r.certificates)),
-                row('Bauta’s metadata URL', copyable(r.metadata_url)),
+                row('BautaBase’s metadata URL', copyable(r.metadata_url)),
                 row('Assertion consumer (ACS) URL', copyable(r.acs_url)),
               ),
             )
@@ -887,7 +887,7 @@ function ssoCard(issuer, saml) {
           value: issuer ?? '',
           required: true,
           placeholder: 'https://login.example.com',
-          hint: 'Bauta fetches its OpenID discovery document. Nothing is saved.',
+          hint: 'BautaBase fetches its OpenID discovery document. Nothing is saved.',
         },
       ],
       'Test',

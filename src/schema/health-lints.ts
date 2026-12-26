@@ -5,7 +5,7 @@ import type { Rule } from './lints.js';
 /**
  * Advisor checks added in gap batch 9: password rules, GraphQL visibility for signed-in users,
  * PostgreSQL patch releases, secret keys seen in browsers, and built-in health rules over the
- * metrics Bauta already records (per-service error rates, realtime authorization, change volume
+ * metrics BautaBase already records (per-service error rates, realtime authorization, change volume
  * and connections). Health rules need no alert to be set up; alerts remain for paging someone.
  */
 
@@ -14,7 +14,7 @@ type Query = <T = Record<string, unknown>>(sql: string, values?: unknown[]) => P
 type Check = (name: string, fn: () => Promise<void>) => Promise<void>;
 
 /**
- * The newest patch release of each supported major version when this release of Bauta was made.
+ * The newest patch release of each supported major version when this release of BautaBase was made.
  * Patch releases carry security fixes; a server older than these has known, fixed problems.
  */
 export const LATEST_PATCH: Record<number, string> = { 14: '14.25', 15: '15.20', 16: '16.16', 17: '17.12', 18: '18.7' };
@@ -66,7 +66,7 @@ export const BATCH9_RULES: Rule[] = [
     'configuration',
     'error',
     'Database process is down',
-    'Bauta could not reach PostgreSQL: every API, sign-in and storage request that needs the database fails. Checked every minute; while it lasts, Issues shows it, and the outage is kept as a resolved finding when the database is back. Look at the database server’s own logs and whether it is running.',
+    'BautaBase could not reach PostgreSQL: every API, sign-in and storage request that needs the database fails. Checked every minute; while it lasts, Issues shows it, and the outage is kept as a resolved finding when the database is back. Look at the database server’s own logs and whether it is running.',
   ),
   rule(
     'database_not_usable',
@@ -98,7 +98,7 @@ export const BATCH9_RULES: Rule[] = [
     'configuration',
     'warn',
     'Connection pools can exceed max_connections',
-    'Each Bauta server opens up to DB_POOL_MAX database connections, and the built-in pooler up to its pool size per role and database. When they add up to more than max_connections allows, new connections fail at busy times. Lower DB_POOL_MAX, raise max_connections, or send apps through the pooler.',
+    'Each BautaBase server opens up to DB_POOL_MAX database connections, and the built-in pooler up to its pool size per role and database. When they add up to more than max_connections allows, new connections fail at busy times. Lower DB_POOL_MAX, raise max_connections, or send apps through the pooler.',
   ),
   rule(
     'auth_password_min_length',
@@ -130,7 +130,7 @@ export const BATCH9_RULES: Rule[] = [
     'security',
     'error',
     'Secret key sent from a browser',
-    'A web page on another site sent a secret API key. Bauta refused it, but the key is in that page’s code and anyone can copy it: replace it with a new secret key and revoke it.',
+    'A web page on another site sent a secret API key. BautaBase refused it, but the key is in that page’s code and anyone can copy it: replace it with a new secret key and revoke it.',
   ),
   rule(
     'postgres_patch_available',

@@ -302,7 +302,7 @@ export function installSql(schema: string): string {
   error text
 )`);
   parts.push(`CREATE INDEX ON ${s}._events (received_at DESC)`);
-  parts.push(`COMMENT ON SCHEMA ${s} IS 'Stripe objects kept by the Bauta Stripe Sync Engine'`);
+  parts.push(`COMMENT ON SCHEMA ${s} IS 'Stripe objects kept by the BautaBase Stripe Sync Engine'`);
   // Like any app schema: nothing for the public API roles until the project grants it.
   parts.push(`REVOKE ALL ON SCHEMA ${s} FROM PUBLIC`);
   parts.push(`GRANT USAGE ON SCHEMA ${s} TO service_role`);

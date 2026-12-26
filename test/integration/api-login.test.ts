@@ -15,7 +15,7 @@ import { pgServerBin } from './pg-server-bin.js';
 
 /**
  * The API login role (DATABASE_API_URL): `bauta deploy init` creates bauta_api on a fresh
- * PostgreSQL, Bauta runs anon and authenticated requests as it, and SQL injected into a function
+ * PostgreSQL, BautaBase runs anon and authenticated requests as it, and SQL injected into a function
  * that escapes the request's role lands in a role without rights instead of the project owner.
  */
 const BIN = pgServerBin();

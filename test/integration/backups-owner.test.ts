@@ -6,7 +6,7 @@ import { loadConfig } from '../../src/config.js';
 import { createServer, type Server } from '../../src/server.js';
 
 /**
- * Backups as the recommended production setup: Bauta connected as a dedicated
+ * Backups as the recommended production setup: BautaBase connected as a dedicated
  * non-superuser owner role (scripts/bootstrap-roles.sql), without CREATEDB.
  */
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';

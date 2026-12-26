@@ -232,7 +232,7 @@ export const TOOLS: Tool[] = [
   },
 ];
 
-/** Recipes for agents (MCP prompts): safe ways to do common work on Bauta. */
+/** Recipes for agents (MCP prompts): safe ways to do common work on BautaBase. */
 export const PROMPTS: {
   name: string;
   description: string;
@@ -243,7 +243,7 @@ export const PROMPTS: {
     name: 'add_table',
     description: 'Add a table with row level security, policies, indexes and a migration',
     arguments: [{ name: 'description', description: 'What the table holds and who may use it', required: true }],
-    text: (a) => `Add a table to this Bauta project: ${a.description}
+    text: (a) => `Add a table to this BautaBase project: ${a.description}
 
 1. Call get_schema to see the existing tables, naming and key conventions.
 2. Write a migration: the table (bigint identity or uuid primary key, timestamptz times, NOT NULL where it should be), foreign keys with an index each, ENABLE ROW LEVEL SECURITY, policies for each operation the app needs (usually comparing an owner column with auth.uid()), and GRANTs to authenticated (and anon only if signed-out users need it).
@@ -365,9 +365,9 @@ export function mcpRoutes(app: FastifyInstance, ctx: Ctx) {
         return {
           protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
           capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
-          serverInfo: { name: 'bauta', title: 'Bauta', version: VERSION },
+          serverInfo: { name: 'bauta', title: 'BautaBase', version: VERSION },
           instructions:
-            'Tools for this Bauta project (PostgreSQL with a REST API, auth, storage and Edge Functions). Read the schema before writing SQL; keep schema changes in migrations under bauta/migrations; every API table needs row level security; never put the service key in client code.',
+            'Tools for this BautaBase project (PostgreSQL with a REST API, auth, storage and Edge Functions). Read the schema before writing SQL; keep schema changes in migrations under bauta/migrations; every API table needs row level security; never put the service key in client code.',
         };
       }
       case 'ping':

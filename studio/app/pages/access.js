@@ -331,7 +331,7 @@ function rolesSection(custom, permissions, manage) {
       h('h2', null, 'Custom roles'),
       manage ? h('button', { class: 'secondary small', onclick: () => edit() }, icon('plus'), 'New role') : null,
     ),
-    h('p', { class: 'muted' }, 'Roles built from Bauta’s permissions, assigned to members like the built-in ones.'),
+    h('p', { class: 'muted' }, 'Roles built from BautaBase’s permissions, assigned to members like the built-in ones.'),
     custom.roles.length
       ? h(
           'table',

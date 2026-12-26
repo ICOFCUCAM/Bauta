@@ -154,7 +154,7 @@ function inspect(n, t) {
               h('dd', null, fmtMetric(m.value, m.unit)),
             ]),
           )
-        : h('p', { class: 'muted' }, 'Bauta records no figures for this part.'),
+        : h('p', { class: 'muted' }, 'BautaBase records no figures for this part.'),
       trend,
       links.length
         ? h(
@@ -333,7 +333,7 @@ export async function topologyPage() {
         'p',
         { class: 'fine muted' },
         'Requests: per minute, averaged over the window; a busy link is labelled with its rate. Server errors: share of 5xx responses (over 1% needs attention, over 5% is failing). ',
-        'A part Bauta cannot measure (for example the free space of an S3 bucket, or whether an SMTP server accepts mail) is shown as Not measured.',
+        'A part BautaBase cannot measure (for example the free space of an S3 bucket, or whether an SMTP server accepts mail) is shown as Not measured.',
       ),
     );
     root.replaceChildren(content);
@@ -425,7 +425,7 @@ export async function capacityPage() {
   return h(
     'div',
     null,
-    pageHeader('Capacity', null, 'Where each resource is heading, from the metrics Bauta samples every minute.'),
+    pageHeader('Capacity', null, 'Where each resource is heading, from the metrics BautaBase samples every minute.'),
     h('p', { class: 'muted' }, c.method),
     items.length
       ? h(
@@ -453,6 +453,6 @@ export async function capacityPage() {
             ),
           ),
         )
-      : empty('No metrics yet. Bauta samples every minute; forecasts appear after a day of history.'),
+      : empty('No metrics yet. BautaBase samples every minute; forecasts appear after a day of history.'),
   );
 }

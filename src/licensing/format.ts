@@ -1,7 +1,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 
 /**
- * Bauta licence files (BEFORE-STRIPE L1, L2): a JSON payload signed with Ed25519 by the
+ * BautaBase licence files (BEFORE-STRIPE L1, L2): a JSON payload signed with Ed25519 by the
  * licensor, wrapped in a text block a customer can paste or upload. Verification needs only the
  * licensor's public key, so activation works offline and a licence service outage can never stop a
  * running backend.
@@ -102,7 +102,7 @@ export function verifyLicence(text: string, trusted: Record<string, string>): Li
   const start = t.indexOf(BEGIN);
   const end = t.indexOf(END);
   if (start < 0 || end < start)
-    throw new LicenceError('malformed', 'Not a Bauta licence: the BEGIN/END lines are missing');
+    throw new LicenceError('malformed', 'Not a BautaBase licence: the BEGIN/END lines are missing');
   const token = t.slice(start + BEGIN.length, end).replace(/\s+/g, '');
   const [body, sig, extra] = token.split('.');
   if (!body || !sig || extra !== undefined || !/^[A-Za-z0-9_-]+$/.test(body + sig)) {

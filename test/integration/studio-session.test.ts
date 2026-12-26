@@ -8,7 +8,7 @@ import { freshServer, newIp } from './helpers.js';
 /**
  * M1.14 (D-11): Studio's member session is an HttpOnly cookie that only counts with Studio's own
  * header; in production the service key is refused from a browser unless the glass is broken; and
- * with legacy JWT keys off, Bauta's own callers (workflows, the channel inspector, the deploy CLI)
+ * with legacy JWT keys off, BautaBase's own callers (workflows, the channel inspector, the deploy CLI)
  * still work.
  */
 const DB = 'bauta_test_studio_session';

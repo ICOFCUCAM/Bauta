@@ -13,7 +13,7 @@ import { releaseKeys } from './release-keys.js';
  * (release-keys.ts), refuses a lower release sequence than the highest it has accepted, pulls the
  * image by the signed digest and checks that the pulled image is that digest. The GitHub build
  * provenance attestations the release workflow also produces stay as extra provenance: verifying
- * them needs Sigstore tooling, which Bauta does not ship. scripts/sign-release.mjs writes the files.
+ * them needs Sigstore tooling, which BautaBase does not ship. scripts/sign-release.mjs writes the files.
  */
 
 export const RELEASE_DOMAIN = 'bauta-release-v1\n';
@@ -111,7 +111,7 @@ export function verifyRelease(
     throw new ReleaseError('malformed', `Invalid release manifest: ${what}`);
   };
   if (m.v !== 1) bad('unsupported version');
-  if (m.product !== 'bauta') bad('not a Bauta release');
+  if (m.product !== 'bauta') bad('not a BautaBase release');
   if (typeof m.version !== 'string' || !m.version) bad('version');
   if (!Number.isSafeInteger(m.sequence) || m.sequence < 1) bad('sequence');
   const derived = sequenceOf(m.version);

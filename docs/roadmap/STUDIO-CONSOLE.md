@@ -179,7 +179,7 @@ visual language the same; the layout of each working area does not have to be.
 | Help                  | Documentation link                                                     | Stays, plus the keyboard shortcuts                                                                                                  |
 | Profile               | Sidebar account menu                                                   | Moves to the header                                                                                                                 |
 
-**Environments.** Bauta has no Staging or Development inside one project today: each Bauta server
+**Environments.** BautaBase has no Staging or Development inside one project today: each BautaBase server
 runs in one mode, and branches are database copies. M4.6 already plans "named environments over
 branches"; it adds `GET /admin/v1/environments` (additive): Production is `main`, and each other
 named environment points at a branch of this project or at another project on this server. The
@@ -192,28 +192,28 @@ Shown nowhere until built; none of these gets a menu entry first.
 | Brief item                       | Status                                                                                                                                                                             |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Billing ("Usage and Billing")    | No billing exists. Usage is shown; billing waits for Stripe (recorded in `AFTER-STRIPE.md`).                                                                                       |
-| End-user organisations (Auth)    | Bauta Auth has no organisations of end users. Not shown.                                                                                                                           |
+| End-user organisations (Auth)    | BautaBase Auth has no organisations of end users. Not shown.                                                                                                                       |
 | Email delivery log               | Mail is sent, with no delivery log of its own. Auth audit and logs show the events. Gap.                                                                                           |
 | Database audit (pgaudit)         | No database audit extension today. Studio's audit log covers Studio actions. Gap.                                                                                                  |
 | Function "deployments" as a list | Function versions exist and are shown (a function's Versions tab); project deployments are a page (M4.6, done).                                                                    |
 | Local development for functions  | `bauta dev` and the CLI page cover it; a functions section links there.                                                                                                            |
-| CDN and delivery (Storage)       | Purges and caching headers exist; there is no CDN of Bauta's own. Labelled as what it is.                                                                                          |
-| Compute allocation               | Bauta does not size servers; Compute shows the servers' real CPU, memory and disk.                                                                                                 |
+| CDN and delivery (Storage)       | Purges and caching headers exist; there is no CDN of BautaBase's own. Labelled as what it is.                                                                                      |
+| Compute allocation               | BautaBase does not size servers; Compute shows the servers' real CPU, memory and disk.                                                                                             |
 | Environments switch              | Done (M4.6): linked projects labelled with an environment; the header chip becomes a selector. Nothing is promoted between environments; each project keeps its own data and keys. |
 | Client libraries page            | Done (M4.C3).                                                                                                                                                                      |
 | Connection validation in Connect | Done (M4.C4): checks the URL and key with a real request; database reachability from the server.                                                                                   |
 
-**Generated code under the Bauta name.** One Connect starter (Refine) installs
-`@refinedev/supabase`, Refine's Supabase data provider pointed at Bauta. The brief forbids Supabase
-packages presented as Bauta's. It stays (it works), and Connect says plainly that it is Refine's
-Supabase adapter used through Bauta's Supabase-compatible API.
+**Generated code under the BautaBase name.** One Connect starter (Refine) installs
+`@refinedev/supabase`, Refine's Supabase data provider pointed at BautaBase. The brief forbids Supabase
+packages presented as BautaBase's. It stays (it works), and Connect says plainly that it is Refine's
+Supabase adapter used through BautaBase's Supabase-compatible API.
 
 ## 5. Connect centre (M4.C4)
 
 Five tabs, each a guided flow: method, then choice (framework, language, ORM or connection type),
 options, then three output tabs (**Commands**, **Environment**, **Files**) with a copy button on
 each block, copy-all, file names, syntax highlighting, a package-manager choice (npm, pnpm, yarn,
-bun, where the package installs from the registry; the Bauta JS client installs from the
+bun, where the package installs from the registry; the BautaBase JS client installs from the
 repository today, so its command is shown as it is), and a validation step where a real check is
 possible.
 

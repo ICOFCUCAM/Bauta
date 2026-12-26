@@ -125,7 +125,7 @@ test('a server error on reload keeps the session and offers to retry', async () 
     }),
   );
   await page.reload();
-  await page.waitForSelector("text=Can't reach Bauta");
+  await page.waitForSelector("text=Can't reach BautaBase");
   // The browser logs the 503 itself; that one is expected.
   problems.splice(0, problems.length, ...problems.filter((p) => !/status of 503/.test(p)));
   assert.ok(await page.evaluate(() => Object.keys(sessionStorage).length > 0), 'the key was kept');
@@ -952,7 +952,7 @@ test('connect page, getting started checklist and infrastructure, database advis
   // Highlighted, and never a Supabase package except Refine, which says so.
   assert.ok(await page.locator('pre.hl .tok-k').count());
   await go('connect?target=refine');
-  await page.locator('[data-part="target-note"]', { hasText: 'not a Bauta SDK' }).waitFor();
+  await page.locator('[data-part="target-note"]', { hasText: 'not a BautaBase SDK' }).waitFor();
   await go('connect?method=direct');
   await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
   await go('mcp');

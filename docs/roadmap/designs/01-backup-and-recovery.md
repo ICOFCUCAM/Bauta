@@ -8,12 +8,12 @@ Register items: RISK-03, OPS-01 to OPS-07, OPS-31, DB-32, DB-33, ST-DB-13, X-03,
 
 ## What a backup contains
 
-| Part          | How                                                                                                                             | Why                                                                                                                            |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Database      | `pg_dump` in custom format, taken from an **exported snapshot**                                                                 | Includes auth, storage metadata, functions, secrets (still encrypted), webhooks, schedules, Sentinel state and your own tables |
-| Row counts    | Exact per-table counts computed **inside the same snapshot**                                                                    | Lets verification prove the restored data is complete, not just that a file exists                                             |
-| Storage files | `tar` of `STORAGE_DIR`, without the regenerable image cache                                                                     | Object rows and files reference each other; they must be backed up together                                                    |
-| Manifest      | JSON: id, time, Bauta and PostgreSQL versions, applied migrations, per-file size and SHA-256, row counts, encryption parameters | Integrity checks and restore planning without reading the archives                                                             |
+| Part          | How                                                                                                                                 | Why                                                                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Database      | `pg_dump` in custom format, taken from an **exported snapshot**                                                                     | Includes auth, storage metadata, functions, secrets (still encrypted), webhooks, schedules, Sentinel state and your own tables |
+| Row counts    | Exact per-table counts computed **inside the same snapshot**                                                                        | Lets verification prove the restored data is complete, not just that a file exists                                             |
+| Storage files | `tar` of `STORAGE_DIR`, without the regenerable image cache                                                                         | Object rows and files reference each other; they must be backed up together                                                    |
+| Manifest      | JSON: id, time, BautaBase and PostgreSQL versions, applied migrations, per-file size and SHA-256, row counts, encryption parameters | Integrity checks and restore planning without reading the archives                                                             |
 
 Function code and secrets live in the database, so they are covered by the database part. Configuration (environment variables) is deliberately **not** backed up: it contains secrets that belong in the operator's secret manager.
 
@@ -61,7 +61,7 @@ This stage: a local directory (`BACKUP_DIR`), which should be a different disk o
 
 ## Point-in-time recovery (stage 2, v0.12.0)
 
-PITR needs continuous WAL. Bauta manages it for self-hosted PostgreSQL; managed services (RDS, Cloud SQL…) provide their own.
+PITR needs continuous WAL. BautaBase manages it for self-hosted PostgreSQL; managed services (RDS, Cloud SQL…) provide their own.
 
 - **Streaming.** A leader elected by advisory lock (per database) runs `pg_receivewal --synchronous --no-loop` through a replication slot (`PITR_SLOT`), supervised with exponential backoff. The slot guarantees no gap while the receiver restarts; the posture audit warns when it stops or is left behind, because it makes the server keep WAL.
 - **Archive.** Completed segments are gzip-compressed and AES-256-GCM-encrypted into `pitr/wal` (key derived once per archive with a stored salt). The newest completed segment stays in the stream folder because `pg_receivewal` resumes from the files it finds.

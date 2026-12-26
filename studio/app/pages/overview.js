@@ -290,7 +290,7 @@ function commandCentre(traffic, topo, cap) {
                 { class: 'muted' },
                 measured
                   ? 'No resource is heading for its limit within 30 days.'
-                  : 'Forecasts appear once Bauta has 24 hours of metric history.',
+                  : 'Forecasts appear once BautaBase has 24 hours of metric history.',
               ),
         )
       : null,
@@ -574,7 +574,7 @@ function identityCard(o, branches) {
           icon('copy'),
         ),
       ),
-      h('dt', null, 'Bauta'),
+      h('dt', null, 'BautaBase'),
       h('dd', null, o.version),
       h('dt', null, 'PostgreSQL'),
       h('dd', null, `${String(o.database.version).split(' ')[0]} · ${o.database.name} · ${bytes(o.database.size)}`),

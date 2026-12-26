@@ -1,6 +1,6 @@
 # Issuing licences (internal)
 
-How Wankong LLC, the licensor, issues Bauta licences. Internal: not published. The customer side
+How Wankong LLC, the licensor, issues BautaBase licences. Internal: not published. The customer side
 is in `docs/licence.md` (published at `/docs/licence`).
 
 ## Format

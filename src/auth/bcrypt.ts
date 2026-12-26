@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 /**
  * bcrypt verification, for password hashes imported from Supabase (GoTrue stores `$2a$` hashes).
- * Bauta never creates bcrypt hashes: a user's password is rehashed with scrypt the first time they
+ * BautaBase never creates bcrypt hashes: a user's password is rehashed with scrypt the first time they
  * sign in. Written here rather than taken from a package, and checked against PostgreSQL's
  * pgcrypto and the OpenBSD test vectors (test/unit/bcrypt.test.ts).
  */

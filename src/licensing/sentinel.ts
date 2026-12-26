@@ -86,10 +86,10 @@ export function entitlementOf(report: LicenceReport, transitionUntil: Date | nul
     stops_at: null,
     message:
       reason === 'expired'
-        ? 'The licence has expired, so Sentinel is off. Bauta’s built-in protections (rate limits, sign-in lockout, row level security, API key checks) keep running. Renew the licence to turn Sentinel back on.'
+        ? 'The licence has expired, so Sentinel is off. BautaBase’s built-in protections (rate limits, sign-in lockout, row level security, API key checks) keep running. Renew the licence to turn Sentinel back on.'
         : reason === 'not_yet_valid'
-          ? 'The licence has not started yet, so Sentinel is off until it does. Bauta’s built-in protections keep running.'
-          : 'Sentinel needs a licence on self-hosted installations, so it is off. Bauta’s built-in protections (rate limits, sign-in lockout, row level security, API key checks) keep running.',
+          ? 'The licence has not started yet, so Sentinel is off until it does. BautaBase’s built-in protections keep running.'
+          : 'Sentinel needs a licence on self-hosted installations, so it is off. BautaBase’s built-in protections (rate limits, sign-in lockout, row level security, API key checks) keep running.',
   };
 }
 

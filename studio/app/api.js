@@ -1,5 +1,5 @@
 // @ts-check
-/** Talks to the Bauta API with an access token or the service_role key. */
+/** Talks to the BautaBase API with an access token or the service_role key. */
 
 export class ApiError extends Error {
   /** @param {string} message @param {number} status @param {string} code @param {string} [requestId] */

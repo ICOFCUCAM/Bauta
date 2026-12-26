@@ -12,8 +12,8 @@ import type { StorageEngine } from '../storage/engine.js';
 import { writeAuthAudit } from './audit-trail.js';
 
 /**
- * Data-subject requests for a project's end users: an export of what Bauta holds about one user,
- * and erasure. Besides the auth and storage records Bauta keeps itself, the project's own tables
+ * Data-subject requests for a project's end users: an export of what BautaBase holds about one user,
+ * and erasure. Besides the auth and storage records BautaBase keeps itself, the project's own tables
  * are covered through the columns that hold a user id: those with a foreign key to auth.users
  * (found without configuration) and those an admin maps (bauta.data_subject_columns), each with
  * what erasure does to the matching rows: delete them, set the column to null, anonymise text
@@ -60,7 +60,7 @@ export interface Target {
   mapping: ColumnMapping | null;
   /** What happens: the mapping's action, or the foreign key's when it is not mapped (or kept). */
   effect: 'delete' | 'set_null' | 'set_default' | 'anonymise' | 'keep';
-  /** Done by Bauta (mapping) or by the database when the user row is deleted (foreign key). */
+  /** Done by BautaBase (mapping) or by the database when the user row is deleted (foreign key). */
   by: 'bauta' | 'foreign_key' | null;
   /** The table's text columns, for choosing what to anonymise. */
   text_columns: string[];
@@ -244,7 +244,7 @@ export class DataSubjects {
     );
   }
 
-  /** Everything Bauta holds about the user, as one JSON document. */
+  /** Everything BautaBase holds about the user, as one JSON document. */
   async export(id: string) {
     const db = this.ctx.db;
     const user = await this.user(id);
@@ -637,7 +637,7 @@ export function dataSubjectRoutes(app: FastifyInstance, ctx: Ctx, storage: Stora
       if (m.note !== undefined && m.note !== null && (typeof m.note !== 'string' || m.note.length > 500))
         throw new ApiError(400, `columns[${i}].note must be text (at most 500 characters)`);
       const schema = str('table_schema');
-      if (internal(schema)) throw new ApiError(400, `${schema} is managed by Bauta; its columns can't be mapped`);
+      if (internal(schema)) throw new ApiError(400, `${schema} is managed by BautaBase; its columns can't be mapped`);
       return {
         table_schema: schema,
         table_name: str('table_name'),

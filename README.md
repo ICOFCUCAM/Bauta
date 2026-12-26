@@ -1,6 +1,6 @@
 <div align="center">
 
-# Bauta
+# BautaBase
 
 **The backend on PostgreSQL that defends itself.**
 
@@ -17,7 +17,7 @@ REST API · Auth · Realtime · Storage · Row Level Security · **Sentinel**: a
 
 ---
 
-Bauta turns a PostgreSQL database into a complete backend for web and mobile apps: point it at your schema and you get an instant API, user accounts, live change feeds and file storage, all governed by the RLS policies you already write in SQL.
+BautaBase turns a PostgreSQL database into a complete backend for web and mobile apps: point it at your schema and you get an instant API, user accounts, live change feeds and file storage, all governed by the RLS policies you already write in SQL.
 
 Unlike other backend platforms, it treats **attack detection as a core feature**. Sentinel inspects every request, catches known attacks even when they are disguised, spots attack behaviour that matches no signature, blocks offenders automatically, accepts new signatures from a signed feed, and audits your deployment for the mistakes attackers look for.
 
@@ -119,7 +119,7 @@ Each server shows the product homepage at `/` (turn it off with `HOMEPAGE_ENABLE
 
 A built-in admin dashboard at `/studio`: table editor, SQL editor, users, storage, webhooks, the security center and the audit log. It's locked down because it holds the service key. See [docs/studio.md](docs/studio.md).
 
-![Bauta Studio](docs/images/studio/table-editor.png)
+![BautaBase Studio](docs/images/studio/table-editor.png)
 
 ## Client library
 
@@ -155,7 +155,7 @@ Starters for Next.js, Python and Flutter, each tested in CI against a real serve
 | [Team & access](docs/access.md)                    | Team members with 2FA and roles; scoped, expiring access tokens; permissions                              |
 | [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                                               |
 | [Compliance evidence](docs/compliance.md)          | Signed evidence packs for auditors: what they hold, how to verify them offline, the control mapping       |
-| [Features](docs/features.md)                       | Everything Bauta does today, with limits and defaults                                                     |
+| [Features](docs/features.md)                       | Everything BautaBase does today, with limits and defaults                                                 |
 | [Roadmap register](docs/roadmap/REGISTER.md)       | Every planned feature and its verified status, from the [external review](docs/roadmap/chatgpt-review.md) |
 | [Studio](docs/studio.md)                           | The admin dashboard                                                                                       |
 | [Edge Functions](docs/functions.md)                | Server-side functions and their sandbox                                                                   |

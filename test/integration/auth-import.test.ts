@@ -9,7 +9,7 @@ import { sourceClient } from '../../src/auth/import-supabase.js';
 /**
  * Moving users from Supabase: a database shaped like a Supabase project's `auth` schema (enums,
  * digit-only phones, plain-text refresh tokens, bcrypt passwords from pgcrypto) is imported, and
- * the users then sign in, refresh their Supabase sessions and keep their MFA on Bauta.
+ * the users then sign in, refresh their Supabase sessions and keep their MFA on BautaBase.
  */
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
 const SRC = 'bauta_test_supabase_source';
@@ -203,7 +203,7 @@ test('users, identities, MFA and sessions arrive with their ids; the passwords w
   assert.match(hash, /^scrypt\$/);
   assert.equal((await signIn('alice@example.com', 'alice-secret-pw')).statusCode, 200);
 
-  // Her session from Supabase refreshes on Bauta; reusing the token afterwards ends the session.
+  // Her session from Supabase refreshes on BautaBase; reusing the token afterwards ends the session.
   const refresh = (token: string) =>
     s.app.inject({
       method: 'POST',
@@ -218,7 +218,7 @@ test('users, identities, MFA and sessions arrive with their ids; the passwords w
   assert.equal(fresh.json().user.id, ALICE);
   assert.equal((await refresh('alice-live-tok')).statusCode, 401);
 
-  // Eve's authenticator app keeps working: the secret was re-encrypted with Bauta's key.
+  // Eve's authenticator app keeps working: the secret was re-encrypted with BautaBase's key.
   const f = (await s.ctx.db.query(`SELECT secret_enc, status FROM auth.mfa_factors WHERE user_id = $1`, [EVE])).rows;
   assert.equal(f.length, 1);
   assert.equal(f[0].status, 'verified');

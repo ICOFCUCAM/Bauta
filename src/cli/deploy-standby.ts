@@ -6,7 +6,7 @@ import { newSecret } from './project.js';
 import { limits, pinnable } from './deploy.js';
 
 /**
- * `bauta deploy add-standby`: a streaming standby of the deployment's database that Bauta can
+ * `bauta deploy add-standby`: a streaming standby of the deployment's database that BautaBase can
  * fail over to (docs/database.md#failover). It runs the same postgres image as the primary, so
  * nothing new is installed. On the same server it protects against the database container or its
  * volume failing; with --primary-ip and --standby-ip it goes on a second server, over a private
@@ -33,7 +33,7 @@ SELECT pg_create_physical_replication_slot('${SLOT}')
 ALTER SYSTEM SET wal_log_hints = on;
 -- A standby that is gone for good can't fill the disk with WAL kept for it.
 ALTER SYSTEM SET max_slot_wal_keep_size = '10GB';
--- Bauta sees whether the standby still hears the primary, and can promote it.
+-- BautaBase sees whether the standby still hears the primary, and can promote it.
 GRANT pg_read_all_stats TO bauta;
 GRANT EXECUTE ON FUNCTION pg_promote(boolean, integer) TO bauta;
 SELECT pg_reload_conf();

@@ -429,7 +429,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
         { id: 'test', name: 'Test alert', severity: 'info' } as Pick<AlertRule, 'id' | 'name' | 'severity'>,
         {
           id: '0',
-          message: 'This is a test message from Bauta: the channel works.',
+          message: 'This is a test message from BautaBase: the channel works.',
           started_at: new Date(),
           resolved_at: null,
         },
@@ -588,7 +588,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
           service: 'system',
           level: 'info',
           event: 'drain.test',
-          message: `Test entry from Bauta for the drain "${d.name}"`,
+          message: `Test entry from BautaBase for the drain "${d.name}"`,
           data: {},
         },
       ]);

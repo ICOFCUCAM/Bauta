@@ -6,7 +6,7 @@ import { freshServer } from './helpers.js';
 
 /**
  * The compatibility lab (design 10): Supabase's own JavaScript client (@supabase/supabase-js),
- * unmodified, against Bauta. Each test is a feature an app migrating from Supabase relies on.
+ * unmodified, against BautaBase. Each test is a feature an app migrating from Supabase relies on.
  */
 const DB = 'bauta_test_supabase_compat';
 let s: Server;

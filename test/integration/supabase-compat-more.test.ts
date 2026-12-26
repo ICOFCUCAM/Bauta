@@ -9,7 +9,7 @@ import { freshServer } from './helpers.js';
 
 /**
  * More of the compatibility lab (M5.1): Supabase's own JavaScript client, unmodified, against
- * Bauta, for Edge Functions, Presence, OAuth with PKCE, MFA, email one-time codes, resumable (TUS)
+ * BautaBase, for Edge Functions, Presence, OAuth with PKCE, MFA, email one-time codes, resumable (TUS)
  * uploads and image transformations. What these tests cover is what the site may claim (D-24).
  */
 const DB = 'bauta_test_supabase_compat_more';
@@ -154,7 +154,7 @@ test('OAuth with PKCE: signInWithOAuth, the provider round trip, exchangeCodeFor
   assert.equal(error, null);
   const authorize = new URL(data.url!);
   assert.ok(authorize.searchParams.get('code_challenge'), 'supabase-js sent a PKCE challenge');
-  // The browser: Bauta → the provider (approves) → Bauta's callback → the app with ?code=.
+  // The browser: BautaBase → the provider (approves) → BautaBase's callback → the app with ?code=.
   const toProvider = await fetch(authorize, { redirect: 'manual' });
   assert.equal(toProvider.status, 302);
   const state = new URL(toProvider.headers.get('location')!).searchParams.get('state')!;
@@ -170,7 +170,7 @@ test('OAuth with PKCE: signInWithOAuth, the provider round trip, exchangeCodeFor
   assert.equal(ex.data.user?.email, 'octo@example.com');
   assert.equal((await c.auth.getUser()).data.user?.identities?.[0]?.provider, 'github');
   // Known difference, recorded in docs/supabase-comparison.md: Supabase sets
-  // app_metadata.provider to the first sign-in method ('github'); Bauta's token says 'email'
+  // app_metadata.provider to the first sign-in method ('github'); BautaBase's token says 'email'
   // when the account has an email, and lists 'github' in app_metadata.providers.
   const claims = JSON.parse(Buffer.from(ex.data.session!.access_token.split('.')[1], 'base64url').toString());
   assert.ok(claims.app_metadata.providers.includes('github'));
@@ -193,7 +193,7 @@ test('MFA: enroll a TOTP factor, challenge and verify, assurance level 2, unenro
   assert.equal(factors.data?.totp.length, 1);
   assert.equal(factors.data?.totp[0].status, 'verified');
   // Known difference, recorded in docs/supabase-comparison.md: Supabase answers unenroll with
-  // 200 and {"id": …}; Bauta answers 204 with no body, which supabase-js 2.x reports as an error
+  // 200 and {"id": …}; BautaBase answers 204 with no body, which supabase-js 2.x reports as an error
   // although the factor is removed. Changing the response is a public API change for the owner.
   await c.auth.mfa.unenroll({ factorId: en.data!.id });
   assert.equal((await c.auth.mfa.listFactors()).data?.totp.length, 0, 'the factor is removed');

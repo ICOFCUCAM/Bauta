@@ -10,7 +10,7 @@ import { refresh, reportError } from '../main.js';
 import { authTabs } from './auth-security.js';
 
 /**
- * The hooks Bauta calls, in the order they run, with the SQL template that implements each.
+ * The hooks BautaBase calls, in the order they run, with the SQL template that implements each.
  * @type {{ id: string; key: string; label: string; what: string; template?: string }[]}
  */
 export const AUTH_HOOKS = [

@@ -164,7 +164,7 @@ test('members: SAML single sign-on, limited to the company domain; forged, repla
     label: 'Sign in with Okta',
   };
   try {
-    // Bauta's metadata for the identity provider, and the settings check.
+    // BautaBase's metadata for the identity provider, and the settings check.
     const md = await call('GET', '/admin/v1/session/saml/metadata');
     assert.equal(md.statusCode, 200);
     assert.match(md.body, /AssertionConsumerService[^>]+\/admin\/v1\/session\/saml\/acs/);

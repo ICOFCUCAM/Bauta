@@ -9,7 +9,7 @@ import { vaultSettings } from '../config.js';
 /**
  * Read replicas (gap batch 8): standbys of this database that answer read-only API requests.
  *
- * Bauta doesn't create a standby (PostgreSQL streaming replication does); it is told where one is,
+ * BautaBase doesn't create a standby (PostgreSQL streaming replication does); it is told where one is,
  * checks every few seconds that it is still a standby of this database and how far behind it is,
  * and sends REST reads there while it keeps within its limit. A read that fails on a replica for
  * any reason a replica can cause (connection lost, recovery conflict, a write in a view) is run

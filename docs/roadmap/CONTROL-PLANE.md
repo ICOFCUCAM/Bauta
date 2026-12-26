@@ -12,13 +12,13 @@ security infrastructure and optional commercial security products, not ordinary 
 
 ## 1. What exists today, and what is missing
 
-| Today                                                                                                             | Missing for a cloud                                                   |
-| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| One Bauta installation is one project: its own PostgreSQL, Bauta server, secrets and backups (`deploy-projects`). | Customer accounts, organisations and subscriptions above the projects |
-| New projects are created by a command on the server (`bauta deploy add-project`); Studio never runs Docker.       | Provisioning from a web request, safely                               |
-| Studio shows every page the member's role allows, including Infrastructure, Sentinel and OPALAVA.                 | Feature entitlements per organisation, enforced by the server         |
-| One server (Contabo, Germany).                                                                                    | A region registry with real capacity, and a way to add regions        |
-| No billing.                                                                                                       | Plans, limits, usage metering and invoices (after Stripe)             |
+| Today                                                                                                                     | Missing for a cloud                                                   |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| One BautaBase installation is one project: its own PostgreSQL, BautaBase server, secrets and backups (`deploy-projects`). | Customer accounts, organisations and subscriptions above the projects |
+| New projects are created by a command on the server (`bauta deploy add-project`); Studio never runs Docker.               | Provisioning from a web request, safely                               |
+| Studio shows every page the member's role allows, including Infrastructure, Sentinel and OPALAVA.                         | Feature entitlements per organisation, enforced by the server         |
+| One server (Contabo, Germany).                                                                                            | A region registry with real capacity, and a way to add regions        |
+| No billing.                                                                                                               | Plans, limits, usage metering and invoices (after Stripe)             |
 
 The per-project isolation stays: every customer project keeps its own database, server, keys and
 audit log. The control plane only creates, sizes, pauses and removes them, and keeps the
@@ -57,7 +57,7 @@ OPALAVA, or Sentinel, unless their organisation has activated the security produ
 OPALAVA and OPALAVA Sentinel as commercial products for qualifying organisations: security
 administration, threat intelligence, monitoring, policies and response. An eligible company
 administrator activates them in the organisation's settings and accepts the separate OPALAVA
-commercial terms. OPALAVA stays a separate system: Bauta talks to it only through the existing
+commercial terms. OPALAVA stays a separate system: BautaBase talks to it only through the existing
 signed connector (`/admin/v1/opalava`), never by sharing a database or a process.
 
 ## 3. Components
@@ -77,7 +77,7 @@ signed connector (`/admin/v1/opalava`), never by sharing a database or a process
            │  └ runs: create / resize /    │                            └─────────────────────────────┘
            │    pause / resume / delete    │
            │ Project stacks (per customer) │
-           │  PostgreSQL · Bauta · backups │
+           │  PostgreSQL · BautaBase · backups │
            │ Caddy · Sentinel · in-region  │
            │ backup bucket                 │
            └───────────────────────────────┘
@@ -149,7 +149,7 @@ example `projects.max`, `project.size.max`, `backups.pitr`, `branches`, `securit
 
 ### 5.1 Sentinel and OPALAVA
 
-| Capability                       | Bautabase cloud             | Self-hosted Bauta                                  |
+| Capability                       | Bautabase cloud             | Self-hosted BautaBase                              |
 | -------------------------------- | --------------------------- | -------------------------------------------------- |
 | Cloud protection (Sentinel)      | Always on, run by the owner | (not applicable)                                   |
 | OPALAVA central platform         | Run by the owner            | Central service, if licensed                       |
@@ -164,14 +164,14 @@ unlocks is the customer's own security console, OPALAVA's services and their res
 **Owner decision (self-hosted, December 2026, replaces an earlier one):** on a self-hosted
 installation Sentinel requires an active commercial licence. Licensed: Sentinel runs according to
 its entitlements. Unlicensed, or past the licence's grace period: Sentinel's enforcement and its
-paid functions are off, and administrators are told. Bauta's ordinary built-in security controls
+paid functions are off, and administrators are told. BautaBase's ordinary built-in security controls
 (sign-in rate limits, password and session rules, row level security, API key checks, the SSRF
 guard, upload limits) are never part of Sentinel and always stay on. In the Bautabase cloud,
 OPALAVA and Sentinel are mandatory and never depend on a licence.
 
 ## 6. Billing (designed now, built after Stripe)
 
-- Plans define limits and prices; usage is metered per project from what Bauta already counts
+- Plans define limits and prices; usage is metered per project from what BautaBase already counts
   (database size, storage, egress, monthly active users, function invocations, realtime peak).
 - Over a limit: the customer is warned at 80% and 100%; on Free the project is paused (as
   Supabase does: "Services restricted"), on paid plans overage is billed or capped by the
@@ -197,7 +197,7 @@ updates; long operations return an operation to poll.
 | `regions` (read-only)         | id, country, status, capacity for each size           |
 | `operations/{id}` (read-only) | type, status, error                                   |
 
-Authentication: organisation access tokens with scopes (the access-token model already in Bauta),
+Authentication: organisation access tokens with scopes (the access-token model already in BautaBase),
 so CI and Terraform never use a person's session.
 
 ## 8. Build plan after approval
@@ -228,7 +228,7 @@ explicit go-ahead (mandate section 13).
 ## 10. Step C1 as built
 
 Code: `src/control/` (schema, server, entry point); tests: `test/integration/control.test.ts`.
-It ships in the same image as Bauta but runs as its own process, on its own database and
+It ships in the same image as BautaBase but runs as its own process, on its own database and
 address. **Nothing is deployed**: running it on bautabase.no is a separate owner decision.
 
 ```

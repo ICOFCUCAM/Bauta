@@ -523,7 +523,7 @@ export function writeParquet(columns: ParquetColumn[], rows: Value[][]): Parquet
         ],
       },
     ],
-    [6, { bin: 'Bauta pipelines' }],
+    [6, { bin: 'BautaBase pipelines' }],
   ]);
   const len = Buffer.alloc(4);
   len.writeUInt32LE(footer.length);

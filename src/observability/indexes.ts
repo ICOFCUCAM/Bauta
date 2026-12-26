@@ -4,7 +4,7 @@ import type { Database } from '../db/index.js';
 /**
  * Workload index advisor (transformation plan, phase C1).
  *
- * For each statement of the workload (pg_stat_statements, or one query given by hand) Bauta asks the
+ * For each statement of the workload (pg_stat_statements, or one query given by hand) BautaBase asks the
  * planner for its plan, finds full scans of tables that filter on columns, and proposes an index on
  * those columns (equality first, then ranges). The expected gain is measured, not guessed: the
  * index is created inside a transaction that is rolled back, the planner is asked again, and the

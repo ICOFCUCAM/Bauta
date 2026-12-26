@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { ROUTE, USER_REF, UUID, isTimestamp } from './protocol.js';
 
 /**
- * Events Bauta sends to OPALAVA (protocol §5): metadata only. Every event is rebuilt field by field
+ * Events BautaBase sends to OPALAVA (protocol §5): metadata only. Every event is rebuilt field by field
  * from an allowlist by `cleanEvent`, so nothing the protocol forbids (bodies, query strings,
  * headers, tokens, emails, names, file names) can reach the spool, whatever a source row holds.
  */

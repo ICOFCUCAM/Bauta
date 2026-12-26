@@ -15,8 +15,8 @@ import { base32Decode, SecretBox } from './mfa.js';
  *  - users: email, phone, confirmations, metadata, bans, sign-in times, and the password hash
  *    (bcrypt, checked as-is and rehashed with scrypt at the user's first sign-in);
  *  - identities (Google, GitHub, ... links), so OAuth sign-ins find the same user;
- *  - verified TOTP and phone MFA factors (TOTP secrets are re-encrypted with Bauta's key);
- *  - optionally, live sessions: their refresh tokens keep working against Bauta, so apps whose
+ *  - verified TOTP and phone MFA factors (TOTP secrets are re-encrypted with BautaBase's key);
+ *  - optionally, live sessions: their refresh tokens keep working against BautaBase, so apps whose
  *    users are signed in need not sign them out at the switch.
  * Only `auth` is read; nothing is written to Supabase. Runs are re-runnable: users already here
  * (same id) are skipped, and a user whose email or phone belongs to someone else here is reported.
@@ -50,7 +50,7 @@ const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
 const time = (v: unknown) => (typeof v === 'string' || v instanceof Date ? v : null);
 const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
-/** Supabase keeps phones as digits ("4712345678"); Bauta as E.164 ("+4712345678"). */
+/** Supabase keeps phones as digits ("4712345678"); BautaBase as E.164 ("+4712345678"). */
 export function e164(phone: unknown): string | null {
   const digits = String(phone ?? '').replace(/[^\d]/g, '');
   return /^[1-9]\d{6,14}$/.test(digits) ? `+${digits}` : null;

@@ -164,7 +164,7 @@ export class ComposeRuntime implements UpgradeRuntime {
   }
 
   /**
-   * The deployment's active licence and installation id, read from its database (any Bauta
+   * The deployment's active licence and installation id, read from its database (any BautaBase
    * version with licensing). Read-only, and local to this machine.
    */
   licenceSource(): LicenceSource {

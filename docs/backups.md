@@ -1,6 +1,6 @@
 # Backups and recovery
 
-Bauta backs up your database **and** your stored files together, and then **proves each backup works** by restoring it into a temporary database and checking that every table has the right number of rows. A backup you can't restore doesn't protect you; one that has passed a restore test does.
+BautaBase backs up your database **and** your stored files together, and then **proves each backup works** by restoring it into a temporary database and checking that every table has the right number of rows. A backup you can't restore doesn't protect you; one that has passed a restore test does.
 
 ## Turn it on
 
@@ -11,7 +11,7 @@ BACKUP_DIR=/mnt/backups                  # another disk or a mounted network vol
 BACKUP_ENCRYPTION_KEY=<a long random passphrase>
 ```
 
-Keep a copy of `BACKUP_ENCRYPTION_KEY` somewhere safe and separate, such as a password manager or secret store. **Without it, encrypted backups cannot be restored**, and Bauta cannot recover it for you.
+Keep a copy of `BACKUP_ENCRYPTION_KEY` somewhere safe and separate, such as a password manager or secret store. **Without it, encrypted backups cannot be restored**, and BautaBase cannot recover it for you.
 
 | Setting                  | Default                                 | Meaning                                                                                                                                                                    |
 | ------------------------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,7 +41,7 @@ Each backup is a folder in `BACKUP_DIR` named after its UTC start time, for exam
 
 ## The restore test
 
-After every backup (and whenever you click **Run restore test**), Bauta:
+After every backup (and whenever you click **Run restore test**), BautaBase:
 
 1. Checks every file against its SHA-256. For encrypted files, this also proves they decrypt.
 2. Restores the database into a temporary database.
@@ -107,10 +107,10 @@ Daily backups take you back to the moment of a backup. Point-in-time recovery (P
 
 ### How it works
 
-1. **WAL streaming.** One Bauta server (elected through an advisory lock; another takes over if it stops) runs `pg_receivewal`. Every change PostgreSQL writes arrives in `BACKUP_DIR/pitr/stream` as it happens, flushed on each write. A replication slot makes the database server keep WAL until it has been received, so nothing is lost while a receiver restarts.
+1. **WAL streaming.** One BautaBase server (elected through an advisory lock; another takes over if it stops) runs `pg_receivewal`. Every change PostgreSQL writes arrives in `BACKUP_DIR/pitr/stream` as it happens, flushed on each write. A replication slot makes the database server keep WAL until it has been received, so nothing is lost while a receiver restarts.
 2. **WAL archive.** Completed WAL segments are compressed into `BACKUP_DIR/pitr/wal`, and encrypted with `BACKUP_ENCRYPTION_KEY` when it is set.
 3. **Base backups.** `pg_basebackup` copies the whole PostgreSQL server (every database on it) on `PITR_BASE_SCHEDULE`, weekly by default. The first one is taken as soon as WAL streams. Recovery starts from a base backup and replays WAL from there.
-4. **Recovery.** Bauta prepares a complete PostgreSQL data directory: it extracts the newest base backup taken before your target, copies every WAL segment needed (checking there are no gaps), and configures it to replay to the target time, stop, and open. **Nothing running is touched:** you start PostgreSQL on that directory, check the data, then switch over.
+4. **Recovery.** BautaBase prepares a complete PostgreSQL data directory: it extracts the newest base backup taken before your target, copies every WAL segment needed (checking there are no gaps), and configures it to replay to the target time, stop, and open. **Nothing running is touched:** you start PostgreSQL on that directory, check the data, then switch over.
 5. **Off-site.** With an [off-site bucket](#off-site-copies) set, the WAL archive, the base backups and the key salt (`key.json`, never the key) are copied to `<BACKUP_S3_PREFIX>pitr/` as they are written. See [Point-in-time recovery off-site](#point-in-time-recovery-off-site).
 6. **Drills.** A recovery drill writes two marker rows 50 ms apart, recovers to the moment between them into a temporary directory, starts PostgreSQL on it, and checks that the first marker is there and the second is not. That proves recovery is exact, and measures how long it takes.
 
@@ -133,7 +133,7 @@ The database server needs three things:
 | ---------------------- | -------------- | ---------------------------------------------------------------------------- |
 | `PITR_ENABLED`         | `false`        | Stream WAL and take base backups                                             |
 | `PITR_REPLICATION_URL` | `DATABASE_URL` | Connection for `pg_receivewal` and `pg_basebackup`                           |
-| `PITR_SLOT`            | `bauta_pitr`   | Replication slot name (one per Bauta project on the same server)             |
+| `PITR_SLOT`            | `bauta_pitr`   | Replication slot name (one per BautaBase project on the same server)         |
 | `PITR_BASE_SCHEDULE`   | `@weekly`      | Cron (UTC) for base backups. More often means faster recovery and more disk. |
 | `PITR_DRILL_SCHEDULE`  | `@weekly`      | Cron (UTC) for recovery drills. `off`: only when someone starts one.         |
 | `PITR_RETENTION_DAYS`  | `7`            | How far back recovery must be possible                                       |
@@ -148,7 +148,7 @@ Point-in-time recovery uses `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY` and `PG_BIN_DI
 
 **Recover to a moment…** (or **Recover to this point…** next to a restore point) can finish the job itself:
 
-- **Restore into a new database** leaves the live data alone: Bauta recovers to the moment, starts PostgreSQL on the recovered copy, dumps it and restores the dump into a new database (`<database>_pitr_<id>`, or the name you give). Copy what you need back with SQL, or compare.
+- **Restore into a new database** leaves the live data alone: BautaBase recovers to the moment, starts PostgreSQL on the recovered copy, dumps it and restores the dump into a new database (`<database>_pitr_<id>`, or the name you give). Copy what you need back with SQL, or compare.
 - **Restore in place** puts every table back to that moment: a safety backup is taken first, then the dump is restored in one transaction with the API paused, so a failure changes nothing. Changes made after the moment are gone (they are still in the safety backup).
 
 ```bash
@@ -171,9 +171,9 @@ Restoring runs the recovered database, so like drills it needs PostgreSQL server
 
    The time must include a time zone, so a recovery can't land an hour off.
 
-2. Bauta prepares the directory (by default `BACKUP_DIR/pitr/recovered/<id>`), with a `RECOVERY.md` that explains the next steps.
+2. BautaBase prepares the directory (by default `BACKUP_DIR/pitr/recovered/<id>`), with a `RECOVERY.md` that explains the next steps.
 3. Start PostgreSQL of the **same major version** on it, on a spare port, as the user that owns the folder. It replays to the target, logs `recovery stopping before commit…`, and opens.
-4. Check the data. Then stop Bauta and the old database, and either run PostgreSQL on the recovered directory instead (for Docker, copy it into the database volume, owned by `postgres`, mode `0700`) or point `DATABASE_URL` at it. Start Bauta and take a new base backup: a recovered server starts a new timeline.
+4. Check the data. Then stop BautaBase and the old database, and either run PostgreSQL on the recovered directory instead (for Docker, copy it into the database volume, owned by `postgres`, mode `0700`) or point `DATABASE_URL` at it. Start BautaBase and take a new base backup: a recovered server starts a new timeline.
 
 **Restore points** mark moments by name ("before the pricing migration"). Create one in Studio, or with `POST /admin/v1/backups/pitr/points {"name": "…"}`, just before a risky change. Recovering to a point gives the database exactly as it was just before the point was written.
 
@@ -183,7 +183,7 @@ Stored files are not part of point-in-time recovery: keep the current `STORAGE_D
 
 The whole recovery plan (levels of protection, scenarios, rehearsals, and the measured RPO and RTO in Studio) is in [Disaster recovery](operations/disaster-recovery.md).
 
-Drills run on `PITR_DRILL_SCHEDULE` (weekly by default), on the server that streams WAL, once a base backup exists and while WAL is streaming; a scheduled drill is marked `scheduled: true`, and the next one is due a schedule step after it (`next_drill_at` in the PITR status). Start one any time with **Run recovery drill**, or `POST /admin/v1/backups/pitr/drill`. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Bauta host (`postgres` and `pg_ctl`, in `PG_BIN_DIR`, `/usr/lib/postgresql/<version>/bin` or on `PATH`), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports **skipped** with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.
+Drills run on `PITR_DRILL_SCHEDULE` (weekly by default), on the server that streams WAL, once a base backup exists and while WAL is streaming; a scheduled drill is marked `scheduled: true`, and the next one is due a schedule step after it (`next_drill_at` in the PITR status). Start one any time with **Run recovery drill**, or `POST /admin/v1/backups/pitr/drill`. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the BautaBase host (`postgres` and `pg_ctl`, in `PG_BIN_DIR`, `/usr/lib/postgresql/<version>/bin` or on `PATH`), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports **skipped** with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.
 
 ### Monitoring PITR
 

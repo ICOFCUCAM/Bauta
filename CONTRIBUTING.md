@@ -1,4 +1,4 @@
-# Contributing to Bauta
+# Contributing to BautaBase
 
 Thanks for helping. This guide covers how to get set up and what we expect from a change.
 

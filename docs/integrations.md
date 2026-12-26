@@ -49,7 +49,7 @@ Wasm wrappers load their package from the wrappers project's releases. Each pack
 
 **New foreign table** offers the service's objects, such as Customers, Invoices or a Firestore collection. Each one fills in the table options and a set of columns to start from. Most objects read as `id` plus the whole object in `attrs jsonb`; add any other fields you need, as the linked wrapper documentation lists them. **Import tables** imports a service's schema where the wrapper supports it, for example `stripe`, `cognito`, an Iceberg namespace or an S3 vector bucket.
 
-The `wrappers` extension is a package you install on the database server. Until it's there, its services are listed with **Needs extension**. Its secrets are read through the vault, so queries on these tables work on Bauta's own connections: Studio, the REST and GraphQL APIs, and functions.
+The `wrappers` extension is a package you install on the database server. Until it's there, its services are listed with **Needs extension**. Its secrets are read through the vault, so queries on these tables work on BautaBase's own connections: Studio, the REST and GraphQL APIs, and functions.
 
 ### Connecting
 
@@ -77,7 +77,7 @@ curl -X POST https://api.example.com/admin/v1/wrappers/shop/import \
 
 Every query through a connection uses its stored login, whoever runs it. So foreign tables start out reachable only from the SQL editor and by the database owner. They are **not** exposed through the REST or GraphQL API until you add their schema to the exposed schemas and grant access, and Studio shows which API roles have been granted each table. When users should see only part of the remote data, grant them a view that filters it rather than the foreign table itself. Use a login on the remote side that can only read what you mean to share.
 
-Creating a connection for a wrapper whose extension isn't installed yet runs `CREATE EXTENSION`, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the `sql:owner` permission. Previewing rows needs `data:read`.
+Creating a connection for a wrapper whose extension isn't installed yet runs `CREATE EXTENSION`, which needs a database superuser; when BautaBase connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the `sql:owner` permission. Previewing rows needs `data:read`.
 
 ## GitHub
 
@@ -85,10 +85,10 @@ Connect a GitHub repository and the server does what `bauta ci github --preview-
 
 ### Connect
 
-- **Repository and token:** `owner/name` and a fine-grained token for that repository with _Contents: read_ and _Commit statuses: read and write_, plus _Webhooks: read and write_ if Bauta should add the webhook. The token is checked against the repository and kept sealed on the server.
+- **Repository and token:** `owner/name` and a fine-grained token for that repository with _Contents: read_ and _Commit statuses: read and write_, plus _Webhooks: read and write_ if BautaBase should add the webhook. The token is checked against the repository and kept sealed on the server.
 - **Production branch:** the repository's default branch unless you choose another.
 - **Migrations folder:** `bauta/migrations` unless you choose another. Files are named `NNNN_description.sql`, with an optional `NNNN_description.down.sql` each, as the CLI writes them.
-- **Webhook:** tick _Add the webhook in GitHub for me_, or add it yourself (Settings → Webhooks) with the URL and secret from **Webhook → Show secret**, content type `application/json`, and the _Pull requests_ and _Pushes_ events. **New secret** makes another one and updates the webhook in GitHub when Bauta added it.
+- **Webhook:** tick _Add the webhook in GitHub for me_, or add it yourself (Settings → Webhooks) with the URL and secret from **Webhook → Show secret**, content type `application/json`, and the _Pull requests_ and _Pushes_ events. **New secret** makes another one and updates the webhook in GitHub when BautaBase added it.
 
 ### What runs
 
@@ -98,7 +98,7 @@ Connect a GitHub repository and the server does what `bauta ci github --preview-
 - Events are answered at once and handled one at a time, in the order they came. A delivery GitHub sends twice is handled once, and deliveries for another repository are ignored. Every signature is checked (`X-Hub-Signature-256`).
 - Studio shows the preview branches and the last 30 runs with what each applied or why it failed.
 
-Any of the three can be turned off in **Settings**. **Disconnect** removes the webhook Bauta added; preview branches stay until they expire or you delete them.
+Any of the three can be turned off in **Settings**. **Disconnect** removes the webhook BautaBase added; preview branches stay until they expire or you delete them.
 
 ## Stripe Sync Engine
 
@@ -125,7 +125,7 @@ One table per object: `customers`, `products`, `prices`, `plans`, `coupons`, `pr
 
 - Each event is checked against the signing secret (Stripe's `Stripe-Signature` scheme, at most 5 minutes old) and recorded in `<schema>._events`. An event is applied once: a retry of an event already applied changes nothing.
 - An event older than the version already kept is recorded as `stale` and doesn't replace newer data, so out-of-order deliveries are harmless.
-- Events about objects the engine doesn't keep are recorded as `ignored`. An event that fails is recorded as `failed` and logged (`stripe_sync.event_failed`); Bauta answers 500, so Stripe retries it and the retry is applied.
+- Events about objects the engine doesn't keep are recorded as `ignored`. An event that fails is recorded as `failed` and logged (`stripe_sync.event_failed`); BautaBase answers 500, so Stripe retries it and the retry is applied.
 - Studio shows the events received, the failures in the last day and the 25 latest events.
 
 ### Uninstall
@@ -149,7 +149,7 @@ A pipeline sends to one of these:
 
 ### Before you start
 
-Pipelines need, on the database Bauta uses:
+Pipelines need, on the database BautaBase uses:
 
 - `wal_level = logical` (a restart is needed after changing it). The `docker-compose.yml` here starts PostgreSQL with it.
 - A login with the `REPLICATION` attribute, or a superuser.
@@ -161,7 +161,7 @@ Every table needs a primary key (or a replica identity) so updates and deletes c
 
 ### Delivery
 
-Delivery is **at least once**: changes arrive in commit order, and the slot only moves forward once the destination has accepted a batch. If Bauta stops mid-batch, that batch is sent again. The PostgreSQL destination applies changes as upserts and deletes by key, so a repeat is harmless. HTTP endpoints should use the `x-bauta-idempotency-key` header to recognise a batch they have already handled.
+Delivery is **at least once**: changes arrive in commit order, and the slot only moves forward once the destination has accepted a batch. If BautaBase stops mid-batch, that batch is sent again. The PostgreSQL destination applies changes as upserts and deletes by key, so a repeat is harmless. HTTP endpoints should use the `x-bauta-idempotency-key` header to recognise a batch they have already handled.
 
 When a destination fails, the pipeline shows **retrying** with the error and tries again, waiting longer each time (up to five minutes). Nothing is lost while it waits.
 
@@ -246,14 +246,14 @@ Tables without a primary key are set aside, since their current state can't be w
 - Snapshots older than `snapshot_retention_hours` (default 24; the newest 10 are always kept) are expired, and the files only they used are deleted.
 - Only the newest 20 metadata versions are kept.
 
-Engines can still compact the data files (`rewrite_data_files`) or change the table, and the pipeline builds on their commits. Connect an engine as the analytics bucket's page in Studio shows: the catalog at `/storage/v1/iceberg` with a secret key, the bucket's name as the warehouse, and an S3 access key for the files. With DuckDB, attach with `ACCESS_DELEGATION_MODE 'none'` and an S3 secret for Bauta's S3 endpoint.
+Engines can still compact the data files (`rewrite_data_files`) or change the table, and the pipeline builds on their commits. Connect an engine as the analytics bucket's page in Studio shows: the catalog at `/storage/v1/iceberg` with a secret key, the bucket's name as the warehouse, and an S3 access key for the files. With DuckDB, attach with `ACCESS_DELEGATION_MODE 'none'` and an S3 secret for BautaBase's S3 endpoint.
 
-**BigQuery.** Paste a service account key (JSON) with BigQuery Data Editor on the dataset; to have the dataset created, it also needs BigQuery User. Bauta checks the key and creates the dataset, in `location` if you give one, before the pipeline is saved. The key is sealed and never shown again. Each table gets:
+**BigQuery.** Paste a service account key (JSON) with BigQuery Data Editor on the dataset; to have the dataset created, it also needs BigQuery User. BautaBase checks the key and creates the dataset, in `location` if you give one, before the pipeline is saved. The key is sealed and never shown again. Each table gets:
 
 - `<schema>_<table>_changelog`: partitioned by day on `_bauta_committed_at`, and clustered by the primary key when its types allow.
 - A view `<schema>_<table>` that computes the current rows with the query above.
 
-Column names become names BigQuery accepts (letters, digits and `_`; `Coupon Code` becomes `Coupon_Code`). Rows are streamed with an insert id per change, so BigQuery drops most repeats, and the view picks one row per key anyway. `flush_interval_s` (default 5) spaces deliveries out. `BIGQUERY_API_URL` and `GOOGLE_TOKEN_URL` change where Bauta calls Google, for a proxy or tests.
+Column names become names BigQuery accepts (letters, digits and `_`; `Coupon Code` becomes `Coupon_Code`). Rows are streamed with an insert id per change, so BigQuery drops most repeats, and the view picks one row per key anyway. `flush_interval_s` (default 5) spaces deliveries out. `BIGQUERY_API_URL` and `GOOGLE_TOKEN_URL` change where BautaBase calls Google, for a proxy or tests.
 
 ### Per-table metrics
 
@@ -268,7 +268,7 @@ The pipeline itself shows how far its slot is behind the database, in bytes. `GE
 
 ### Managing pipelines
 
-Pipelines run inside the Bauta server, one worker per pipeline. With several servers sharing a database, each pipeline still runs on only one at a time (an advisory lock decides which). Set `PIPELINES_ENABLED=false` on servers that should never run them.
+Pipelines run inside the BautaBase server, one worker per pipeline. With several servers sharing a database, each pipeline still runs on only one at a time (an advisory lock decides which). Set `PIPELINES_ENABLED=false` on servers that should never run them.
 
 | Endpoint                                        | Does                                                                                                             |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

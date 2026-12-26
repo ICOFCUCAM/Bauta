@@ -163,7 +163,7 @@ export async function migrateUp(
 
 // ---------------------------------------------------------------------------- drift (diff)
 
-/** Schemas Bauta manages itself: not compared. */
+/** Schemas BautaBase manages itself: not compared. */
 const SYSTEM_SCHEMAS = ['pg_catalog', 'information_schema', 'auth', 'storage', 'realtime', 'bauta', 'sentinel'];
 
 /**

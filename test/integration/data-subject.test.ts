@@ -6,7 +6,7 @@ import { readTar } from '../../src/backup/tar.js';
 import { freshServer, newIp } from './helpers.js';
 
 /**
- * Data-subject requests: exporting what Bauta holds about one user (auth records, files and rows in
+ * Data-subject requests: exporting what BautaBase holds about one user (auth records, files and rows in
  * the project's tables found by foreign key or mapping), and erasing it after a dry run.
  */
 let s: Server;
@@ -99,7 +99,7 @@ test('columns: foreign keys are found, and the mapping is validated and saved', 
   assert.equal(profiles.by, 'foreign_key');
   const posts = cols.find((c) => c.table === 'posts');
   assert.match(posts.problem, /foreign key stops/, 'a NO ACTION foreign key needs a mapping');
-  assert.ok(!cols.some((c) => c.schema === 'bauta' || c.schema === 'auth'), 'Bauta’s own tables are not listed');
+  assert.ok(!cols.some((c) => c.schema === 'bauta' || c.schema === 'auth'), 'BautaBase’s own tables are not listed');
   assert.equal(r.json().self_export, false);
 
   for (const bad of [

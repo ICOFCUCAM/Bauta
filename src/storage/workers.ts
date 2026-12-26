@@ -344,7 +344,7 @@ export const bucketTag = (bucket: string) => `bucket-${bucket}`;
 const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 
 /**
- * Tells the CDN in front of Bauta to drop cached copies of a public object when it changes.
+ * Tells the CDN in front of BautaBase to drop cached copies of a public object when it changes.
  * Providers: Cloudflare (purge by URL), Fastly (surrogate keys), Bunny (URL, with wildcard for
  * image variants), or a signed webhook for anything else.
  */

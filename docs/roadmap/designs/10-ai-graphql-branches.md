@@ -73,11 +73,11 @@ A change on only one side is applied. A change on both sides is a conflict unles
 
 **Merging.** A merge is an ordinary migration, recorded and written to the repository, so a branch never bypasses review, rollback or the drift check. Dangerous changes need the same explicit flag as any migration.
 
-**Not done (X-10 partial):** a separate API server per branch. A branch is reachable by connection string. Running a Bauta instance against it is left to the deployment.
+**Not done (X-10 partial):** a separate API server per branch. A branch is reachable by connection string. Running a BautaBase instance against it is left to the deployment.
 
 ## 5. Vault and queues
 
-**Vault key.** Secrets are encrypted with pgcrypto. The key isn't stored in the database: it's sent as the session setting `bauta.vault_key` on Bauta's own connections. So backups, replicas and direct logins see only ciphertext. Values reach the server as parameters and are never echoed.
+**Vault key.** Secrets are encrypted with pgcrypto. The key isn't stored in the database: it's sent as the session setting `bauta.vault_key` on BautaBase's own connections. So backups, replicas and direct logins see only ciphertext. Values reach the server as parameters and are never echoed.
 
 **Queues.** Queues implement pgmq's SQL API in plain SQL:
 
@@ -89,7 +89,7 @@ The real extension takes over when installed. `pgmq_public` mirrors Supabase's c
 
 ## 6. Supabase compatibility
 
-**The lab.** `test/integration/supabase-compat.test.ts` drives the real `@supabase/supabase-js` against a Bauta server in CI. Its first run found the gaps fixed in this release:
+**The lab.** `test/integration/supabase-compat.test.ts` drives the real `@supabase/supabase-js` against a BautaBase server in CI. Its first run found the gaps fixed in this release:
 
 | Gap               | Fix                                                                                 |
 | ----------------- | ----------------------------------------------------------------------------------- |
@@ -102,7 +102,7 @@ The real extension takes over when installed. `pgmq_public` mirrors Supabase's c
 | Change feed       | The `supabase_realtime` publication                                                 |
 | Storage helpers   | `storage.foldername`, `filename` and `extension`                                    |
 
-**Behaviour that depends on the client.** Behaviour that would break existing Bauta clients (listing semantics, signed URL shape) applies only to Supabase clients.
+**Behaviour that depends on the client.** Behaviour that would break existing BautaBase clients (listing semantics, signed URL shape) applies only to Supabase clients.
 
 **`bauta compat`.** It scans a project's code and migrations against a rule list and says, for each Supabase feature found, whether it works, works differently, or is missing.
 

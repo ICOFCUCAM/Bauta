@@ -5,7 +5,7 @@ import type { OpalavaConnector } from './connector.js';
 
 /**
  * The OPALAVA connector's admin API (opalava:read to look, opalava:write to act). Connecting,
- * confirming fingerprints, disconnecting, rotating Bauta's key and choosing what applies
+ * confirming fingerprints, disconnecting, rotating BautaBase's key and choosing what applies
  * automatically are for owners (the service key, or a member with the owner role).
  */
 

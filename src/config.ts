@@ -67,7 +67,7 @@ export interface Config {
   databaseApiUrl?: string;
   /**
    * DATABASE_SQL_URL: the login role SQL from members without sql:owner runs as (developers,
-   * custom roles, scoped tokens). Bauta grants it rights on the app schemas only: no bauta.*, no
+   * custom roles, scoped tokens). BautaBase grants it rights on the app schemas only: no bauta.*, no
    * auth internals, no sentinel (M1.13, D-4).
    */
   databaseSqlUrl?: string;
@@ -82,7 +82,7 @@ export interface Config {
   readReplicasEnabled: boolean;
   /**
    * Database failover (docs/database.md#failover): standbys of DATABASE_URL's database, as
-   * host:port with the same user, password and database. Bauta connects to the newest primary
+   * host:port with the same user, password and database. BautaBase connects to the newest primary
    * among them and can promote a standby when the primary is lost.
    */
   failover: {
@@ -101,7 +101,7 @@ export interface Config {
   };
   /** PostgreSQL's server log in the logs explorer: off, auto, sql (through PostgreSQL) or dir. */
   postgresLogs: { source: 'off' | 'auto' | 'sql' | 'dir'; dir?: string };
-  /** Directory of the project's own SQL migrations, applied after Bauta's core migrations. */
+  /** Directory of the project's own SQL migrations, applied after BautaBase's core migrations. */
   migrationsDir?: string;
   jwtSecret: string;
   /** Require TOTP for owners and admins signing in to Studio (default: on in production). */
@@ -135,7 +135,7 @@ export interface Config {
   /** FUNCTION_SECRETS_KEY_PREVIOUS: the key being replaced; values sealed with it are re-sealed at start. */
   functionSecretsKeyPrevious?: string;
   accessTokenTtlSec: number;
-  /** SCHEMA_CHECK_INTERVAL: seconds between checks for schema changes made outside Bauta. */
+  /** SCHEMA_CHECK_INTERVAL: seconds between checks for schema changes made outside BautaBase. */
   schemaCheckIntervalSec: number;
   refreshTokenTtlSec: number;
   storageDir: string;
@@ -157,7 +157,7 @@ export interface Config {
     };
     /** Largest file accepted through resumable (TUS) and multipart (S3) uploads. */
     maxResumableBytes: number;
-    /** Encryption of file contents by Bauta (design 06). */
+    /** Encryption of file contents by BautaBase (design 06). */
     encryption: {
       /** STORAGE_ENCRYPTION_KEYS: "id:base64key,…" (first = active). */
       localKeys?: string;
@@ -233,7 +233,7 @@ export interface Config {
   apiAggregates: boolean;
   /** The Data API (REST): on/off for API keys, the row cap and extra schemas on the search path. */
   dataApi: { enabled: boolean; maxRows: number; extraSearchPath: string[] };
-  /** What Studio's Connect page shows (design 09); each defaults to what Bauta itself uses. */
+  /** What Studio's Connect page shows (design 09); each defaults to what BautaBase itself uses. */
   connect: {
     apiUrl?: string;
     databaseHost?: string;
@@ -401,7 +401,7 @@ export interface Config {
     ruleFeedIntervalSec: number;
     auditIntervalSec: number;
     /**
-     * Which proxies in front of Bauta to believe about the client's address (X-Forwarded-For):
+     * Which proxies in front of BautaBase to believe about the client's address (X-Forwarded-For):
      * false (none), true (all: only when every connection comes through your own proxy), a
      * number of hops, or a list of proxy addresses and CIDR ranges.
      */
@@ -409,7 +409,7 @@ export interface Config {
     /**
      * TRUST_PROXY_SECRET: when set, forwarded addresses (X-Forwarded-For and the like) are believed
      * only on requests carrying this value in X-Bauta-Proxy-Secret, which the generated Caddy adds.
-     * Other containers on a shared network can then reach Bauta without being able to pick their
+     * Other containers on a shared network can then reach BautaBase without being able to pick their
      * client address. Unset: TRUST_PROXY alone decides.
      */
     proxySecret: string | null;
@@ -492,7 +492,7 @@ export interface OAuthProviderConfig {
 export interface AuthConfig {
   /** Your app's URL: default redirect target after email links and OAuth. */
   siteUrl: string;
-  /** Public URL of this Bauta server, used in email links and OAuth callbacks. */
+  /** Public URL of this BautaBase server, used in email links and OAuth callbacks. */
   externalUrl: string;
   /** Additional allowed redirect targets. Entries ending in * match by prefix. */
   redirectUrls: string[];
@@ -570,11 +570,11 @@ export interface AuthConfig {
   };
   /** User and session risk, adaptive MFA and automated containment (see RISK_FACTORS). */
   risk: RiskConfig;
-  /** Bauta as an OAuth 2.1 / OpenID Connect provider for other apps. */
+  /** BautaBase as an OAuth 2.1 / OpenID Connect provider for other apps. */
   oauthServer: { enabled: boolean; authorizationPath: string; dynamicRegistration: boolean };
   /**
    * SAML 2.0 single sign-on with organizations' identity providers. With the service provider's
-   * key and certificate (M6.15), assertions can be encrypted to Bauta and requests are signed.
+   * key and certificate (M6.15), assertions can be encrypted to BautaBase and requests are signed.
    */
   saml: { enabled: boolean; spPrivateKey?: string; spCertificate?: string };
   /** Sign-in with a crypto wallet (Sign in with Ethereum / Solana). */
@@ -1096,7 +1096,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   for (const s of apiSchemas) {
     if (!/^[a-z_][a-z0-9_]*$/.test(s)) problems.push(`API_SCHEMAS: "${s}" is not a valid schema name (lowercase)`);
     if (PLATFORM.includes(s) || s.startsWith('pg_'))
-      problems.push(`API_SCHEMAS: "${s}" is managed by Bauta or PostgreSQL and can't be exposed`);
+      problems.push(`API_SCHEMAS: "${s}" is managed by BautaBase or PostgreSQL and can't be exposed`);
   }
   if (new Set(apiSchemas).size !== apiSchemas.length) problems.push('API_SCHEMAS lists a schema twice');
   const extraSearchPath = list('API_EXTRA_SEARCH_PATH', []);
@@ -1663,7 +1663,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       anonymousEnabled: bool('AUTH_ANONYMOUS_ENABLED', false),
       manualLinking: bool('AUTH_MANUAL_LINKING', false),
       mailTransport,
-      mailFrom: str('MAIL_FROM', 'Bauta <no-reply@localhost>'),
+      mailFrom: str('MAIL_FROM', 'BautaBase <no-reply@localhost>'),
       otpTtlSec: int('AUTH_OTP_TTL', 3600, 60, 86_400),
       emailRateLimitSec: int('AUTH_EMAIL_RATE_LIMIT', 60, 0, 3600),
       rateLimits: {
@@ -2060,7 +2060,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   return cfg;
 }
 
-/** The session settings that let Bauta's database connections read the vault (and, while rotating, its old key). */
+/** The session settings that let BautaBase's database connections read the vault (and, while rotating, its old key). */
 export function vaultSettings(cfg: Pick<Config, 'vaultKey' | 'vaultKeyPrevious'>): Record<string, string> {
   return {
     'bauta.vault_key': cfg.vaultKey,

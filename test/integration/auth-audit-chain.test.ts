@@ -63,7 +63,7 @@ test('entries are chained in order, verify, and can be neither changed nor delet
   assert.equal(v.unchained, 0);
   assert.equal(v.head.pos, String(rows.length));
 
-  // The application (and anyone using Bauta's connection) can't rewrite or remove history.
+  // The application (and anyone using BautaBase's connection) can't rewrite or remove history.
   await assert.rejects(s.ctx.db.query(`UPDATE auth.audit_log_entries SET ip_address = '6.6.6.6'`), /append-only/);
   await assert.rejects(s.ctx.db.query(`DELETE FROM auth.audit_log_entries`), /append-only/);
   await assert.rejects(s.ctx.db.query(`TRUNCATE auth.audit_log_entries`), /append-only/);

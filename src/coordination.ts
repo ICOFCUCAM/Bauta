@@ -163,7 +163,7 @@ export class Coordinator {
 export const LEADER_LOCK = 0x4c454144;
 
 /**
- * Leader election for the jobs that must run on one server only, when several Bauta servers share
+ * Leader election for the jobs that must run on one server only, when several BautaBase servers share
  * a database (`bauta deploy add-app-server`): the hourly retention and housekeeping deletes, branch
  * expiry and the recorded posture audit. The leader holds a session-level advisory lock on its own
  * connection; if that server stops or loses the database, the lock is released and another server

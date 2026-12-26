@@ -210,7 +210,7 @@ async function startUpgrade() {
       h(
         'p',
         null,
-        'Bauta copies roles, this database and every branch database to a new, empty server running the newer version, compares every table, and rebuilds statistics. This server is not changed, so you switch DATABASE_URL only when the copy is right.',
+        'BautaBase copies roles, this database and every branch database to a new, empty server running the newer version, compares every table, and rebuilds statistics. This server is not changed, so you switch DATABASE_URL only when the copy is right.',
       ),
       h('label', null, h('span', null, 'New server'), url),
       h(

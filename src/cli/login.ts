@@ -6,7 +6,7 @@ import { findProject, saveToken, writeLink } from './project.js';
  * `bauta login --url <project>` (batch 9 theme 6): sign the CLI in through Studio instead of
  * pasting a token. The CLI shows a short code; a member opens Studio, checks the code, chooses the
  * token's permissions and approves; the CLI collects the token and keeps it in the user config
- * folder. Inside a Bauta project the repository is linked too.
+ * folder. Inside a BautaBase project the repository is linked too.
  */
 export async function login(
   io: Io,
@@ -64,7 +64,7 @@ export async function login(
         await writeLink(await findProject(), { url: base });
         linked = true;
       } catch {
-        /* not inside a Bauta project: the token is still saved for this URL */
+        /* not inside a BautaBase project: the token is still saved for this URL */
       }
       io.out(green(`Signed in to ${base}${member ? ` as ${member}` : ''}.`));
       io.out(dim(`Permissions: ${String(r.data.scope ?? '')}`));

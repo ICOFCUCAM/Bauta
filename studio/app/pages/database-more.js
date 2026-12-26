@@ -473,7 +473,7 @@ END $$;`,
       : h(
           'p',
           { class: 'callout warn' },
-          'Creating an event trigger needs a superuser; Bauta’s database role is not one.',
+          'Creating an event trigger needs a superuser; BautaBase’s database role is not one.',
         ),
     r.triggers.length
       ? grid(
@@ -567,7 +567,7 @@ export async function dbSettingsTab() {
       { class: 'stats' },
       stat('PostgreSQL', String(srv.server_version ?? '—').split(' ')[0]),
       stat('Max connections', srv.max_connections ?? '—'),
-      stat('Bauta pool', `${r.pool.open} open / ${r.pool.max}`, r.pool.waiting ? 'warn' : undefined),
+      stat('BautaBase pool', `${r.pool.open} open / ${r.pool.max}`, r.pool.waiting ? 'warn' : undefined),
       stat('Shared buffers', srv.shared_buffers ?? '—'),
     ),
     r.tls ? tlsCard(r.tls) : null,
@@ -880,7 +880,7 @@ export async function cronTab() {
       h(
         'small',
         { class: 'muted' },
-        'SQL run on a schedule by Bauta, in a transaction with a timeout. One server runs each occurrence.',
+        'SQL run on a schedule by BautaBase, in a transaction with a timeout. One server runs each occurrence.',
       ),
     ),
     r.scheduler
@@ -987,14 +987,14 @@ export async function cronTab() {
 
 /**
  * Every schedule on the project in one list (M2.7): SQL cron, scheduled functions, workflows,
- * and Bauta's own (backups, point-in-time recovery, off-site checks).
+ * and BautaBase's own (backups, point-in-time recovery, off-site checks).
  */
 function everySchedule(/** @type {any} */ all) {
   const kinds = /** @type {Record<string, string>} */ ({
     sql_cron: 'SQL cron',
     function: 'Function',
     workflow: 'Workflow',
-    system: 'Bauta',
+    system: 'BautaBase',
   });
   return h(
     'section',

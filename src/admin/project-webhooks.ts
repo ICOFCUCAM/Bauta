@@ -297,7 +297,7 @@ export class ProjectWebhooks {
       this.secretOf(rows[0].secret_enc),
       `evt_test_${randomBytes(6).toString('hex')}`,
       'ping',
-      { message: 'A test event from Bauta' },
+      { message: 'A test event from BautaBase' },
       new Date(),
     );
     return {

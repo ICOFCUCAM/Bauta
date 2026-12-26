@@ -78,7 +78,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         max_connections: info.max_connections,
         ssl: {
           server: info.server_ssl,
-          // What Bauta itself uses to connect.
+          // What BautaBase itself uses to connect.
           bauta_sslmode: sslMode,
         },
         direct: conn(dbHost, String(dbPort), info.server_ssl ? '?sslmode=require' : ''),
@@ -118,7 +118,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         reachable_hint: cfg.connect.databaseHost
           ? null
           : ['localhost', '127.0.0.1', 'db', 'postgres'].includes(u.hostname)
-            ? 'This is the address Bauta uses; apps outside its network need the public host (CONNECT_DATABASE_HOST).'
+            ? 'This is the address BautaBase uses; apps outside its network need the public host (CONNECT_DATABASE_HOST).'
             : null,
       },
     };

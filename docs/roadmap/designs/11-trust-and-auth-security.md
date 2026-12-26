@@ -50,4 +50,4 @@ Advanced filters build one PostgREST `and=(...)` logic tree with nested `or(...)
 ## Not in this design
 
 - **Old-row DELETE payloads (RT-01).** Row level security can't be evaluated on a row that no longer exists, so sending the old row would leak data to subscribers who couldn't read it. A safe design would evaluate the subscriber's policy inside the deleting transaction; it's deferred.
-- **Location estimates for sessions.** That needs an IP geolocation database, which Bauta doesn't ship.
+- **Location estimates for sessions.** That needs an IP geolocation database, which BautaBase doesn't ship.

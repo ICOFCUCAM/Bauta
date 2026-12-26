@@ -10,7 +10,7 @@ import { S3Client } from './s3.js';
  *  - url:      download listed URLs into a bucket;
  *  - s3:       copy a bucket (or prefix) from any S3-compatible service;
  *  - supabase: migrate a Supabase project's Storage — buckets with their settings, then every
- *              file with its type and cache settings. Any Bauta server works as a source too.
+ *              file with its type and cache settings. Any BautaBase server works as a source too.
  *
  * Imports run as background jobs (storage.jobs) with progress. Credentials for the source are
  * kept in memory only, never written to the jobs table. Every file goes through the storage
@@ -298,7 +298,7 @@ export class Importer {
       }
       return;
     }
-    // Supabase (or Bauta): the Storage API.
+    // Supabase (or BautaBase): the Storage API.
     const auth = { apikey: s.service_key, authorization: `Bearer ${s.service_key}` };
     const api = async (path: string, init: RequestInit = {}) => {
       const res = await this.fetch(`${s.url}${path}`, {
@@ -323,7 +323,7 @@ export class Importer {
         [id, b.public === true, b.file_size_limit ?? null, b.allowed_mime_types ?? null],
       );
       if (created.rowCount) p.buckets_created.push(id);
-      // Walk the folders (Supabase lists one level at a time; Bauta lists everything under a prefix).
+      // Walk the folders (Supabase lists one level at a time; BautaBase lists everything under a prefix).
       const queue = [''];
       while (queue.length) {
         const prefix = queue.shift()!;
@@ -339,7 +339,7 @@ export class Importer {
             metadata?: { size?: number; mimetype?: string; cacheControl?: string } | null;
           }[];
           for (const it of items) {
-            const flat = 'mime_type' in it; // Bauta: full names
+            const flat = 'mime_type' in it; // BautaBase: full names
             const full = flat ? it.name : `${prefix}${it.name}`;
             if (it.id === null) {
               queue.push(`${full}/`);

@@ -36,7 +36,7 @@ clients rely on. A new route or a new optional field is additive and is listed, 
 
 ## Part 1. Summary
 
-Bauta is a broad, real platform: 236 TypeScript modules, 69 migrations, 62 Studio pages, client
+BautaBase is a broad, real platform: 236 TypeScript modules, 69 migrations, 62 Studio pages, client
 libraries in seven languages and integration tests on PostgreSQL 14, 16 and 17. The audit found
 **no fabricated metrics, no placeholder screens and no "coming soon" text**. Every number Studio
 shows comes from an API, and missing data shows as "—".
@@ -45,7 +45,7 @@ What the audit did find, in order of weight:
 
 1. **Security defects that need fixing now** (Part 5). The worst:
    - The Studio SQL editor runs on the shared connection pool and never resets session state, so
-     a `SET ROLE anon` there can follow the connection into Bauta's own queries.
+     a `SET ROLE anon` there can follow the connection into BautaBase's own queries.
    - The AI policy tester runs SQL the model wrote as the database owner, and `AI_ALLOW_DATA=false`
      leaks row values through error messages.
    - A `developer` member can make themselves owner, through `sql:write` or through an Edge
@@ -58,7 +58,7 @@ What the audit did find, in order of weight:
 3. **Recovery is weaker than it looks.** Point-in-time recovery is off by default and its WAL
    archive never leaves the server. Recovery drills never run on their own. There is no written
    disaster-recovery plan with recovery-point and recovery-time objectives.
-4. **Architecture.** Each Bauta project is one process holding the data plane and the management
+4. **Architecture.** Each BautaBase project is one process holding the data plane and the management
    plane together, with no control plane above it. That keeps projects independent (a strength to
    keep) but leaves no central management, no named environments and no provisioning API.
 5. **Studio** already uses warm neutral surfaces and forest/emerald accents. It has four navigation
@@ -67,7 +67,7 @@ What the audit did find, in order of weight:
    Vue, SvelteKit and the rest) are never run, and the Supabase compatibility suite leaves out
    functions, presence, OAuth, MFA, TUS uploads and image transforms.
 
-**There is no DeployPro integration in the code.** Part 8 sets out what Bauta can offer DeployPro
+**There is no DeployPro integration in the code.** Part 8 sets out what BautaBase can offer DeployPro
 and what is needed from the owner to build it.
 
 ## Part 2. Capability register
@@ -308,7 +308,7 @@ This compares capabilities at the level the mandate asks for. It describes what 
 offers as a product category, from public documentation as generally known; it is not a benchmark,
 and no figures are claimed.
 
-| Capability                      | Bauta today                                                                  | Supabase                           | Firebase                         | Appwrite                       | Neon                                    | AWS (Amplify, Aurora, Cognito)     |
+| Capability                      | BautaBase today                                                              | Supabase                           | Firebase                         | Appwrite                       | Neon                                    | AWS (Amplify, Aurora, Cognito)     |
 | ------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------- | -------------------------------- | ------------------------------ | --------------------------------------- | ---------------------------------- |
 | Database                        | PostgreSQL 14–17, self-hosted                                                | PostgreSQL, managed                | Document store (Firestore)       | Own document API over MariaDB  | Serverless PostgreSQL                   | Aurora PostgreSQL/MySQL, DynamoDB  |
 | Generated REST / GraphQL        | Yes / yes                                                                    | Yes (PostgREST) / yes (pg_graphql) | SDK only                         | Yes / yes                      | No (database only)                      | AppSync GraphQL                    |
@@ -322,7 +322,7 @@ and no figures are claimed.
 | Self-hosting                    | The primary model                                                            | Possible, many services            | No                               | Yes                            | No                                      | No                                 |
 | Control plane / multi-region    | **None / none**                                                              | Managed, many regions              | Managed                          | Cloud and self-hosted          | Managed, many regions                   | Managed, global                    |
 
-Where Bauta leads: one process to run; security engine and tamper-evident audit built in; PITR,
+Where BautaBase leads: one process to run; security engine and tamper-evident audit built in; PITR,
 failover and upgrade rehearsal in the open-source product; recovery and security posture visible in
 one Studio. Where it trails: no managed control plane or regions, branches without compute
 isolation, one function runtime, no embedding pipeline, and a smaller ecosystem of tested
@@ -340,7 +340,7 @@ framework guides.
                 └───┬────┘
          ┌──────────┴───────────┐  network bauta-edge (shared)
    ┌─────▼──────┐         ┌─────▼──────┐
-   │ Bauta (A)  │   ...   │ Bauta (B)  │   each: one Node process
+   │ BautaBase (A)  │   ...   │ BautaBase (B)  │   each: one Node process
    │ Sentinel   │         │            │   REST · GraphQL · Auth · Storage · Realtime
    │ data API   │         │            │   Functions gateway · Pooler · Studio · /admin/v1
    │ Studio     │         │            │   workers (backups, PITR, webhooks, alerts)
@@ -352,9 +352,9 @@ framework guides.
          │ optional: standby, app servers, S3 for files and backups, Redis for Sentinel counters
 ```
 
-Trust boundaries today: the internet → Caddy (TLS); Caddy → Bauta (forwarded headers trusted);
-Bauta → PostgreSQL (one owner connection pool plus a pool without the vault key); Bauta → Deno
-child processes (permissions, same OS user); Bauta → OPALAVA (signed protocol, outbound only).
+Trust boundaries today: the internet → Caddy (TLS); Caddy → BautaBase (forwarded headers trusted);
+BautaBase → PostgreSQL (one owner connection pool plus a pool without the vault key); BautaBase → Deno
+child processes (permissions, same OS user); BautaBase → OPALAVA (signed protocol, outbound only).
 The management plane (Studio, `/admin/v1`) and the data plane share the process, the pool and the
 database.
 
@@ -363,7 +363,7 @@ database.
 The target keeps the property that matters most: **a running project never depends on a central
 service**. It adds layers around the project, not a new centre the project needs.
 
-| Layer                  | Target                                                                                                                                                                                                                                   | How Bauta gets there                          | Approval                   |
+| Layer                  | Target                                                                                                                                                                                                                                   | How BautaBase gets there                      | Approval                   |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------- |
 | A. Control plane       | A host agent (`bauta-agent`) per server owning Docker, running provisioning, upgrade and lifecycle jobs from the existing `addProject`/`ComposeRuntime` code; a fleet API and Studio pages on top; projects keep working when it is down | New service                                   | **D-1**                    |
 | B. Database            | Curated PostgreSQL 17 image with preloads; a separate SQL-editor pool; a control role separate from the data role; telemetry off the primary                                                                                             | M1.1, M6.3; image **D-3**; telemetry **D-18** | partly                     |
@@ -391,12 +391,12 @@ may call a project's admin API and Docker, and a project never calls the control
 
 | System                                             | Owns                                                                                                                        | Does not own                                     |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| **Bauta**                                          | Identity, sessions, RLS and grants, API keys, secrets, audit records, tenant isolation, the final decision on every request | Threat intelligence across customers             |
-| **Sentinel** (inside Bauta)                        | Request inspection, rate limits, IP and credential-abuse blocking, upload scanning, behavioural baselines, posture findings | Identity decisions; anything outside one project |
-| **OPALAVA** (separate system, separate repository) | Correlation across projects, investigations, threat intelligence, recommendations, signed response decisions                | Direct access to Bauta's database or keys        |
+| **BautaBase**                                      | Identity, sessions, RLS and grants, API keys, secrets, audit records, tenant isolation, the final decision on every request | Threat intelligence across customers             |
+| **Sentinel** (inside BautaBase)                    | Request inspection, rate limits, IP and credential-abuse blocking, upload scanning, behavioural baselines, posture findings | Identity decisions; anything outside one project |
+| **OPALAVA** (separate system, separate repository) | Correlation across projects, investigations, threat intelligence, recommendations, signed response decisions                | Direct access to BautaBase's database or keys    |
 
-OPALAVA and Sentinel stay two separate architectures, as the owner has said. Bauta talks to
-OPALAVA only through the signed `bauta-opalava/1` protocol, outbound from Bauta, and applies its
+OPALAVA and Sentinel stay two separate architectures, as the owner has said. BautaBase talks to
+OPALAVA only through the signed `bauta-opalava/1` protocol, outbound from BautaBase, and applies its
 decisions through local caps and an owner opt-in. This audit makes no change to OPALAVA.
 
 ### 5.2 Findings that need remediation
@@ -477,7 +477,7 @@ users, storage, backups, security and infrastructure figures. M4.4 adds, each fr
 | Recent migrations                           | `bauta.migrations` (last five)                           |
 | Recent deployments                          | The deployment history M4.6 records                      |
 
-"Resource costs" is not added: Bauta has no pricing model, and showing invented costs is what the
+"Resource costs" is not added: BautaBase has no pricing model, and showing invented costs is what the
 mandate forbids. It is listed as **D-22**.
 
 ### 6.4 Topology
@@ -507,9 +507,9 @@ logs scoped to the open bucket.
 | Type generation        | TypeScript only                                                                                                                                                                                                 | M5.4: `/rest/v1/_types?lang=python                                                                                                                                                                             | dart | swift | kotlin | csharp`, additive |
 | CLI                    | 40 commands; no Studio page                                                                                                                                                                                     | CLI page in Developer workspace (M4.1)                                                                                                                                                                         |
 | Examples               | None                                                                                                                                                                                                            | M5.3: `examples/` with tested starters (Next.js, Flutter, Python)                                                                                                                                              |
-| Supabase compatibility | `supabase-js` 2.119 against Bauta: database, auth basics, storage, broadcast, changes                                                                                                                           | M5.1 adds `functions.invoke`, presence, OAuth PKCE, MFA, OTP, TUS, transforms and a real `supabase/migrations` folder through `bauta migrate`                                                                  |
+| Supabase compatibility | `supabase-js` 2.119 against BautaBase: database, auth basics, storage, broadcast, changes                                                                                                                       | M5.1 adds `functions.invoke`, presence, OAuth PKCE, MFA, OTP, TUS, transforms and a real `supabase/migrations` folder through `bauta migrate`                                                                  |
 
-**Compatibility claims.** The rule the mandate sets is kept: Bauta claims Supabase compatibility
+**Compatibility claims.** The rule the mandate sets is kept: BautaBase claims Supabase compatibility
 only for what the automated suite covers. The site says "client API compatible with Supabase's"
 (`site/index.html:1154`), which is only partly covered today. Changing that sentence is a change
 to the public website and is listed as **D-24**; M5.1 closes the gap from the test side.
@@ -517,9 +517,9 @@ to the public website and is listed as **D-24**; M5.1 closes the gap from the te
 ## Part 8. Deployment model and DeployPro
 
 How bautabase.no runs today: a Contabo server under a separate DeployPro install that builds the
-latest `main` when the owner presses Deploy. Bauta's code contains no reference to DeployPro.
+latest `main` when the owner presses Deploy. BautaBase's code contains no reference to DeployPro.
 
-What Bauta already offers a deployment system, and M6.4 makes explicit and documented:
+What BautaBase already offers a deployment system, and M6.4 makes explicit and documented:
 
 | Contract                                              | Exists | Use by DeployPro                         |
 | ----------------------------------------------------- | ------ | ---------------------------------------- |
@@ -530,7 +530,7 @@ What Bauta already offers a deployment system, and M6.4 makes explicit and docum
 | Deployment history (`/admin/v1/deployments`)          | No     | M4.6 records each upgrade and its result |
 
 Integration options, for the owner to choose (**D-25**): (a) DeployPro calls the contracts above
-during its own build and deploy; (b) Bauta's control-plane agent (D-1) accepts jobs from DeployPro;
+during its own build and deploy; (b) BautaBase's control-plane agent (D-1) accepts jobs from DeployPro;
 (c) both. Building either needs DeployPro's API (how it starts a build, reports status and receives
 callbacks), which only the owner can supply.
 
@@ -566,7 +566,7 @@ Nothing here is built until the owner approves it. Each item says why. The owner
 | D-22 | Pricing model, so Studio can show costs                                                                                                                            | Commercial decision (after Stripe)                                          | After Stripe                                                                       |
 | D-23 | CI time for framework smoke apps                                                                                                                                   | Cost                                                                        | Approved                                                                           |
 | D-24 | Website wording on Supabase compatibility                                                                                                                          | Public website                                                              | Approved: "tested compatible with supabase-js for …", listing what the tests cover |
-| D-25 | DeployPro integration shape and its API                                                                                                                            | Only the owner knows DeployPro's API                                        | Approved: DeployPro calls Bauta's health, gates and upgrade contracts              |
+| D-25 | DeployPro integration shape and its API                                                                                                                            | Only the owner knows DeployPro's API                                        | Approved: DeployPro calls BautaBase's health, gates and upgrade contracts          |
 
 ## Part 10. Implementation register
 
@@ -584,7 +584,7 @@ marked ⏸ wait for a decision in Part 9.
 | D-21 gitleaks, Trivy, dependency review in CI                                                                                 | M1.16    |
 | D-10 functions under a separate OS user in a bubblewrap sandbox                                                               | M2.8     |
 | D-20 audit chain head anchored to a locked bucket on a schedule                                                               | M2.9     |
-| D-3 Bauta PostgreSQL 17 image                                                                                                 | M6.3     |
+| D-3 BautaBase PostgreSQL 17 image                                                                                             | M6.3     |
 | D-18 new telemetry tables split by day                                                                                        | M3.7     |
 | D-12 versioning and deprecation policy                                                                                        | M6.1     |
 | D-9 SCIM, SAML for members, SAML logout                                                                                       | M6.15    |
