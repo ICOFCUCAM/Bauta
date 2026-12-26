@@ -237,6 +237,9 @@ jobs:
           docker build -t ghcr.io/icofcucam/bauta:ci-1 .
           npx tsx src/cli/bin.ts deploy init /tmp/dep --domain localhost --version ci-1 --yes
           echo 'FUNCTIONS_SANDBOX=bubblewrap' >> /tmp/dep/bauta.env
+          # This throwaway deployment only: the service_role key, so the test can call the admin API
+          # (production deployments keep it off and use secret keys).
+          echo 'API_LEGACY_KEYS_ENABLED=true' >> /tmp/dep/bauta.env
           (cd /tmp/dep && docker compose up -d --wait --wait-timeout 240)
       - name: With Docker's default profiles the sandbox cannot start, and functions are refused
         working-directory: /tmp/dep
