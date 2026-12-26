@@ -683,7 +683,15 @@ export class FunctionRuntime {
         ...(hasLock ? [lock] : []),
       ]));
     }
-    const inst = new Instance(cmd, argv, childEnv, this.sandboxCwd, fn, key);
+    const inst = new Instance(
+      cmd,
+      argv,
+      childEnv,
+      this.sandboxCwd,
+      fn,
+      key,
+      this.sandbox.state.active ? this.sandbox : undefined,
+    );
     this.instances.add(inst);
     this.active.set(inst.token, inst.inv);
     void inst.exited.then(() => {
@@ -1053,9 +1061,17 @@ class Instance {
     cwd: string,
     fn: FunctionRow,
     readonly key: string,
+    sandbox?: Sandbox,
   ) {
     this.inv = { fn, egress: [], bytes: 0 };
-    this.child = spawn(deno, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    // In the sandbox, file descriptor 3 carries the function's seccomp filter to bubblewrap.
+    this.child = spawn(deno, args, {
+      env,
+      cwd,
+      stdio: sandbox ? ['pipe', 'pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
+      detached: true,
+    });
+    sandbox?.sendFilter(this.child);
     this.exited = new Promise((resolve) =>
       this.child.on('close', () => {
         this.dead = true;

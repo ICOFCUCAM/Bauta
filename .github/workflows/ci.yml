@@ -208,6 +208,119 @@ jobs:
         working-directory: /tmp/dep
         run: docker compose ps; docker compose logs --tail 200
 
+  functions-sandbox-profiles:
+    # The Bauta container profiles (docs/functions.md#in-docker-the-bauta-container-profiles) on a
+    # real Ubuntu 24.04 host with AppArmor enforcing and kernel.apparmor_restrict_unprivileged_userns=1,
+    # as on the production server. It runs the documented commands themselves, taken from the docs.
+    # Passing here does not replace checking on the production server (`bauta sandbox verify`).
+    name: Edge Functions sandbox under the Bauta container profiles (AppArmor + seccomp)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        # A failure inside a pipeline (`verify | tee`) must fail the step.
+        shell: bash -euo pipefail {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: The host is like the production server, and stays that way
+        run: |
+          aa-enabled
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          docker info --format '{{.SecurityOptions}}' | tee /tmp/docker-security-before
+          sudo aa-status --profiled > /tmp/aa-profiled-before
+      - name: Build the image and deploy, with functions required to run sandboxed
+        run: |
+          docker build -t ghcr.io/icofcucam/bauta:ci-1 .
+          npx tsx src/cli/bin.ts deploy init /tmp/dep --domain localhost --version ci-1 --yes
+          echo 'FUNCTIONS_SANDBOX=bubblewrap' >> /tmp/dep/bauta.env
+          # This throwaway deployment only: the service_role key, so the test can call the admin API
+          # (production deployments keep it off and use secret keys).
+          echo 'API_LEGACY_KEYS_ENABLED=true' >> /tmp/dep/bauta.env
+          (cd /tmp/dep && docker compose up -d --wait --wait-timeout 240)
+      - name: With Docker's default profiles the sandbox cannot start, and functions are refused
+        working-directory: /tmp/dep
+        run: |
+          set +e
+          docker compose exec -T bauta node dist/cli/bin.js sandbox verify | tee /tmp/verify-default
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" = 1
+          grep -q 'No permissions to create a new namespace' /tmp/verify-default
+      - name: 'Command 1 (from the docs): install the profiles on the host'
+        run: |
+          cmd=$(grep -m1 'sandbox profile seccomp' docs/functions.md | sed 's/^ *//')
+          sudo bash -euo pipefail -c "$cmd"
+          sudo aa-status | grep -w bauta-container
+      - name: 'Command 2 (from the docs): turn them on for the Bauta container only, and verify'
+        run: |
+          printf 'BAUTA_APPARMOR_PROFILE=bauta-container\nBAUTA_SECCOMP_PROFILE=/etc/bauta/sandbox/bauta-seccomp.json\n' >> /tmp/dep/.env
+          (cd /tmp/dep && docker compose up -d --wait --wait-timeout 240 bauta)
+          cmd=$(grep -m1 'sandbox verify &&' docs/functions.md | sed 's/^ *//')
+          bash -euo pipefail -c "$cmd" | tee /tmp/verify-bauta
+          grep -q 'bauta-container (enforce)' /tmp/verify-bauta
+          grep -q 'kernel.apparmor_restrict_unprivileged_userns = 1' /tmp/verify-bauta
+      - name: Only the Bauta container has the profiles; the database and Caddy keep Docker's
+        working-directory: /tmp/dep
+        run: |
+          for s in db caddy; do
+            test "$(docker inspect --format '{{.AppArmorProfile}}' "$(docker compose ps -q $s)")" = docker-default
+            docker inspect --format '{{.HostConfig.SecurityOpt}}' "$(docker compose ps -q $s)" | grep -vq bauta
+          done
+          test "$(docker inspect --format '{{.AppArmorProfile}}' "$(docker compose ps -q bauta)")" = bauta-container
+      - name: Bauta keeps working, and a function runs in the sandbox
+        working-directory: /tmp/dep
+        run: |
+          docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/caddy-root.crt
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 2 --cacert /tmp/caddy-root.crt https://localhost/health/ready
+          docker compose exec -T bauta node dist/index.js check
+          key=$(docker compose exec -T bauta node dist/keys.js | sed -n 's/^BAUTA_SERVICE_ROLE_KEY=//p')
+          test -n "$key"
+          api() { curl -fsS --cacert /tmp/caddy-root.crt -H "apikey: $key" -H 'content-type: application/json' "$@"; }
+          api https://localhost/admin/v1/functions | node -e "const b=JSON.parse(require('fs').readFileSync(0,'utf8')); if (!b.sandbox?.active) { console.error(b.sandbox); process.exit(1) }"
+          api -X PUT https://localhost/admin/v1/functions/hello -d '{"verify_jwt":false,"source":"Deno.serve(async () => { let f = \"none\"; try { await Deno.readTextFile(\"/etc/passwd\"); f = \"LEAK\" } catch (e) { f = e.name } return Response.json({ ok: true, f }) })"}'
+          out=$(curl -fsS --retry 5 --retry-delay 2 --cacert /tmp/caddy-root.crt -X POST https://localhost/functions/v1/hello)
+          echo "$out"
+          echo "$out" | grep -q '"ok":true'
+          echo "$out" | grep -vq LEAK
+      - name: Fails closed when a profile cannot be loaded
+        working-directory: /tmp/dep
+        run: |
+          docker compose stop bauta
+          sudo apparmor_parser -R /etc/apparmor.d/bauta-container
+          if docker compose up -d bauta 2>/tmp/up-noaa; then echo 'Bauta started without its AppArmor profile'; exit 1; fi
+          cat /tmp/up-noaa
+          sudo apparmor_parser -r -W /etc/apparmor.d/bauta-container
+          sudo mv /etc/bauta/sandbox/bauta-seccomp.json /tmp/seccomp.bak
+          docker compose rm -sf bauta
+          if docker compose up -d bauta 2>/tmp/up-nosc; then echo 'Bauta started without its seccomp profile'; exit 1; fi
+          cat /tmp/up-nosc
+          sudo mv /tmp/seccomp.bak /etc/bauta/sandbox/bauta-seccomp.json
+          docker compose rm -sf bauta
+          docker compose up -d --wait --wait-timeout 240 bauta
+          docker compose exec -T bauta node dist/cli/bin.js sandbox verify
+      - name: 'The rollback command (from the docs) refuses while in use, then restores the host'
+        run: |
+          cmd=$(grep -m1 'Rolled back' docs/functions.md | sed 's/^ *//')
+          sudo bash -euo pipefail -c "$cmd" | tee /tmp/rollback-in-use
+          grep -q 'still uses bauta-container' /tmp/rollback-in-use
+          sudo aa-status | grep -qw bauta-container
+          sed -i '/^BAUTA_APPARMOR_PROFILE=/d; /^BAUTA_SECCOMP_PROFILE=/d' /tmp/dep/.env
+          (cd /tmp/dep && docker compose up -d --wait --wait-timeout 240 bauta)
+          sudo bash -euo pipefail -c "$cmd" | grep -q 'Rolled back'
+          if sudo aa-status | grep -qw bauta-container; then exit 1; fi
+          test ! -e /etc/apparmor.d/bauta-container && test ! -e /etc/bauta/sandbox
+          test "$(docker inspect --format '{{.AppArmorProfile}}' "$(cd /tmp/dep && docker compose ps -q bauta)")" = docker-default
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          docker info --format '{{.SecurityOptions}}' | diff - /tmp/docker-security-before
+          sudo aa-status --profiled | diff - /tmp/aa-profiled-before
+      - if: failure()
+        working-directory: /tmp/dep
+        run: docker compose ps; docker compose logs --tail 200; sudo dmesg | grep -i apparmor | tail -40
+
   deployment-projects:
     # M6.4: the deploy commands that change a running server, on a real Docker host: two projects
     # behind one Caddy (each reachable, neither able to reach the other's database), a standby

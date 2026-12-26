@@ -139,7 +139,12 @@ ${limits('BAUTA', '2g', '2', 512)}    restart: unless-stopped
       - backups-data:/data/backups
     read_only: true
     tmpfs: [/tmp]
-    security_opt: ['no-new-privileges:true']
+    security_opt:
+      - no-new-privileges:true
+      # Docker's own profiles, unless the Bauta container profiles are installed on the host
+      # (docs/functions.md#os-sandbox). They apply to this container only.
+      - apparmor=\${BAUTA_APPARMOR_PROFILE:-docker-default}
+      - seccomp=\${BAUTA_SECCOMP_PROFILE:-builtin}
     cap_drop: [ALL]
     expose: ['8000']
 ${o.clamav ? clamavService : ''}${o.embeddings ? embeddingsService : ''}

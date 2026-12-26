@@ -110,6 +110,8 @@ ${bold('Operations')}
                                  Deployment security gates: is this installation production-ready?
                                  (exit 1 when a gate fails; --strict: when any gate is not pass)
   evidence export [--remote] [--from d] [--to d] [--out f]   A signed compliance evidence pack for a period
+  sandbox profile <apparmor|seccomp>   Print a Bauta container profile, for the host to install
+  sandbox verify [--json]        In the Bauta container: check its profiles and the Edge Functions sandbox
                                  (default: the last 90 days; owners and admins)
   evidence verify <pack> [--fingerprint hex]   Check a pack offline: signature, key and every file
   deploy init --domain d [--email e] [--pitr] [--clamav] [--embeddings] [--yes]  A secure production deployment (Docker + HTTPS)
