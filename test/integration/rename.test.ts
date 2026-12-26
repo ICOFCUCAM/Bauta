@@ -11,7 +11,7 @@ import { checksumOf, coreMigrationsDir, listMigrations } from '../../src/db/migr
 import { legacyText } from '../../src/legacy-name.js';
 
 /**
- * Stopalava was renamed BautaBase. A database created under the old name (schema `stopalava`,
+ * Stopalava was renamed Bauta. A database created under the old name (schema `stopalava`,
  * triggers and functions naming it, migrations recorded with the old text) upgrades itself on
  * the first start, and its data, secrets and issued tokens keep working.
  */

@@ -27,7 +27,7 @@ before(async () => {
     entryPoints: ['packages/client/src/index.ts'],
     bundle: true,
     format: 'iife',
-    globalName: 'BautaBase',
+    globalName: 'Bauta',
     write: false,
     target: 'es2022',
   });
