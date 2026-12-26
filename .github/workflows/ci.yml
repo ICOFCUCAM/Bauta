@@ -215,6 +215,10 @@ jobs:
     # Passing here does not replace checking on the production server (`bauta sandbox verify`).
     name: Edge Functions sandbox under the Bauta container profiles (AppArmor + seccomp)
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        # A failure inside a pipeline (`verify | tee`) must fail the step.
+        shell: bash -euo pipefail {0}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -270,7 +274,8 @@ jobs:
           docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/caddy-root.crt
           curl -fsS --retry 10 --retry-all-errors --retry-delay 2 --cacert /tmp/caddy-root.crt https://localhost/health/ready
           docker compose exec -T bauta node dist/index.js check
-          key=$(docker compose exec -T bauta node -e "import('/app/dist/auth/jwt.js').then(async (m) => console.log(await new m.Jwt(process.env.BAUTA_JWT_SECRET, 3600).serviceKey))")
+          key=$(docker compose exec -T bauta node dist/keys.js | sed -n 's/^BAUTA_SERVICE_ROLE_KEY=//p')
+          test -n "$key"
           api() { curl -fsS --cacert /tmp/caddy-root.crt -H "apikey: $key" -H 'content-type: application/json' "$@"; }
           api https://localhost/admin/v1/functions | node -e "const b=JSON.parse(require('fs').readFileSync(0,'utf8')); if (!b.sandbox?.active) { console.error(b.sandbox); process.exit(1) }"
           api -X PUT https://localhost/admin/v1/functions/hello -d '{"verify_jwt":false,"source":"Deno.serve(async () => { let f = \"none\"; try { await Deno.readTextFile(\"/etc/passwd\"); f = \"LEAK\" } catch (e) { f = e.name } return Response.json({ ok: true, f }) })"}'

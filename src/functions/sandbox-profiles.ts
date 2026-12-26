@@ -159,6 +159,9 @@ profile ${name} flags=(attach_disconnected,mediate_deleted) {
   # "deny mount". The kernel allows them only in the mount namespace bubblewrap just created.
   mount options in (rw, rslave, silent) -> /,
   mount options in (rw, rprivate, silent) -> /oldroot/,
+  # bubblewrap 0.10 and later: the container's /proc, inside bubblewrap's own scratch root only
+  # (never the function's), to reach the new root through /proc/self/fd while building it.
+  mount options in (rw, bind, rbind, silent) /oldroot/proc/ -> /proc/,
   mount options in (rw, bind, rbind, silent) /tmp/newroot/ -> /tmp/newroot/,
   mount fstype=tmpfs options in (rw, nosuid, nodev, silent) tmpfs -> /tmp/,
   mount fstype=tmpfs options in (rw, nosuid, nodev, silent) tmpfs -> /newroot/{,**},

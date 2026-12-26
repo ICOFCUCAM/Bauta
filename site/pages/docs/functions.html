@@ -339,6 +339,9 @@ profile bauta-container flags=(attach_disconnected,mediate_deleted) {
   # &quot;deny mount&quot;. The kernel allows them only in the mount namespace bubblewrap just created.
   mount options in (rw, rslave, silent) -&gt; /,
   mount options in (rw, rprivate, silent) -&gt; /oldroot/,
+  # bubblewrap 0.10 and later: the container's /proc, inside bubblewrap's own scratch root only
+  # (never the function's), to reach the new root through /proc/self/fd while building it.
+  mount options in (rw, bind, rbind, silent) /oldroot/proc/ -&gt; /proc/,
   mount options in (rw, bind, rbind, silent) /tmp/newroot/ -&gt; /tmp/newroot/,
   mount fstype=tmpfs options in (rw, nosuid, nodev, silent) tmpfs -&gt; /tmp/,
   mount fstype=tmpfs options in (rw, nosuid, nodev, silent) tmpfs -&gt; /newroot/{,**},
@@ -382,7 +385,7 @@ profile bauta-container flags=(attach_disconnected,mediate_deleted) {
 <p><strong>Installing.</strong> On the server, as root, with the Bauta container running. Neither command changes the host's AppArmor setting, Docker's daemon or any other container.</p>
 <ol>
 <li><p>Install the profiles on the host. The container only prints them; the host writes them, checks each against the hash below (published with the release, so a changed profile is never loaded unnoticed), and loads the AppArmor profile, which also loads at every boot from <code>/etc/apparmor.d</code>:</p>
-<pre class="code"><code class="language-bash">C=$(docker ps -qf label=com.docker.compose.service=bauta | head -1) &amp;&amp; install -d -m 755 /etc/bauta/sandbox &amp;&amp; docker exec &quot;$C&quot; node dist/cli/bin.js sandbox profile seccomp &gt; /etc/bauta/sandbox/bauta-seccomp.json &amp;&amp; docker exec &quot;$C&quot; node dist/cli/bin.js sandbox profile apparmor &gt; /etc/bauta/sandbox/bauta-container &amp;&amp; printf '%s  %s\n' 87dd9bbe09ee8977051ba2932cbb8e4d803bddd33c440a926ca257d61be7d397 /etc/bauta/sandbox/bauta-seccomp.json cd446a8ad704ff2be101e7db60579e88c753c645ac685355cc2068c26ec552ad /etc/bauta/sandbox/bauta-container | sha256sum -c &amp;&amp; install -m 644 /etc/bauta/sandbox/bauta-container /etc/apparmor.d/bauta-container &amp;&amp; apparmor_parser -r -W /etc/apparmor.d/bauta-container &amp;&amp; aa-status | grep -w bauta-container</code></pre></li>
+<pre class="code"><code class="language-bash">C=$(docker ps -qf label=com.docker.compose.service=bauta | head -1) &amp;&amp; install -d -m 755 /etc/bauta/sandbox &amp;&amp; docker exec &quot;$C&quot; node dist/cli/bin.js sandbox profile seccomp &gt; /etc/bauta/sandbox/bauta-seccomp.json &amp;&amp; docker exec &quot;$C&quot; node dist/cli/bin.js sandbox profile apparmor &gt; /etc/bauta/sandbox/bauta-container &amp;&amp; printf '%s  %s\n' 87dd9bbe09ee8977051ba2932cbb8e4d803bddd33c440a926ca257d61be7d397 /etc/bauta/sandbox/bauta-seccomp.json a3f0f59617b5044ab139a54c38db8aa29f8b41668068e5ab11f9f4800347f19a /etc/bauta/sandbox/bauta-container | sha256sum -c &amp;&amp; install -m 644 /etc/bauta/sandbox/bauta-container /etc/apparmor.d/bauta-container &amp;&amp; apparmor_parser -r -W /etc/apparmor.d/bauta-container &amp;&amp; aa-status | grep -w bauta-container</code></pre></li>
 <li><p>Turn them on for the Bauta container only, then check. Add these three settings to the Bauta deployment's <code>.env</code> (with DeployPro, its environment settings), and redeploy Bauta (with DeployPro, <strong>Deploy</strong>; with Compose, <code>docker compose up -d bauta</code>):</p>
 <pre class="code"><code>BAUTA_APPARMOR_PROFILE=bauta-container
 BAUTA_SECCOMP_PROFILE=/etc/bauta/sandbox/bauta-seccomp.json

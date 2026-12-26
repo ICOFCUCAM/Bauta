@@ -79,9 +79,9 @@ test("the AppArmor profile keeps Docker's rules and changes only what bubblewrap
   assert.ok(p.includes('  userns,\n'));
   assert.doesNotMatch(p, /^\s*deny mount/m);
   const mounts = p.split('\n').filter((l) => /^\s+(mount|pivot_root)\b/.test(l));
-  assert.equal(mounts.length, 11);
+  assert.equal(mounts.length, 12);
   // No mount rule names a target outside bubblewrap's own scratch roots.
-  for (const l of mounts) assert.match(l, /-> \/(newroot\/|oldroot\/|tmp\/|,)|\/(tmp|newroot)\/,$/, l);
+  for (const l of mounts) assert.match(l, /-> \/(newroot\/|oldroot\/|tmp\/|proc\/,|,)|\/(tmp|newroot)\/,$/, l);
   assert.throws(() => apparmorProfile('Bad Name'));
 });
 

@@ -54,7 +54,7 @@ taken from an `strace` of bubblewrap 0.8/0.9 building the sandbox exactly as Bau
 
 `bauta-container`, printed in full in [docs/functions.md](../functions.md#in-docker-the-bauta-container-profiles)
 (a unit test checks the docs hold exactly what Bauta prints). Docker's `docker-default` rule for
-rule (moby/profiles/apparmor v0.3.1), plus: `userns,`; eleven `mount`/`pivot_root` rules in place
+rule (moby/profiles/apparmor v0.3.1), plus: `userns,`; twelve `mount`/`pivot_root` rules in place
 of `deny mount`, each limited to bubblewrap's flags and to `/`, `/tmp`, `/newroot` and `/oldroot`
 inside its fresh mount namespace; and `unix`, `io_uring` and `mqueue`, which ABI 4.0 (needed for
 `userns`) no longer includes in `network`, to keep what Docker's ABI 3.0 profile allows. Every
@@ -133,6 +133,16 @@ the sandbox; command 1 from the docs installs the profiles; command 2 turns them
 passes under `bauta-container (enforce)`; only the Bauta container has the profile; health,
 `check`, an API call and a sandboxed function work; Bauta refuses to start without either profile;
 the rollback command refuses while in use, then restores the host exactly.
+
+First CI run (head `0354437`) on Ubuntu 24.04 with AppArmor enforcing: the default profiles refused
+the sandbox as expected; command 1 installed the profiles; the container ran under
+`bauta-container (enforce)` and only it had the profile. But AppArmor denied one mount: bubblewrap
+0.12.0 (the version in the image, newer than the 0.9.0 traced locally) bind-mounts the container's
+`/proc` at `/proc` inside its own scratch root while building the function's root. The sandbox
+did not start, and functions were refused (fail closed). The step reported success anyway, because
+`verify | tee` hid the exit code. Fixed: one rule for that mount (it reaches only bubblewrap's
+scratch root, which is detached before the function runs), and every step of the job now runs with
+`pipefail`.
 
 ## Verification still required
 
