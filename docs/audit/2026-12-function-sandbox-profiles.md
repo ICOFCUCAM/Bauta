@@ -1,8 +1,9 @@
 # Security review: the Bauta container profiles for the Edge Functions sandbox, December 2026
 
-**Status: implemented and tested locally; not yet verified on the production server.** The
-sandbox must not be reported as active on bautabase.no until `bauta sandbox verify` passes there
-(see [Verification still required](#verification-still-required)).
+**Status: implemented, tested locally and passing in CI on Ubuntu 24.04 with AppArmor enforcing;
+not yet verified on the production server.** The sandbox must not be reported as active on
+bautabase.no until `bauta sandbox verify` passes there (see
+[Verification still required](#verification-still-required)).
 
 ## The problem
 
@@ -117,22 +118,15 @@ Local (this machine has seccomp but no AppArmor):
 | Test                                                                                                                                                                                                                | Result                                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Unit: `test/unit/sandbox-profiles.test.ts` (seccomp = Docker + exactly six rules; vendored hash; Docker's AppArmor rules kept; docs hold the full profile, syscall list and hashes; BPF filter on x86-64 and arm64) | 5/5 pass                                                                   |
-| Unit: whole suite                                                                                                                                                                                                   | 334/334 pass                                                               |
+| Unit: whole suite                                                                                                                                                                                                   | 333/333 pass                                                               |
 | Integration: `function-sandbox` (isolation, nested namespaces/mounts/chroot refused, rlimits, fail-closed mode)                                                                                                     | 5/5 pass                                                                   |
 | Integration: `function-sandbox-tenants` (two projects; Deno and OS layers)                                                                                                                                          | 3/3 pass                                                                   |
 | Integration: `functions` (every function feature, now sandboxed with no `/proc` and the filter)                                                                                                                     | 23/23 pass                                                                 |
 | Integration: `deploy`, `deploy-projects`, `platform` (compose files, OpenAPI)                                                                                                                                       | 11/11, 5/5, 3/3 pass                                                       |
 | Docker 29 with Docker's default seccomp, no-new-privileges: bubblewrap                                                                                                                                              | refused: "No permissions to create a new namespace" (the production error) |
-| Docker 29 with Bauta's seccomp, no-new-privileges, `--read-only`, `--cap-drop ALL`, user `node`, `node:22-bookworm-slim` + bubblewrap 0.8.0: `bauta sandbox verify`                                                 | every check passes except "AppArmor profile" (no AppArmor here)            |
+| Docker 29 with Bauta's seccomp, no-new-privileges, `--read-only`, `--cap-drop ALL`, user `node`, `node:22-bookworm-slim` + bubblewrap: `bauta sandbox verify`                                                       | every check passes except "AppArmor profile" (no AppArmor here)            |
 | Same container, Docker's default seccomp: `bauta sandbox verify`                                                                                                                                                    | exit 1; the sandbox is refused (fails closed)                              |
 | `apparmor_parser -Q -K` (AppArmor 4.0.1 userspace)                                                                                                                                                                  | the profile compiles                                                       |
-
-On GitHub's Ubuntu 24.04 runners with AppArmor enforcing (`functions-sandbox-profiles` CI job,
-not yet run: CI runs on pull requests, and nothing has been pushed): the default profiles refuse
-the sandbox; command 1 from the docs installs the profiles; command 2 turns them on and `verify`
-passes under `bauta-container (enforce)`; only the Bauta container has the profile; health,
-`check`, an API call and a sandboxed function work; Bauta refuses to start without either profile;
-the rollback command refuses while in use, then restores the host exactly.
 
 First CI run (head `0354437`) on Ubuntu 24.04 with AppArmor enforcing: the default profiles refused
 the sandbox as expected; command 1 installed the profiles; the container ran under
@@ -143,6 +137,27 @@ did not start, and functions were refused (fail closed). The step reported succe
 `verify | tee` hid the exit code. Fixed: one rule for that mount (it reaches only bubblewrap's
 scratch root, which is detached before the function runs), and every step of the job now runs with
 `pipefail`.
+
+Second run (head `e98d81b`): with that rule, `bauta sandbox verify` passed every check under
+`bauta-container (enforce)` and the kernel logged no AppArmor denials. The next step failed with
+401: `bauta deploy init` turns the old `service_role` key off, and the test used it. The job's
+throwaway deployment now turns it back on (`API_LEGACY_KEYS_ENABLED=true`); production defaults are
+unchanged.
+
+Third run (head `eb7a334`, re-run once after the runner's port 443 was taken when Caddy started):
+every step of the `functions-sandbox-profiles` job passed, and every other CI job passed:
+
+| Step (GitHub Actions, `ubuntu-24.04`, AppArmor enforcing, `kernel.apparmor_restrict_unprivileged_userns = 1`) | Result                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Docker's default profiles                                                                                     | `verify` exits 1: `AppArmor profile docker-default (enforce)` and `bwrap: No permissions to create a new namespace` (the production error); functions are refused                                                                                                                                                                                                                    |
+| Command 1 from the docs                                                                                       | both hashes `OK`; `aa-status` lists `bauta-container`                                                                                                                                                                                                                                                                                                                                |
+| Command 2 from the docs                                                                                       | `verify`: all 25 checks pass, including `AppArmor profile bauta-container (enforce)`, `function: user uid 65534 (nobody)`, no `/proc`, the server's environment unreadable, no function code, storage, backups, app files, `/etc/passwd`, `/root` or Docker socket, `/usr` read-only, user namespaces, network namespaces, mounts and `chroot` refused; the host sysctl is still `1` |
+| Only Bauta has the profiles                                                                                   | `bauta-bauta-1 apparmor=bauta-container` with the Bauta seccomp; `bauta-db-1` and `bauta-caddy-1` `apparmor=docker-default` with no security options changed                                                                                                                                                                                                                         |
+| Bauta keeps working                                                                                           | health and readiness, `bauta check` (17 pass, 2 warnings, 0 failed), the admin API reports `sandbox.active`, a function is deployed and invoked: `{"ok":true,"f":"NotCapable"}` (it could not read `/etc/passwd`)                                                                                                                                                                    |
+| AppArmor profile unloaded                                                                                     | Docker refuses to start Bauta: `unable to apply apparmor profile`                                                                                                                                                                                                                                                                                                                    |
+| Seccomp file missing                                                                                          | Docker refuses to start Bauta: `opening seccomp profile (/etc/bauta/sandbox/bauta-seccomp.json) failed: no such file or directory`                                                                                                                                                                                                                                                   |
+| Restored                                                                                                      | `verify` passes all checks again                                                                                                                                                                                                                                                                                                                                                     |
+| Rollback from the docs                                                                                        | while in use: `A container still uses bauta-container ...` and nothing is removed; after the settings are removed and Bauta redeployed: `Rolled back`, the profile unloaded, both files gone, the sysctl still `1`, Docker's security options identical to before                                                                                                                    |
 
 ## Verification still required
 
