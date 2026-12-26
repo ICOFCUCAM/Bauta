@@ -170,3 +170,34 @@ test('both need metrics:read', async () => {
   assert.equal((await get('/admin/v1/topology', anon)).statusCode, 403);
   assert.equal((await get('/admin/v1/capacity', anon)).statusCode, 403);
 });
+
+test('a server replaced by a newer one (a deploy) is not counted as failing; one that died is', async () => {
+  const db = s.ctx.db;
+  // The running server's own row is fresh. Add an old copy that stopped five minutes ago, two
+  // minutes after this one started: what a deploy leaves behind.
+  await db.query(`UPDATE sentinel.nodes SET started_at = now() - interval '7 minutes', last_seen = now()`);
+  await db.query(
+    `INSERT INTO sentinel.nodes (id, hostname, version, store, started_at, last_seen)
+     VALUES ('old-copy', 'old-container', '0.25.0', 'memory', now() - interval '3 days', now() - interval '5 minutes')`,
+  );
+  let t = (await get('/admin/v1/topology')).json();
+  let old = t.nodes.find((n: Node) => n.id === 'server:old-copy') as Node;
+  assert.equal(old.status, 'off');
+  assert.match(old.detail, /Replaced by a newer server/);
+  assert.notEqual(t.status, 'fail', 'the deploy must not turn the command centre red');
+  let h = (await get('/admin/v1/health')).json();
+  assert.ok(!h.checks.some((c: { id: string }) => c.id === 'servers'), 'no "stopped reporting" item');
+
+  // A server that stopped while the others kept running (no newer one took over) still fails.
+  await db.query(`UPDATE sentinel.nodes SET started_at = now() - interval '3 hours' WHERE id <> 'old-copy'`);
+  t = (await get('/admin/v1/topology')).json();
+  old = t.nodes.find((n: Node) => n.id === 'server:old-copy') as Node;
+  assert.equal(old.status, 'fail');
+  assert.match(old.detail, /Stopped reporting 5 min ago/);
+  assert.equal(t.status, 'fail');
+  h = (await get('/admin/v1/health')).json();
+  assert.ok(
+    h.checks.some((c: { id: string; title: string }) => c.id === 'servers' && /1 server stopped/.test(c.title)),
+  );
+  await db.query(`DELETE FROM sentinel.nodes WHERE id = 'old-copy'`);
+});

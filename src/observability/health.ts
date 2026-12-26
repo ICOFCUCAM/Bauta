@@ -1,5 +1,6 @@
 import type { Database } from '../db/index.js';
 import { percentile } from './telemetry.js';
+import { serversDownSql } from './replaced.js';
 
 /**
  * Project health (design 07): a score from 0 to 100 with the reasons behind it, an advisor that
@@ -200,16 +201,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
     });
   const fo = inputs.failover?.();
   if (fo) add({ id: 'failover', ...fo, link: '#/database/~failover' });
-  const down = Number(
-    (await safely(
-      async () =>
-        (
-          await db.query(
-            `SELECT count(*) AS n FROM sentinel.nodes WHERE last_seen < now() - interval '2 minutes' AND last_seen > now() - interval '1 hour'`,
-          )
-        ).rows[0].n,
-    )) ?? 0,
-  );
+  const down = Number((await safely(async () => (await db.query(serversDownSql())).rows[0].n)) ?? 0);
   if (down)
     add({
       id: 'servers',
