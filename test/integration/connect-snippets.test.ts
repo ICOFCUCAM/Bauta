@@ -165,7 +165,7 @@ test(
     }
 
     // The other clients' install lines point at paths that exist in the clone.
-    const clone = path.join(dir, 'BautaBase');
+    const clone = path.join(dir, 'Bauta');
     assert.match(PY_INSTALL, /#subdirectory=clients\/python"$/);
     assert.match(readFileSync(path.join(clone, 'clients/python/pyproject.toml'), 'utf8'), /^name = "bauta"$/m);
     assert.match(DART_INSTALL, /path: clients\/dart$/);
@@ -175,7 +175,7 @@ test(
     assert.ok(gradle.includes(`group = "${group}"`) && gradle.includes(`artifactId = "${artifact}"`), 'kotlin');
     assert.ok(gradle.includes(`version = "${version}"`), 'kotlin version');
     assert.match(T.swift.install, /\.package\(url: "https:\/\/github\.com\/ICOFCUCAM\/Bauta"/);
-    assert.match(readFileSync(path.join(clone, 'Package.swift'), 'utf8'), /\.library\(name: "BautaBase"/);
+    assert.match(readFileSync(path.join(clone, 'Package.swift'), 'utf8'), /\.library\(name: "Bauta"/);
     for (const id of ['csharp', 'aspnet', 'unity']) {
       const csproj = T[id].install.match(/Bauta\/(clients\/csharp\/src\/Bauta)(\/Bauta\.csproj)?/)!;
       assert.ok(existsSync(path.join(clone, csproj[1], 'Bauta.csproj')), id);

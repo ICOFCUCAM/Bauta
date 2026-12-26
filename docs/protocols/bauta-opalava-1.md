@@ -1,15 +1,15 @@
 # Protocol bauta-opalava/1
 
-The only thing BautaBase and OPALAVA share. This file, `bauta-opalava-1.vectors.json` and `bauta-opalava-1.gen-vectors.mjs` are kept **byte-identical** in both repositories (`docs/protocols/`). A test in each repository checks their SHA-256 against the value in that repository's test, and runs the vectors through its own implementation. Changing any of them means changing both repositories in step.
+The only thing Bauta and OPALAVA share. This file, `bauta-opalava-1.vectors.json` and `bauta-opalava-1.gen-vectors.mjs` are kept **byte-identical** in both repositories (`docs/protocols/`). A test in each repository checks their SHA-256 against the value in that repository's test, and runs the vectors through its own implementation. Changing any of them means changing both repositories in step.
 
 The words MUST, MUST NOT and MAY are used as in RFC 2119.
 
 ## 1. Roles and direction
 
-- **BautaBase** is a backend installation. It enforces. It makes every connection.
-- **OPALAVA** is the security platform. It advises. It never connects to BautaBase and holds no BautaBase credential.
+- **Bauta** is a backend installation. It enforces. It makes every connection.
+- **OPALAVA** is the security platform. It advises. It never connects to Bauta and holds no Bauta credential.
 
-BautaBase sends events and fetches decisions over HTTPS. Nothing in this protocol lets OPALAVA call BautaBase.
+Bauta sends events and fetches decisions over HTTPS. Nothing in this protocol lets OPALAVA call Bauta.
 
 ## 2. Canonical JSON and signatures
 
@@ -50,21 +50,21 @@ Every error answer on the routes of this protocol has the body `{"error": <code>
 
 ## 4. Enrollment
 
-1. In OPALAVA, a tenant owner creates a one-use **enrollment token** for a "BautaBase installation" source. The token expires within 24 hours.
-2. BautaBase generates its own Ed25519 key pair and keeps the private key sealed. It sends:
+1. In OPALAVA, a tenant owner creates a one-use **enrollment token** for a "Bauta installation" source. The token expires within 24 hours.
+2. Bauta generates its own Ed25519 key pair and keeps the private key sealed. It sends:
 
    `POST {opalava}/integration/v1/backend-sources/enroll`, carrying a signed message whose payload is `{protocol, kind: "enroll", installationId: "", keyId, enrollmentToken, publicKey, name, bautaVersion}`.
 
-   Signing with the key being enrolled proves BautaBase holds it.
+   Signing with the key being enrolled proves Bauta holds it.
 3. OPALAVA answers `201` with `{installationId, credential, tenantId, opalavaKeys: [{keyId, publicKey}], bautaKeyFingerprint}`.
    - `credential` is a secret of at least 32 random bytes. It is sent as `x-opalava-source-token` on every later request. OPALAVA MUST store only a hash of it, and MUST NOT accept it on any route except those in this protocol. Endpoint device tokens MUST NOT be accepted on these routes, and this credential MUST NOT be accepted on endpoint routes.
-4. **Out-of-band check.** BautaBase pins every key in `opalavaKeys` and shows its fingerprint, and OPALAVA shows `bautaKeyFingerprint`. A pinned key is **unconfirmed** until an owner has confirmed in BautaBase that its fingerprint matches what OPALAVA's own screen shows; then it is **confirmed**. BautaBase MUST NOT apply, or offer to apply, any decision signed by an unconfirmed key. Such decisions are fetched and verified, then **held** (see 6.2) until the key is confirmed.
+4. **Out-of-band check.** Bauta pins every key in `opalavaKeys` and shows its fingerprint, and OPALAVA shows `bautaKeyFingerprint`. A pinned key is **unconfirmed** until an owner has confirmed in Bauta that its fingerprint matches what OPALAVA's own screen shows; then it is **confirmed**. Bauta MUST NOT apply, or offer to apply, any decision signed by an unconfirmed key. Such decisions are fetched and verified, then **held** (see 6.2) until the key is confirmed.
 
 Enrollment errors: `400 invalid_enrollment` (bad shape or signature), `401 enrollment_token_invalid` (unknown, used or expired; one-use even on failure after a valid token), `409 protocol_unsupported`.
 
-## 5. Events: BautaBase → OPALAVA
+## 5. Events: Bauta → OPALAVA
 
-`POST {opalava}/integration/v1/backend-sources/events` with header `x-opalava-source-token`. The body is a signed message, signed with BautaBase's enrolled key, whose payload is:
+`POST {opalava}/integration/v1/backend-sources/events` with header `x-opalava-source-token`. The body is a signed message, signed with Bauta's enrolled key, whose payload is:
 
 | Field | Type | Rule |
 | --- | --- | --- |
@@ -73,9 +73,9 @@ Enrollment errors: `400 invalid_enrollment` (bad shape or signature), `401 enrol
 | `sentAt` | timestamp | when the batch was signed |
 | `events` | array | 0–500 events; an empty batch is a heartbeat |
 | `dropped` | integer | events discarded since the last batch because the spool was full |
-| `auditHead` | object or `null` | `{id: integer, hash: 64 lowercase hex}`, BautaBase's audit chain head when the batch was signed |
+| `auditHead` | object or `null` | `{id: integer, hash: 64 lowercase hex}`, Bauta's audit chain head when the batch was signed |
 
-The body MUST NOT exceed 1 MiB. BautaBase sends at least one batch, possibly empty, every 5 minutes while connected.
+The body MUST NOT exceed 1 MiB. Bauta sends at least one batch, possibly empty, every 5 minutes while connected.
 
 **An event** is:
 
@@ -104,32 +104,32 @@ The body MUST NOT exceed 1 MiB. BautaBase sends at least one batch, possibly emp
 
 An event of any other type MUST be refused by OPALAVA.
 
-**What events MUST NOT contain:** row data, request or response bodies, query strings, headers, cookies, tokens, keys, passwords, email addresses, phone numbers, names, file contents and file names. `userRef` is `"u_" + hex(HMAC-SHA256(pseudonymKey, userId))[0:32]`. `pseudonymKey` is a 32-byte secret that BautaBase keeps and never sends, so OPALAVA can relate events about one user without learning who it is. BautaBase keeps the mapping from `userRef` back to the user, so that it can act on decisions.
+**What events MUST NOT contain:** row data, request or response bodies, query strings, headers, cookies, tokens, keys, passwords, email addresses, phone numbers, names, file contents and file names. `userRef` is `"u_" + hex(HMAC-SHA256(pseudonymKey, userId))[0:32]`. `pseudonymKey` is a 32-byte secret that Bauta keeps and never sends, so OPALAVA can relate events about one user without learning who it is. Bauta keeps the mapping from `userRef` back to the user, so that it can act on decisions.
 
 **What `detail` may contain.** Neither the keys nor the values of `detail` may name or carry forbidden content. OPALAVA MUST refuse the batch (`400 invalid_batch`) when:
 
 - a key, lowercased and with `_` and `-` removed, contains any of `email`, `password`, `token`, `cookie`, `header`, `body`, `query` or `name` (so `fileName`, `userEmail` and `refresh_token` are refused too); or
 - a string value looks like an email address (`/[^\s@]+@[^\s@]+\.[^\s@]+/`) or a JWT (`/eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\./`).
 
-OPALAVA MAY refuse further keys that name forbidden content. BautaBase's own sanitizer MUST NOT produce any of these, whatever its sources hold.
+OPALAVA MAY refuse further keys that name forbidden content. Bauta's own sanitizer MUST NOT produce any of these, whatever its sources hold.
 
 **OPALAVA's answer:**
 
 - `200 {"accepted": <sequence>}` on success. A batch with the same `sequence` and the same canonical payload as one already accepted is answered `200` again and not stored twice.
-- `401 source_token_invalid`: unknown or revoked credential. BautaBase stops sending and fetching, and shows the connection as revoked (see 7).
+- `401 source_token_invalid`: unknown or revoked credential. Bauta stops sending and fetching, and shows the connection as revoked (see 7).
 - `400 invalid_batch`: bad shape, an unknown event type, a forbidden field, or a bad signature.
 - `409 sequence_conflict`: the same sequence with a different payload, or a gap. The body carries `"expected": <next sequence>`.
-  - If `expected` is lower than `sequence`, OPALAVA has lost batches: BautaBase resends from `expected`, or, if those batches are gone, sends `expected` with `dropped` counting the events that were lost.
-  - If `expected` is greater than `sequence`, OPALAVA holds batches BautaBase no longer knows of (for example after BautaBase's database was restored): BautaBase resends the same batch's events under `expected`.
+  - If `expected` is lower than `sequence`, OPALAVA has lost batches: Bauta resends from `expected`, or, if those batches are gone, sends `expected` with `dropped` counting the events that were lost.
+  - If `expected` is greater than `sequence`, OPALAVA holds batches Bauta no longer knows of (for example after Bauta's database was restored): Bauta resends the same batch's events under `expected`.
   - Either way OPALAVA MUST ignore an event whose `id` it already holds for that installation, so a resend never stores an event twice.
 - `413 batch_too_large`.
 - `429 rate_limited`, with `Retry-After`.
 
 OPALAVA MUST reject a batch whose `sentAt` is more than 15 minutes ahead of its clock. Old `sentAt` values are allowed, because batches may wait in the spool.
 
-## 6. Decisions: OPALAVA → BautaBase
+## 6. Decisions: OPALAVA → Bauta
 
-BautaBase fetches `GET {opalava}/integration/v1/backend-sources/decisions?after=<sequence>&limit=<1..100>` with header `x-opalava-source-token`, at least once a minute while connected. The answer is `200 {"decisions": [<signed message>…], "latestSequence": <integer>}`, in sequence order. `latestSequence` is the highest decision sequence available to this installation (`0` when there is none), so BautaBase can tell whether more pages wait. A bad `after` or `limit` is `400 invalid_request`; an unknown or revoked credential is `401 source_token_invalid`.
+Bauta fetches `GET {opalava}/integration/v1/backend-sources/decisions?after=<sequence>&limit=<1..100>` with header `x-opalava-source-token`, at least once a minute while connected. The answer is `200 {"decisions": [<signed message>…], "latestSequence": <integer>}`, in sequence order. `latestSequence` is the highest decision sequence available to this installation (`0` when there is none), so Bauta can tell whether more pages wait. A bad `after` or `limit` is `400 invalid_request`; an unknown or revoked credential is `401 source_token_invalid`.
 
 Each signed message is signed with an OPALAVA key from `opalavaKeys` (or one announced later, see `announce_key`), and its payload is:
 
@@ -141,7 +141,7 @@ Each signed message is signed with an OPALAVA key from `opalavaKeys` (or one ann
 | `issuedAt`, `notBefore`, `expiresAt` | timestamps | `notBefore` ≤ `expiresAt` |
 | `action` | string | one of the actions below |
 | `scope` | object | as the action requires; no other keys |
-| `reason` | string | 1–500 characters, shown to BautaBase's admin |
+| `reason` | string | 1–500 characters, shown to Bauta's admin |
 | `caseRef` | string | optional; OPALAVA's case id, at most 100 characters |
 
 ### 6.1 Actions (a closed list)
@@ -159,19 +159,19 @@ Each signed message is signed with an OPALAVA key from `opalavaKeys` (or one ann
 | `withdraw` | `{decisionId}` (an earlier decision, lowercase UUID) | 24 hours (time to apply) |
 | `announce_key` | `{keyId, publicKey}` | 30 days |
 
-For `revoke_session`, `revoke_user_sessions` and `withdraw`, the action itself is permanent, and the lifetime is only how long it may be applied. `quarantine_object` stays until BautaBase's admin releases the object. Everything else is lifted by BautaBase when it expires.
+For `revoke_session`, `revoke_user_sessions` and `withdraw`, the action itself is permanent, and the lifetime is only how long it may be applied. `quarantine_object` stays until Bauta's admin releases the object. Everything else is lifted by Bauta when it expires.
 
 `rate_limit` counts requests per minute separately for each counted thing: for `target: "ip"` the address, for `target: "user"` the user, and for `target: "route"` **each client IP on that route**. A route limit is never one counter shared by every client, so it cannot be used to shut a route for everyone.
 
 `announce_key` adds an OPALAVA signing key. It is the only way to rotate OPALAVA's key without enrolling again.
 
-- BautaBase pins the announced key as unconfirmed (step 4 of enrollment) and MUST NOT trust it until an owner confirms its fingerprint out of band.
-- An announced key that has not been confirmed by the announcement's `expiresAt` is dropped. A confirmed key stays pinned until it is replaced (by enrolling again) or BautaBase disconnects; the announcement's `expiresAt` no longer applies to it.
-- OPALAVA MUST show the announced key's fingerprint from the moment the decision is issued, so the owner can compare it with what BautaBase shows before OPALAVA switches to signing with that key.
+- Bauta pins the announced key as unconfirmed (step 4 of enrollment) and MUST NOT trust it until an owner confirms its fingerprint out of band.
+- An announced key that has not been confirmed by the announcement's `expiresAt` is dropped. A confirmed key stays pinned until it is replaced (by enrolling again) or Bauta disconnects; the announcement's `expiresAt` no longer applies to it.
+- OPALAVA MUST show the announced key's fingerprint from the moment the decision is issued, so the owner can compare it with what Bauta shows before OPALAVA switches to signing with that key.
 
-### 6.2 What BautaBase checks, in this order
+### 6.2 What Bauta checks, in this order
 
-BautaBase checks each decision in this order. The first check that fails is the rejection code.
+Bauta checks each decision in this order. The first check that fails is the rejection code.
 
 1. `protocol_mismatch`: the message is not `{payload, signature}` with an object payload; `protocol` is not `bauta-opalava/1`; `kind` is not `decision`; or any common or decision field other than `action` and `scope` is missing or has the wrong type or format. These are: `installationId` (lowercase UUID), `keyId` (§3), `decisionId` (lowercase UUID), `sequence` (a positive safe integer), `issuedAt`, `notBefore` and `expiresAt` (timestamps as in §3), `reason` (a string of 1–500 characters), and `caseRef` (absent, or a string of at most 100 characters).
 2. `unknown_key`: `keyId` is not pinned at all (neither confirmed nor unconfirmed).
@@ -185,38 +185,38 @@ BautaBase checks each decision in this order. The first check that fails is the 
 10. `expired`: `expiresAt` is in the past.
 11. `not_yet_valid`: `notBefore` is more than 5 minutes in the future. Such a decision is kept and checked again later, not discarded.
 
-**Held.** When the key is pinned but unconfirmed, and checks 1 to 6 pass, the decision is **held**: it is neither applied nor rejected, and BautaBase sends no feedback for it yet. Its `decisionId` and `sequence` count as received. Once an owner confirms the key, BautaBase runs every check again (5 and 6 do not count the decision against itself), and the decision goes on as any other. A held decision whose `expiresAt` passes first is reported as `decision.expired`. The vectors write this result as `"held"`.
+**Held.** When the key is pinned but unconfirmed, and checks 1 to 6 pass, the decision is **held**: it is neither applied nor rejected, and Bauta sends no feedback for it yet. Its `decisionId` and `sequence` count as received. Once an owner confirms the key, Bauta runs every check again (5 and 6 do not count the decision against itself), and the decision goes on as any other. A held decision whose `expiresAt` passes first is reported as `decision.expired`. The vectors write this result as `"held"`.
 
-A decision that passes every check is **valid**. What BautaBase does with a valid decision is BautaBase's own policy, not this protocol's:
+A decision that passes every check is **valid**. What Bauta does with a valid decision is Bauta's own policy, not this protocol's:
 
 - It applies it automatically, only for action classes an owner has switched on.
 - Otherwise it queues it for an admin.
 
-Whatever the policy, BautaBase MUST NOT apply, or offer to apply, a decision before its `notBefore`. A decision whose `notBefore` is in the future but within the 5-minute grace is valid; BautaBase waits until `notBefore`, then applies or queues it.
+Whatever the policy, Bauta MUST NOT apply, or offer to apply, a decision before its `notBefore`. A decision whose `notBefore` is in the future but within the 5-minute grace is valid; Bauta waits until `notBefore`, then applies or queues it.
 
-BautaBase MAY refuse a valid decision for local reasons, such as rate caps, protected address ranges or protected accounts. It reports that as `decision.rejected` with `detail.code: "local_policy"`.
+Bauta MAY refuse a valid decision for local reasons, such as rate caps, protected address ranges or protected accounts. It reports that as `decision.rejected` with `detail.code: "local_policy"`.
 
 ### 6.3 Feedback
 
-BautaBase reports what happened to every decision it received, in a later events batch, using the `decision.*` event types. A rejection carries the code from 6.2 or `local_policy`.
+Bauta reports what happened to every decision it received, in a later events batch, using the `decision.*` event types. A rejection carries the code from 6.2 or `local_policy`.
 
 OPALAVA MUST NOT show a decision as **in effect** until it receives `decision.applied` for it.
 
 - For the one-shot actions (`revoke_session`, `revoke_user_sessions`, `withdraw`), `decision.applied` means **done**: the action has happened, and nothing remains in effect.
 - For lasting actions, the decision is in effect from `decision.applied` until `decision.expired` or `decision.lifted`.
 
-## 7. BautaBase key rotation and disconnecting
+## 7. Bauta key rotation and disconnecting
 
-- `POST …/keys`: a signed message, signed with BautaBase's **current** key, whose payload is `{protocol, kind: "key_rotation", installationId, keyId, newKeyId, newPublicKey, sentAt}`. Its answer is `200 {"bautaKeyFingerprint": …}`. From then on, OPALAVA accepts only the new key, and OPALAVA's screen shows the new fingerprint.
+- `POST …/keys`: a signed message, signed with Bauta's **current** key, whose payload is `{protocol, kind: "key_rotation", installationId, keyId, newKeyId, newPublicKey, sentAt}`. Its answer is `200 {"bautaKeyFingerprint": …}`. From then on, OPALAVA accepts only the new key, and OPALAVA's screen shows the new fingerprint.
 - `POST …/disconnect`: a signed message whose payload is `{protocol, kind: "disconnect", installationId, keyId, sentAt}`. OPALAVA revokes the credential and answers `200 {}`.
 - Both routes answer `400 invalid_request` for a bad shape or a bad signature, and `401 source_token_invalid` for an unknown or revoked credential.
-- **Disconnecting in BautaBase** also works when OPALAVA cannot be reached. BautaBase deletes its credential, forgets the pinned keys and lifts every restriction that came from OPALAVA, except `quarantine_object`: quarantined objects stay in quarantine for an admin to review and release.
-- **Revocation.** An OPALAVA operator can revoke the credential at any time. BautaBase then gets `401 source_token_invalid`, stops sending and fetching, and shows the connection as revoked. Restrictions already applied stay until they expire or BautaBase disconnects.
+- **Disconnecting in Bauta** also works when OPALAVA cannot be reached. Bauta deletes its credential, forgets the pinned keys and lifts every restriction that came from OPALAVA, except `quarantine_object`: quarantined objects stay in quarantine for an admin to review and release.
+- **Revocation.** An OPALAVA operator can revoke the credential at any time. Bauta then gets `401 source_token_invalid`, stops sending and fetching, and shows the connection as revoked. Restrictions already applied stay until they expire or Bauta disconnects.
 
 ## 8. Failure behaviour
 
-- If OPALAVA is unreachable, BautaBase keeps serving requests. Events wait in a bounded spool, and the oldest are dropped and counted in `dropped`. Restrictions already applied expire on their own schedule.
-- If BautaBase stops sending, OPALAVA shows the installation as silent once no batch has arrived for 15 minutes.
+- If OPALAVA is unreachable, Bauta keeps serving requests. Events wait in a bounded spool, and the oldest are dropped and counted in `dropped`. Restrictions already applied expire on their own schedule.
+- If Bauta stops sending, OPALAVA shows the installation as silent once no batch has arrived for 15 minutes.
 
 ## 9. Test vectors
 
@@ -237,12 +237,12 @@ Clarifications made without changing the wire format; the protocol stays `bauta-
 1. **Unconfirmed keys (§4, §6.2).** `unknown_key` means the key id is not pinned at all. A decision signed by a pinned, unconfirmed key is held: neither applied nor rejected, and checked again once the key is confirmed. New result `held` and key `announced` in the vectors.
 2. **Malformed fields (§6.2 check 1).** A missing or malformed common or decision field (`installationId`, `keyId`, `decisionId`, `sequence`, the timestamps, `reason`, `caseRef`) is `protocol_mismatch`, not the nearest later check.
 3. **Lowercase UUIDs, quarantine lengths and timestamps (§3, §6.1).** Every UUID is lowercase. `bucket` is 1–100 characters and `name` 1–1024. A timestamp is a real instant written as `toISOString` writes it.
-4. **`notBefore` (§6.2).** A decision within the 5-minute grace is valid, but BautaBase MUST NOT apply it before `notBefore`.
+4. **`notBefore` (§6.2).** A decision within the 5-minute grace is valid, but Bauta MUST NOT apply it before `notBefore`.
 5. **`count` (§5)** is at least 1.
-6. **409 with `expected` above `sequence` (§5).** BautaBase resends the batch's events under `expected`. OPALAVA ignores events whose `id` it already holds.
+6. **409 with `expected` above `sequence` (§5).** Bauta resends the batch's events under `expected`. OPALAVA ignores events whose `id` it already holds.
 7. **`rate_limit` on a route (§6.1)** is counted per client IP, never globally.
 8. **`announce_key` (§6.1).** An unconfirmed announced key is dropped at `expiresAt`; a confirmed one stays. OPALAVA shows the announced key's fingerprint as soon as it is announced.
-9. **Disconnect and revocation (§7).** Disconnecting lifts everything except `quarantine_object`. After a `401`, applied restrictions stay until they expire or BautaBase disconnects. The disconnect answer is `200 {}`.
+9. **Disconnect and revocation (§7).** Disconnecting lifts everything except `quarantine_object`. After a `401`, applied restrictions stay until they expire or Bauta disconnects. The disconnect answer is `200 {}`.
 10. **"In effect" (§6.3).** Only after `decision.applied`. For one-shot actions that means done; lasting actions stop on `decision.expired` or `decision.lifted`.
 11. **Error bodies (§3, §6, §7).** `{"error", "message"}`, plus `expected` on `409`. `keys` and `disconnect` use `invalid_request`. `latestSequence` is defined.
 12. **`detail` (§5).** Keys naming forbidden content, and values that look like an email address or a JWT, are refused.

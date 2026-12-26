@@ -158,7 +158,7 @@ test('MFA: required for owners and admins in production; set up, then a code at 
   const setup = first.access_token as string;
   assert.equal((await call('GET', '/admin/v1/overview', setup)).statusCode, 403, 'nothing until MFA is set up');
   const enroll = json(await call('POST', '/admin/v1/me/mfa', setup));
-  assert.match(enroll.uri, /^otpauth:\/\/totp\/Bauta%20Studio:ada%40example\.com\?/);
+  assert.match(enroll.uri, /^otpauth:\/\/totp\/BautaBase%20Studio:ada%40example\.com\?/);
   assert.match(enroll.qr_code, /^data:image\/svg\+xml;utf-8,<svg /); // Studio shows it to scan
   const secret = base32Decode(enroll.secret);
   assert.equal((await call('POST', '/admin/v1/me/mfa/verify', setup, { code: '000000' })).statusCode, 400);
